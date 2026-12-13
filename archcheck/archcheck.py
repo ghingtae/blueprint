@@ -575,6 +575,10 @@ def parse_swift(text: str, file_segs: tuple[str, ...], cfg: Config, root: Root) 
         target = None
         if module == "App":
             target = ("app",)
+        elif module == "CoreTypes":
+            target = ("core",)
+        elif module == "CorePlatform":
+            target = ("core", "platform")
         elif module in ("SharedUi", "SharedUI"):
             target = ("shared", "ui")
         else:
