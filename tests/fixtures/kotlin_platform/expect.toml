@@ -1,0 +1,3 @@
+violations = [
+  ["A03", "shop/src/main/kotlin/com/team/shop/ordering/domain/Order.kt", 3],
+]

@@ -1,0 +1,9 @@
+contexts = ["ordering"]
+
+[[root]]
+path = "shop/src/main/kotlin/com/team/shop"
+lang = "kotlin"
+
+[[root]]
+path = "common/src/main/kotlin/com/team"
+lang = "kotlin"

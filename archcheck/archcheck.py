@@ -382,12 +382,14 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
         cfg.ts_empty_catches[Path(f)] = list(result["emptyCatches"])
 
 
-def normalize(parts: list[str], spec_parts: tuple[str, ...]) -> tuple[str, ...]:
+def normalize(parts: list[str], spec_parts: tuple[str, ...]) -> tuple[str, ...] | None:
+    """경로를 정리한다. 소스 루트 밖으로 나가면 None 을 돌려준다."""
     out = list(parts)
     for p in spec_parts:
         if p == "..":
-            if out:
-                out.pop()
+            if not out:
+                return None
+            out.pop()
         elif p not in (".", ""):
             out.append(p)
     return tuple(out)
@@ -416,7 +418,9 @@ def parse_typescript(text: str, file_segs: tuple[str, ...], cfg: Config, root: R
         alias = next((a for a in aliases if spec.startswith(a)), None)
         if alias is not None:
             rest = root.alias[alias].strip("/") + "/" + spec[len(alias):]
-            out.append(Import(line, spec, normalize([], tuple(rest.split("/")))))
+            segs = normalize([], tuple(rest.split("/")))
+            if segs is not None:
+                out.append(Import(line, spec, segs))
             continue
         pkg = "/".join(spec.split("/")[:2]) if spec.startswith("@") else spec.split("/")[0]
         out.append(Import(line, spec, None, pkg))
@@ -452,9 +456,16 @@ def cargo_workspace_deps(crate_dir: Path, manifest: dict) -> tuple[Path, dict]:
 
 def parse_cargo(text: str, crate_dir: Path, cfg: Config, root: Root) -> list[Import]:
     data = tomllib.loads(text)
-    tables = [(data.get("dependencies", {}), False), (data.get("build-dependencies", {}), False), (data.get("dev-dependencies", {}), True)]
+    def dep_tables(t: dict) -> list[tuple[dict, bool]]:
+        return [
+            (t.get("dependencies", {}), False),
+            (t.get("build-dependencies", t.get("build_dependencies", {})), False),
+            (t.get("dev-dependencies", t.get("dev_dependencies", {})), True),
+        ]
+
+    tables = dep_tables(data)
     for t in data.get("target", {}).values():
-        tables += [(t.get("dependencies", {}), False), (t.get("build-dependencies", {}), False), (t.get("dev-dependencies", {}), True)]
+        tables += dep_tables(t)
     ws_dir, ws_deps = cargo_workspace_deps(crate_dir, data)
     lines = text.splitlines()
     out = []
@@ -476,7 +487,7 @@ def parse_cargo(text: str, crate_dir: Path, cfg: Config, root: Root) -> list[Imp
                 if dep_dir.is_relative_to(root.path):
                     out.append(Import(line, package, dep_dir.relative_to(root.path).parts, names_symbol=False))
                     continue
-            target = rust_crate_target(package, cfg)
+            target = None if ("git" in spec or "registry" in spec) else rust_crate_target(package, cfg)
             if target:
                 out.append(Import(line, package, target, names_symbol=False))
             elif not dev:
@@ -588,9 +599,9 @@ def parse_swift(text: str, file_segs: tuple[str, ...], cfg: Config, root: Root) 
         target = None
         if module == "App":
             target = ("app",)
-        elif module == "CoreTypes" and (root.path / "core").is_dir():
+        elif module == "CoreTypes" and any((r.path / "core").is_dir() for r in cfg.roots):
             target = ("core",)
-        elif module == "CorePlatform" and (root.path / "core" / "platform").is_dir():
+        elif module == "CorePlatform" and any((r.path / "core" / "platform").is_dir() for r in cfg.roots):
             target = ("core", "platform")
         elif module in ("SharedUi", "SharedUI"):
             target = ("shared", "ui")
@@ -644,7 +655,7 @@ def check_imports(place: Place, imports: list[Import], rel: str, cfg: Config, ro
             dst = locate_target(imp.segments, cfg)
             if dst is None:
                 continue
-            if dst.zone == "core" and dst.layer == "platform" and not (root.path / "core" / "platform").is_dir():
+            if dst.zone == "core" and dst.layer == "platform" and not any((r.path / "core" / "platform").is_dir() for r in cfg.roots):
                 dst = Place("core")
             rule = edge_rule(place, dst, imp)
             if rule:

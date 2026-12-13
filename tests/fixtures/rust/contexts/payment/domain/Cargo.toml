@@ -7,3 +7,4 @@ core-platform = { path = "../../core/platform" }
 [dev-dependencies]
 proptest = "1"
 payment-infrastructure = { path = "../infrastructure" }
+helper = { package = "payment-infrastructure", git = "https://example.invalid/x.git" }
