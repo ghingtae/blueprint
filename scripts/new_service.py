@@ -145,8 +145,8 @@ def main(argv: list[str] | None = None) -> int:
             path = a.dir / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             with open(path, "x", encoding="utf-8") as f:
+                created.append(path)
                 f.write(text)
-            created.append(path)
             print(f"만듦 {path}")
     except OSError as e:
         for path in reversed(created):
