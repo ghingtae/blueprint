@@ -1,0 +1,6 @@
+[package]
+name = "ordering-infrastructure"
+
+[dependencies]
+ordering-domain = { path = "../domain" }
+ordering-outbound = { path = "../adapter/outbound" }

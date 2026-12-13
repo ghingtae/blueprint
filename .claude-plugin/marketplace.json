@@ -1,0 +1,7 @@
+{
+  "name": "dev-harness",
+  "owner": { "name": "개발팀" },
+  "plugins": [
+    { "name": "dev-harness", "source": "./", "description": "팀 공통 아키텍처 하네스" }
+  ]
+}

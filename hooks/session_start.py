@@ -1,0 +1,22 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from _load import archcheck as ac, read_event
+
+
+def main() -> int:
+    cwd = Path(read_event().get("cwd") or ".").resolve()
+    if ac.find_config(cwd) is None:
+        return 0
+    print(
+        "이 레포는 팀 공통 아키텍처를 쓴다(dev-harness). 코드를 쓰기 전에 arch 스킬을 읽는다. "
+        "파일을 고치면 구조 검사가 자동으로 돌고, 위반은 예외로 두지 않고 고친다. "
+        f"규칙 원천: {ac.RULES_FILE}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

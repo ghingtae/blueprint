@@ -1,0 +1,6 @@
+contexts = ["ordering"]
+ignore = ["src/ordering/domain/legacy.py"]
+
+[[root]]
+path = "src"
+lang = "python"

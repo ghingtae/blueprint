@@ -1,0 +1,3 @@
+violations = [
+  ["A12", "src/ordering/domain/match.py", 1],
+]

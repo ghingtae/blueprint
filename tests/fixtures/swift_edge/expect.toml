@@ -1,0 +1,3 @@
+violations = [
+  ["A06", "Sources/ordering/adapter/outbound/OrderApi.swift", 3],
+]

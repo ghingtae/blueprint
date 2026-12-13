@@ -1,0 +1,7 @@
+violations = [
+  ["A08", "src/ordering/domain/order.ts", 1],
+  ["A03", "src/ordering/domain/order.ts", 2],
+  ["A05", "src/ordering/adapter/inbound/CheckoutScreen.tsx", 4],
+  ["A07", "src/shared/ui/Button.tsx", 1],
+  ["A02", "src/utils/format.ts", 0],
+]

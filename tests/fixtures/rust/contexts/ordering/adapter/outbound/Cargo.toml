@@ -1,0 +1,9 @@
+[package]
+name = "ordering-outbound"
+
+[dependencies]
+ordering-application = { path = "../../application" }
+reqwest = "0.12"
+
+[target.'cfg(unix)'.build-dependencies]
+payment-domain = { path = "../../../payment/domain" }

@@ -1,0 +1,6 @@
+violations = [
+  ["A08", "app/src/main/java/com/team/shop/ordering/domain/Order.kt", 3],
+  ["A03", "app/src/main/java/com/team/shop/ordering/domain/Order.kt", 5],
+  ["A07", "app/src/main/java/com/team/shop/shared/ui/PrimaryButton.kt", 3],
+  ["A07", "app/src/main/java/com/team/shop/core/Identifier.kt", 3],
+]

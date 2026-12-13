@@ -1,0 +1,12 @@
+# 이 서비스의 컨텍스트. 영문 단수 소문자, 두 단어 이상은 밑줄로 잇는다.
+contexts = ["ordering"]
+
+# 스키마에서 생성한 파일. 손으로 고치지 않는다.
+generated = ["src/*/adapter/outbound/generated/**"]
+
+# 소스 루트. lang 은 rust, python, typescript, kotlin, swift 중 하나다.
+# Python 루트는 서비스가 쓰는 버전을 python = "3.12" 처럼 적는다. 검사기는 그 버전의 문법으로 읽는다.
+[[root]]
+path = "src"
+lang = "typescript"
+alias = { "@/" = "" }

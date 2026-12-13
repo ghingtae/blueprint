@@ -1,0 +1,8 @@
+violations = [
+  ["A03", "src/ordering/domain/order.py", 2],
+  ["A04", "src/ordering/domain/order.py", 3],
+  ["A08", "src/ordering/domain/build/legacy.py", 1],
+  ["A08", "src/ordering/domain/bom.py", 2],
+  ["A04", "src/payment/application/log.py", 1],
+  ["A12", "src/ordering/domain/broken.py", 1],
+]

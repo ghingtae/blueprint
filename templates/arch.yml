@@ -1,0 +1,16 @@
+name: arch
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  arch:
+    uses: <조직>/dev-harness/.github/workflows/arch.yml@v0.1.0
+    with:
+      harness_repo: <조직>/dev-harness
+      harness_ref: v0.1.0
+      contract_generate: ""
+    secrets:
+      harness_token: ${{ secrets.DEV_HARNESS_TOKEN }}

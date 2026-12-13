@@ -1,0 +1,136 @@
+import json
+import shutil
+import subprocess
+import tempfile
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+HOOKS = HERE.parent / "hooks"
+FX = HERE / "fixtures"
+
+
+def hook(name, tool, file_path, cwd=FX):
+    event = {"hook_event_name": name, "tool_name": tool, "cwd": str(cwd), "tool_input": {"file_path": str(file_path)}}
+    script = {"PreToolUse": "guard.py", "PostToolUse": "post_edit.py", "SessionStart": "session_start.py"}[name]
+    return subprocess.run([sys.executable, str(HOOKS / script)], input=json.dumps(event), capture_output=True, text=True)
+
+
+class GuardTest(unittest.TestCase):
+    def test_blocks_writing_a_secret_file(self):
+        r = hook("PreToolUse", "Write", FX / "python" / ".env")
+        self.assertEqual(2, r.returncode)
+        self.assertIn("[A10]", r.stderr)
+
+    def test_blocks_reading_a_signing_key(self):
+        r = hook("PreToolUse", "Read", FX / "swift" / "dist.p12")
+        self.assertEqual(2, r.returncode)
+
+    def test_blocks_editing_generated_contract_code(self):
+        r = hook("PreToolUse", "Edit", FX / "typescript/src/ordering/adapter/outbound/generated/types.ts")
+        self.assertEqual(2, r.returncode)
+        self.assertIn("[A09]", r.stderr)
+
+    def test_blocks_generated_edit_when_config_is_malformed(self):
+        r = hook("PreToolUse", "Edit", FX / "config_generated_string/src/ordering/adapter/outbound/generated/types.ts")
+        self.assertEqual(2, r.returncode)
+        self.assertIn("[A09]", r.stderr)
+
+    def test_allows_reading_generated_contract_code(self):
+        r = hook("PreToolUse", "Read", FX / "typescript/src/ordering/adapter/outbound/generated/types.ts")
+        self.assertEqual(0, r.returncode, r.stderr)
+
+    def test_allows_ordinary_source_edit(self):
+        r = hook("PreToolUse", "Edit", FX / "python/src/ordering/domain/order.py")
+        self.assertEqual(0, r.returncode, r.stderr)
+
+
+class BashGuardTest(unittest.TestCase):
+    def bash(self, command):
+        event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(FX), "tool_input": {"command": command}}
+        return subprocess.run([sys.executable, str(HOOKS / "guard.py")], input=json.dumps(event), capture_output=True, text=True)
+
+    def test_blocks_shell_access_to_secrets(self):
+        for command in ("cat .env", "cat .env.example", "cp ios/dist.p12 /tmp/x", "grep KEY 'app/keystore.properties'", "echo x > .claude/settings.json"):
+            with self.subTest(command=command):
+                r = self.bash(command)
+                self.assertEqual(2, r.returncode)
+                self.assertIn("[A10]", r.stderr)
+
+    def test_allows_ordinary_commands(self):
+        for command in ("ls -la", "python3 -m pytest", "git status", "cat env.example"):
+            with self.subTest(command=command):
+                self.assertEqual(0, self.bash(command).returncode)
+
+
+class PostEditTest(unittest.TestCase):
+    def test_reports_violation_back_to_claude(self):
+        r = hook("PostToolUse", "Edit", FX / "python/src/ordering/domain/order.py")
+        self.assertEqual(2, r.returncode)
+        self.assertIn("[A08]", r.stderr)
+        self.assertIn("fix-violation", r.stderr)
+
+    def test_reports_typescript_violation_through_the_compiler(self):
+        r = hook("PostToolUse", "Edit", FX / "typescript/src/ordering/domain/order.ts")
+        self.assertEqual(2, r.returncode, r.stderr)
+        self.assertIn("[A08]", r.stderr)
+        self.assertIn("[A03]", r.stderr)
+
+    def test_clean_file_passes_silently(self):
+        r = hook("PostToolUse", "Write", FX / "clean/src/ordering/domain/order.py")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("", r.stderr)
+
+    def test_file_outside_any_service_is_ignored(self):
+        r = hook("PostToolUse", "Write", HERE / "test_hooks.py")
+        self.assertEqual(0, r.returncode, r.stderr)
+
+    def test_adding_an_exception_to_config_is_reported(self):
+        r = hook("PostToolUse", "Edit", FX / "config_exception/archcheck.toml")
+        self.assertEqual(2, r.returncode)
+        self.assertIn("[A11]", r.stderr)
+
+
+class PostBashTest(unittest.TestCase):
+    def test_catches_a_violation_written_through_the_shell(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / "svc"
+            shutil.copytree(FX / "clean", repo)
+            git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, check=True)
+            git("init", "-q")
+            git("add", "-A")
+            git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init")
+            event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": str(repo), "tool_input": {"command": "cat > f"}}
+            run = lambda: subprocess.run([sys.executable, str(HOOKS / "post_bash.py")], input=json.dumps(event), capture_output=True, text=True)
+            self.assertEqual(0, run().returncode)
+            (repo / "src/ordering/domain/order.py").write_text("import pymongo\n")
+            r = run()
+            self.assertEqual(2, r.returncode)
+            self.assertIn("[A08]", r.stderr)
+
+
+class PostBashWithoutCommitTest(unittest.TestCase):
+    def test_new_repo_without_commits_still_gets_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / "svc"
+            shutil.copytree(FX / "clean", repo)
+            subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+            (repo / "src/ordering/domain/order.py").write_text("import pymongo\n")
+            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+            event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": str(repo), "tool_input": {"command": "x"}}
+            r = subprocess.run([sys.executable, str(HOOKS / "post_bash.py")], input=json.dumps(event), capture_output=True, text=True)
+            self.assertEqual(2, r.returncode)
+            self.assertIn("[A08]", r.stderr)
+
+
+class SessionStartTest(unittest.TestCase):
+    def test_injects_guidance_only_inside_a_service(self):
+        inside = hook("SessionStart", "", "", cwd=FX / "clean")
+        outside = hook("SessionStart", "", "", cwd="/")
+        self.assertIn("arch 스킬", inside.stdout)
+        self.assertEqual("", outside.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

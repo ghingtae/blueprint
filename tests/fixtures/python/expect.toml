@@ -1,0 +1,12 @@
+violations = [
+  ["A08", "src/ordering/domain/order.py", 2],
+  ["A08", "src/ordering/domain/order.py", 3],
+  ["A03", "src/ordering/domain/order.py", 4],
+  ["A03", "src/ordering/domain/order.py", 5],
+  ["A04", "src/ordering/application/place_order.py", 3],
+  ["A05", "src/ordering/adapter/inbound/router.py", 2],
+  ["A06", "src/ordering/adapter/outbound/mongo_order_repository.py", 3],
+  ["A01", "src/ordering/service.py", 0],
+  ["A02", "src/billing/invoice.py", 0],
+  ["A07", "src/core/errors.py", 1],
+]

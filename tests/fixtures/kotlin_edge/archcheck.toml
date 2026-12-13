@@ -1,0 +1,13 @@
+contexts = ["ordering", "payment"]
+
+[[root]]
+path = "shop/src/main/java/com/team/shop"
+lang = "kotlin"
+
+[[root]]
+path = "pay/src/main/kotlin/com/team/pay"
+lang = "kotlin"
+
+[[root]]
+path = "core-domain/src/main/kotlin"
+lang = "kotlin"

@@ -1,0 +1,5 @@
+contexts = ["ordering"]
+
+[[root]]
+path = "Sources"
+lang = "swift"

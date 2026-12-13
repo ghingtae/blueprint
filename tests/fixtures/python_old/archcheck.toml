@@ -1,0 +1,6 @@
+contexts = ["ordering"]
+
+[[root]]
+path = "src"
+lang = "python"
+python = "3.10"

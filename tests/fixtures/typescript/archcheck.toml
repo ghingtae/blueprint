@@ -1,0 +1,7 @@
+contexts = ["ordering"]
+generated = ["src/*/adapter/outbound/generated/**"]
+
+[[root]]
+path = "src"
+lang = "typescript"
+alias = { "@/" = "" }

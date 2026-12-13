@@ -1,0 +1,5 @@
+[workspace]
+members = ["contexts/ordering/domain", "contexts/ordering/application", "contexts/ordering/infrastructure", "contexts/ordering/adapter/outbound", "contexts/payment/domain"]
+
+[workspace.dependencies]
+money = { package = "payment-domain", path = "contexts/payment/domain" }

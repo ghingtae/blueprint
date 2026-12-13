@@ -1,0 +1,6 @@
+contexts = ["ordering"]
+generated = "src/ordering/adapter/outbound/generated/types.ts"
+
+[[root]]
+path = "src"
+lang = "typescript"

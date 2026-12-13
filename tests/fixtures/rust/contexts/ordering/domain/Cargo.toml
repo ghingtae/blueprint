@@ -1,0 +1,8 @@
+[package]
+name = "ordering-domain"
+
+[dependencies]
+mongodb = "3"
+thiserror = "2"
+decimal = { package = "rust_decimal", version = "1" }
+ordering-infrastructure = { path = "../infrastructure" }

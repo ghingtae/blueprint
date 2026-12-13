@@ -1,0 +1,6 @@
+violations = [
+  ["A08", "Sources/ordering/domain/Order.swift", 2],
+  ["A03", "Sources/ordering/domain/Order.swift", 3],
+  ["A04", "Sources/ordering/adapter/inbound/CheckoutScreen.swift", 3],
+  ["A01", "Sources/ordering/Helpers.swift", 0],
+]

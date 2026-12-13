@@ -1,0 +1,42 @@
+{
+  "extraKnownMarketplaces": {
+    "dev-harness": {
+      "source": {
+        "source": "github",
+        "repo": "<조직>/dev-harness",
+        "ref": "v0.1.0"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "dev-harness@dev-harness": true
+  },
+  "permissions": {
+    "deny": [
+      "Read(./**/.env)",
+      "Edit(./**/.env)",
+      "Read(./**/.env.*)",
+      "Edit(./**/.env.*)",
+      "Read(./**/*.pem)",
+      "Edit(./**/*.pem)",
+      "Read(./**/*.p8)",
+      "Edit(./**/*.p8)",
+      "Read(./**/*.p12)",
+      "Edit(./**/*.p12)",
+      "Read(./**/*.keystore)",
+      "Edit(./**/*.keystore)",
+      "Read(./**/*.jks)",
+      "Edit(./**/*.jks)",
+      "Read(./**/keystore.properties)",
+      "Edit(./**/keystore.properties)",
+      "Read(./**/*.mobileprovision)",
+      "Edit(./**/*.mobileprovision)",
+      "Read(./**/.claude/settings.json)",
+      "Edit(./**/.claude/settings.json)",
+      "Read(./**/.claude/settings.local.json)",
+      "Edit(./**/.claude/settings.local.json)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)"
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+contexts = ["ordering", "payment", "client", "logging"]
+
+[[root]]
+path = "src"
+lang = "python"

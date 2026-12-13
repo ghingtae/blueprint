@@ -1,0 +1,6 @@
+contexts = ["ordering", "payment"]
+
+[[root]]
+path = "src"
+lang = "typescript"
+alias = { "@/" = "", "@/payment/" = "ordering/domain/" }

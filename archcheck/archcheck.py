@@ -1,0 +1,766 @@
+#!/usr/bin/env python3
+"""팀 공통 아키텍처 검사기.
+
+    archcheck.py                 레포 전체를 검사한다
+    archcheck.py FILE...         주어진 파일만 검사한다(훅에서 쓴다)
+    archcheck.py --config PATH   설정 파일을 직접 지정한다
+
+종료 코드: 0 위반 없음, 1 위반 있음, 3 설정 파일을 찾지 못함.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import fnmatch
+import json
+import re
+import subprocess
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+
+HARNESS = Path(__file__).resolve().parent.parent
+RULES_FILE = HARNESS / "rules" / "rules.toml"
+CONFIG_NAME = "archcheck.toml"
+
+LAYERS = ("domain", "application", "inbound", "outbound", "infrastructure")
+LAYER_DIRS = ("domain", "application", "adapter", "infrastructure")
+SAME_CONTEXT_ALLOWED = {
+    "domain": {"domain"},
+    "application": {"domain", "application"},
+    "inbound": {"domain", "application", "inbound"},
+    "outbound": {"domain", "application", "outbound"},
+    "infrastructure": set(LAYERS),
+}
+CONTEXT_NAME = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
+
+EXTENSIONS = {
+    "python": (".py",),
+    "typescript": (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"),
+    "rust": (".rs",),
+    "kotlin": (".kt", ".kts"),
+    "swift": (".swift",),
+}
+UI_LANGS = {"typescript", "kotlin", "swift"}
+ROOT_LEVEL_FILES = {"python": ("__init__.py",), "typescript": ("*.d.ts",)}
+SKIP_DIRS = {"node_modules", "__pycache__", "site-packages"}
+
+CONFIG_KEYS = {"contexts", "generated", "root"}
+ROOT_KEYS = {"path", "lang", "alias", "python"}
+
+
+@dataclass(frozen=True)
+class Place:
+    zone: str
+    context: str | None = None
+    layer: str | None = None
+
+    def label(self) -> str:
+        if self.zone != "context":
+            return {"app": "app/", "core": "core/", "shared_ui": "shared/ui/"}[self.zone]
+        return f"{self.context}/{self.layer}" if self.layer else f"{self.context}"
+
+
+@dataclass(frozen=True)
+class Violation:
+    rule: str
+    file: str
+    line: int
+    detail: str
+
+
+@dataclass(frozen=True)
+class Import:
+    line: int
+    raw: str
+    segments: tuple[str, ...] | None
+    external: str | None = None
+    names_symbol: bool = True
+
+
+@dataclass
+class Root:
+    path: Path
+    lang: str
+    alias: dict[str, str] = field(default_factory=dict)
+    python: tuple[int, int] | None = None
+
+
+@dataclass
+class Config:
+    dir: Path
+    contexts: frozenset[str]
+    generated: tuple[str, ...]
+    roots: list[Root]
+    kotlin_prefixes: list[tuple[str, ...]] | None = None
+    tool_error: str | None = None
+    typescript_unavailable: set[Path] = field(default_factory=set)
+    ts_imports: dict[Path, tuple[list[tuple[int, str]], list[tuple[int, str]]]] = field(default_factory=dict)
+
+
+class ConfigError(Exception):
+    pass
+
+
+class ToolError(Exception):
+    pass
+
+
+class Unparseable(Exception):
+    def __init__(self, line: int, message: str):
+        super().__init__(message)
+        self.line = line
+        self.message = message
+
+
+def load_rules() -> dict:
+    data = tomllib.loads(RULES_FILE.read_text(encoding="utf-8"))
+    data["by_id"] = {r["id"]: r for r in data["rule"]}
+    return data
+
+
+def find_config(start: Path) -> Path | None:
+    for d in [start, *start.parents]:
+        if (d / CONFIG_NAME).is_file():
+            return d / CONFIG_NAME
+    return None
+
+
+def load_config(path: Path) -> Config:
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+    except (tomllib.TOMLDecodeError, OSError, ValueError) as e:
+        raise ConfigError(f"{path.name} 를 읽을 수 없다: {e}")
+    generated = data.get("generated", [])
+    if not isinstance(generated, list) or not all(isinstance(g, str) for g in generated):
+        raise ConfigError("generated 는 문자열 배열이다")
+    unknown = set(data) - CONFIG_KEYS
+    if unknown:
+        raise ConfigError(f"{path.name} 에 알 수 없는 키가 있다: {', '.join(sorted(unknown))}")
+    contexts = data.get("contexts", [])
+    bad = [c for c in contexts if not CONTEXT_NAME.match(c) or c in ("app", "core", "shared")]
+    if bad:
+        raise ConfigError(f"컨텍스트 이름이 규칙에 맞지 않는다: {', '.join(bad)}")
+    roots = []
+    for r in data.get("root", []):
+        unknown = set(r) - ROOT_KEYS
+        if unknown:
+            raise ConfigError(f"[[root]] 에 알 수 없는 키가 있다: {', '.join(sorted(unknown))}")
+        if r.get("lang") not in EXTENSIONS:
+            raise ConfigError(f"[[root]] lang 은 {', '.join(EXTENSIONS)} 중 하나다: {r.get('lang')}")
+        root_path = (path.parent / r["path"]).resolve()
+        if not root_path.is_dir():
+            raise ConfigError(f"[[root]] path '{r['path']}' 폴더가 없다. 검사할 파일이 하나도 없으면 검사가 거짓으로 통과한다")
+        python = None
+        if "python" in r:
+            m = re.fullmatch(r"3\.(\d+)", r["python"]) if isinstance(r["python"], str) else None
+            if r["lang"] != "python" or not m:
+                raise ConfigError("[[root]] python 은 Python 루트에만 \"3.12\" 같은 형식으로 적는다")
+            python = (3, int(m.group(1)))
+        roots.append(Root(root_path, r["lang"], dict(r.get("alias", {})), python))
+    if not roots:
+        raise ConfigError(f"{path.name} 에 [[root]] 가 없다")
+    return Config(path.parent, frozenset(contexts), tuple(generated), roots)
+
+
+def glob_match(rel: str, pattern: str) -> bool:
+    if fnmatch.fnmatch(rel, pattern):
+        return True
+    return pattern.startswith("**/") and fnmatch.fnmatch(rel, pattern[3:])
+
+
+def locate_file(segs: tuple[str, ...], cfg: Config, lang: str) -> Place | Violation:
+    name = "/".join(segs)
+    if len(segs) == 1:
+        if any(fnmatch.fnmatch(segs[0], p) for p in ROOT_LEVEL_FILES.get(lang, ())):
+            return Place("app")
+        return Violation("A01", name, 0, "소스 루트 바로 아래에 파일을 두었다")
+    head = segs[0]
+    if head in ("app", "core"):
+        return Place(head)
+    if head == "shared":
+        if lang in UI_LANGS and segs[1] == "ui" and len(segs) > 2:
+            return Place("shared_ui")
+        return Violation("A01", name, 0, "shared/ 아래에는 ui/ 만 둔다(웹과 앱)")
+    if head not in cfg.contexts:
+        return Violation("A02", name, 0, f"'{head}' 는 archcheck.toml 에 선언한 컨텍스트가 아니다")
+    if len(segs) == 2:
+        return Violation("A01", name, 0, f"컨텍스트 '{head}' 바로 아래에 파일을 두었다")
+    layer = segs[1]
+    if layer in ("domain", "application", "infrastructure"):
+        return Place("context", head, layer)
+    if layer == "adapter" and len(segs) > 3 and segs[2] in ("inbound", "outbound"):
+        return Place("context", head, segs[2])
+    return Violation("A01", name, 0, f"'{head}/{layer}' 는 계층 자리가 아니다")
+
+
+def locate_target(segs: tuple[str, ...], cfg: Config) -> Place | None:
+    if not segs:
+        return None
+    head = segs[0]
+    if head in ("app", "core"):
+        return Place(head)
+    if head == "shared":
+        return Place("shared_ui") if len(segs) > 1 and segs[1] == "ui" else None
+    if head not in cfg.contexts:
+        return None
+    if len(segs) > 1 and segs[1] in ("domain", "application", "infrastructure"):
+        return Place("context", head, segs[1])
+    if len(segs) > 2 and segs[1] == "adapter" and segs[2] in ("inbound", "outbound"):
+        return Place("context", head, segs[2])
+    return Place("context", head, None)
+
+
+def words(raw: str) -> set[str]:
+    spaced = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", raw)
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", spaced)
+    return {w.lower() for w in re.split(r"[^A-Za-z0-9]+", spaced) if w}
+
+
+def names_a_port(raw: str) -> bool:
+    return any(w in ("port", "ports") or w.startswith("repositor") for w in words(raw))
+
+
+def edge_rule(src: Place, dst: Place, imp: Import) -> str | None:
+    if src.zone == "app":
+        return None
+    if dst.zone == "app":
+        return "A07"
+    if src.zone == "core":
+        return None if dst.zone == "core" else "A07"
+    if src.zone == "shared_ui":
+        return "A07" if dst.zone == "context" else None
+    if dst.zone == "core":
+        return None
+    if dst.zone == "shared_ui":
+        return None if src.layer == "inbound" else "A07"
+    if dst.context != src.context:
+        return "A04"
+    if dst.layer is None:
+        return None
+    if {src.layer, dst.layer} == {"inbound", "outbound"}:
+        return "A05"
+    if dst.layer not in SAME_CONTEXT_ALLOWED[src.layer]:
+        return "A03"
+    if src.layer == "outbound" and dst.layer == "application" and imp.names_symbol and not names_a_port(imp.raw):
+        return "A06"
+    return None
+
+
+def zone_heads(cfg: Config) -> set[str]:
+    return set(cfg.contexts) | {"app", "core", "shared"}
+
+
+def parse_python(text: str, file_segs: tuple[str, ...], cfg: Config, root: Root) -> list[Import]:
+    try:
+        tree = ast.parse(text, feature_version=root.python) if root.python else ast.parse(text)
+    except SyntaxError as e:
+        raise Unparseable(e.lineno or 0, e.msg)
+    heads = zone_heads(cfg)
+
+    def absolute(line: int, segs: tuple[str, ...], raw: str) -> Import:
+        structural = len(segs) > 1 and segs[1] in LAYER_DIRS + ("ui",)
+        stdlib = python_stdlib(segs[0], root.python)
+        if segs[0] in heads and (structural or not stdlib):
+            return Import(line, raw, segs)
+        if not stdlib and len(segs) > 1 and segs[1] in heads:
+            return Import(line, raw, segs[1:])
+        return Import(line, raw, None, segs[0])
+
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                out.append(absolute(node.lineno, tuple(a.name.split(".")), a.name))
+        elif isinstance(node, ast.ImportFrom):
+            module = tuple(node.module.split(".")) if node.module else ()
+            if node.level:
+                base = file_segs[:-1]
+                base = base[: len(base) - (node.level - 1)] if node.level > 1 else base
+                for a in node.names:
+                    out.append(Import(node.lineno, "." * node.level + ".".join(module + (a.name,)), base + module + (a.name,)))
+            else:
+                for a in node.names:
+                    out.append(absolute(node.lineno, module + (a.name,), ".".join(module + (a.name,))))
+    return out
+
+
+LINE_START_BLOCK_COMMENT = re.compile(r"^[ \t]*/\*.*?\*/", re.M | re.S)
+
+
+def blank_block_comments(text: str) -> str:
+    """Kotlin, Swift 에서 줄 처음에서 시작하는 블록 주석만 공백으로 바꾼다.
+
+    import 는 줄 처음에서 시작할 때만 인정하므로 한 줄 주석 안의 import 는 저절로 무시된다.
+    줄 중간에서 시작한 블록 주석 안의 import 줄은 실제 import 로 보고 막는다(놓치는 것보다 낫다).
+    """
+    return LINE_START_BLOCK_COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
+TS_READER = r"""
+const fs = require("fs");
+const bases = process.argv.slice(1);
+let ts = null;
+for (const base of bases) {
+  try { ts = require(require.resolve("typescript", { paths: [base] })); break; } catch (e) {}
+}
+if (!ts) {
+  process.stdout.write(JSON.stringify({ error: "missing" }));
+} else {
+  const out = {};
+  const K = ts.SyntaxKind;
+  for (const f of JSON.parse(fs.readFileSync(0, "utf8"))) {
+    const kind = f.endsWith(".tsx") ? ts.ScriptKind.TSX : f.endsWith(".jsx") ? ts.ScriptKind.JSX : /\.(js|mjs|cjs)$/.test(f) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+    let text;
+    try { text = fs.readFileSync(f, "utf8"); } catch (e) { out[f] = { error: String(e.message || e) }; continue; }
+    const sf = ts.createSourceFile(f, text, ts.ScriptTarget.Latest, true, kind);
+    const found = [];
+    const add = lit => { if (lit && ts.isStringLiteralLike(lit)) found.push([sf.getLineAndCharacterOfPosition(lit.getStart(sf)).line + 1, lit.text]); };
+    const visit = n => {
+      if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier) add(n.moduleSpecifier);
+      else if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference)) add(n.moduleReference.expression);
+      else if (ts.isCallExpression(n) && (n.expression.kind === K.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === "require"))) add(n.arguments[0]);
+      else if (ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument)) add(n.argument.literal);
+      else if (ts.isJSDocImportTag && ts.isJSDocImportTag(n)) add(n.moduleSpecifier);
+      if (n.jsDoc) n.jsDoc.forEach(visit);
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    const diagnostics = sf.parseDiagnostics.concat(sf.jsDocDiagnostics || []).slice(0, 3).map(d => {
+      const pos = sf.getLineAndCharacterOfPosition(d.start || 0).line + 1;
+      return [pos, ts.flattenDiagnosticMessageText(d.messageText, " ")];
+    });
+    out[f] = { imports: found, diagnostics };
+  }
+  process.stdout.write(JSON.stringify({ version: ts.version, files: out }));
+}
+"""
+
+
+def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
+    todo = [p for p in files if p not in cfg.ts_imports]
+    if not todo:
+        return
+    if root.path in cfg.typescript_unavailable:
+        raise ToolError(cfg.tool_error or "TypeScript 컴파일러를 쓸 수 없다")
+    bases = [str(HARNESS), str(cfg.dir), str(root.path)]
+    try:
+        r = subprocess.run(["node", "-e", TS_READER, *bases], input=json.dumps([str(p) for p in todo]), capture_output=True, text=True)
+    except OSError:
+        cfg.typescript_unavailable.add(root.path)
+        raise ToolError("node 를 찾지 못해 TypeScript 파일을 검사할 수 없다. Node.js 를 설치한다")
+    if r.returncode != 0:
+        raise ToolError(f"TypeScript import 를 읽지 못했다: {r.stderr.strip()[:300]}")
+    data = json.loads(r.stdout)
+    if "error" in data:
+        cfg.typescript_unavailable.add(root.path)
+        raise ToolError("typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 dev-harness 에서 npm ci 를 한다")
+    for f, result in data["files"].items():
+        if "error" in result:
+            cfg.ts_imports[Path(f)] = ([], [(0, f"파일을 읽을 수 없다: {result['error']}")])
+            continue
+        diagnostics = [(line, f"{msg} (TypeScript {data['version']})") for line, msg in result["diagnostics"]]
+        cfg.ts_imports[Path(f)] = ([(line, spec) for line, spec in result["imports"]], diagnostics)
+
+
+def parse_typescript(text: str, file_segs: tuple[str, ...], cfg: Config, root: Root, path: Path) -> list[Import]:
+    load_typescript_imports([path], cfg, root)
+    specs, diagnostics = cfg.ts_imports[path]
+    if diagnostics:
+        line, msg = diagnostics[0]
+        raise Unparseable(line, msg)
+    aliases = sorted(root.alias, key=len, reverse=True)
+    out = []
+    for line, spec in specs:
+        if spec.startswith("."):
+            parts: list[str] = list(file_segs[:-1])
+            for p in PurePosixPath(spec).parts:
+                if p == "..":
+                    if not parts:
+                        break
+                    parts.pop()
+                elif p != ".":
+                    parts.append(p)
+            out.append(Import(line, spec, tuple(parts)))
+            continue
+        alias = next((a for a in aliases if spec.startswith(a)), None)
+        if alias is not None:
+            rest = root.alias[alias].strip("/") + "/" + spec[len(alias):]
+            out.append(Import(line, spec, tuple(p for p in rest.split("/") if p)))
+            continue
+        pkg = "/".join(spec.split("/")[:2]) if spec.startswith("@") else spec.split("/")[0]
+        out.append(Import(line, spec, None, pkg))
+    return out
+
+
+def rust_crate_target(name: str, cfg: Config) -> tuple[str, ...] | None:
+    norm = name.replace("-", "_")
+    for layer in LAYERS:
+        suffix = "_" + layer
+        if norm.endswith(suffix) and norm[: -len(suffix)] in cfg.contexts:
+            ctx = norm[: -len(suffix)]
+            return (ctx, "adapter", layer) if layer in ("inbound", "outbound") else (ctx, layer)
+    return ("app",) if norm == "app" else None
+
+
+def cargo_workspace_deps(crate_dir: Path, manifest: dict) -> tuple[Path, dict]:
+    if "workspace" in manifest:
+        return crate_dir, manifest["workspace"].get("dependencies", {})
+    explicit = manifest.get("package", {}).get("workspace")
+    candidates = [(crate_dir / explicit).resolve()] if explicit else list(crate_dir.parents)
+    for d in candidates:
+        path = d / "Cargo.toml"
+        if path.is_file():
+            try:
+                data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+            except tomllib.TOMLDecodeError:
+                continue
+            if "workspace" in data:
+                return d, data["workspace"].get("dependencies", {})
+    return crate_dir, {}
+
+
+def parse_cargo(text: str, crate_dir: Path, cfg: Config, root: Root) -> list[Import]:
+    data = tomllib.loads(text)
+    tables = [data.get("dependencies", {}), data.get("build-dependencies", {})]
+    for t in data.get("target", {}).values():
+        tables += [t.get("dependencies", {}), t.get("build-dependencies", {})]
+    ws_dir, ws_deps = cargo_workspace_deps(crate_dir, data)
+    lines = text.splitlines()
+    out = []
+    for deps in tables:
+        for key, spec in deps.items():
+            line = next(
+                (i for i, l in enumerate(lines, 1) if re.match(rf"\s*({re.escape(key)}(\.workspace)?\s*=|\[.*dependencies\.{re.escape(key)}\])", l)),
+                0,
+            )
+            spec = spec if isinstance(spec, dict) else {}
+            base = crate_dir
+            if spec.get("workspace"):
+                inherited = ws_deps.get(key, {})
+                spec = {**(inherited if isinstance(inherited, dict) else {}), **{k: v for k, v in spec.items() if k != "workspace"}}
+                base = ws_dir
+            package = spec.get("package", key)
+            if "path" in spec:
+                dep_dir = (base / spec["path"]).resolve()
+                if dep_dir.is_relative_to(root.path):
+                    out.append(Import(line, package, dep_dir.relative_to(root.path).parts, names_symbol=False))
+                    continue
+            target = rust_crate_target(package, cfg)
+            out.append(Import(line, package, target, names_symbol=False) if target else Import(line, package, None, package.replace("-", "_")))
+    return out
+
+
+def internal_place(segs: tuple[str, ...], cfg: Config) -> Place | None:
+    place = locate_target(segs, cfg)
+    if place is None or (place.zone == "context" and place.layer is None):
+        return None
+    return place
+
+
+def kotlin_package(code: str) -> tuple[str, ...] | None:
+    depth = 0
+    for line in code.splitlines():
+        stripped = line.strip()
+        bare = re.sub(r"//.*$", "", re.sub(r"/\*.*?\*/", "", re.sub(r'"(?:\\.|[^"\\])*"', '""', stripped)))
+        if depth:
+            depth = max(0, depth + bare.count("(") - bare.count(")"))
+            continue
+        if not stripped or stripped.startswith("//"):
+            continue
+        if stripped.startswith("@file:"):
+            depth = max(0, bare.count("(") - bare.count(")"))
+            continue
+        m = re.match(r"package\s+([\w.`]+)", stripped)
+        return tuple(p.strip("`") for p in m.group(1).split(".")) if m else None
+    return None
+
+
+def kotlin_prefix(code: str, dirs: tuple[str, ...]) -> tuple[str, ...] | None:
+    pkg = kotlin_package(code)
+    if pkg is None:
+        return None
+    if dirs and pkg[-len(dirs):] != dirs:
+        return None
+    return pkg[: len(pkg) - len(dirs)]
+
+
+def kotlin_prefixes(cfg: Config) -> list[tuple[str, ...]]:
+    if cfg.kotlin_prefixes is None:
+        found = set()
+        for r in cfg.roots:
+            if r.lang != "kotlin":
+                continue
+            for p in iter_sources(r, cfg.contexts):
+                try:
+                    text = p.read_text(encoding="utf-8-sig")
+                except (OSError, ValueError):
+                    continue
+                prefix = kotlin_prefix(blank_block_comments(text), p.relative_to(r.path).parts[:-1])
+                if prefix is not None:
+                    found.add(prefix)
+                    break
+        cfg.kotlin_prefixes = sorted(found, key=len, reverse=True)
+    return cfg.kotlin_prefixes
+
+
+def kotlin_segments(parts: tuple[str, ...], prefixes: list[tuple[str, ...]], cfg: Config) -> tuple[str, ...] | None:
+    for prefix in prefixes:
+        if len(parts) > len(prefix) and parts[: len(prefix)] == prefix:
+            rest = parts[len(prefix):]
+            if internal_place(rest, cfg):
+                return rest
+    for i, s in enumerate(parts[:-1]):
+        if s in cfg.contexts and parts[i + 1] in LAYER_DIRS:
+            return parts[i:]
+        if s == "shared" and parts[i + 1] == "ui":
+            return parts[i:]
+    return None
+
+
+KT_IMPORT = re.compile(r"^\s*import\s+([\w.`]+)", re.M)
+
+
+def parse_kotlin(text: str, file_segs: tuple[str, ...], cfg: Config, root: Root) -> list[Import]:
+    code = blank_block_comments(text)
+    prefixes = list(kotlin_prefixes(cfg))
+    own = kotlin_prefix(code, file_segs[:-1])
+    if own is not None and own not in prefixes:
+        prefixes = sorted(prefixes + [own], key=len, reverse=True)
+    out = []
+    for m in KT_IMPORT.finditer(code):
+        name = m.group(1).replace("`", "")
+        line = code.count("\n", 0, m.start(1)) + 1
+        segs = kotlin_segments(tuple(name.split(".")), prefixes, cfg)
+        out.append(Import(line, name, segs) if segs else Import(line, name, None, name))
+    return out
+
+
+SW_IMPORT = re.compile(
+    r"^\s*(?:@\w+\s+)*import\s+(?:(?:struct|class|enum|protocol|func|var|let|typealias)\s+)?([\w.]+)", re.M
+)
+SW_LAYER = {"Domain": "domain", "Application": "application", "Inbound": "inbound", "Outbound": "outbound", "Infrastructure": "infrastructure"}
+
+
+def camel_to_snake(s: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", s).lower()
+
+
+def parse_swift(text: str, file_segs: tuple[str, ...], cfg: Config, root: Root) -> list[Import]:
+    code = blank_block_comments(text)
+    out = []
+    for m in SW_IMPORT.finditer(code):
+        raw = m.group(1)
+        module = raw.split(".")[0]
+        line = code.count("\n", 0, m.start(1)) + 1
+        target = None
+        if module == "App":
+            target = ("app",)
+        elif module in ("SharedUi", "SharedUI"):
+            target = ("shared", "ui")
+        else:
+            for suffix, layer in SW_LAYER.items():
+                ctx = camel_to_snake(module[: -len(suffix)]) if module.endswith(suffix) else None
+                if ctx in cfg.contexts:
+                    target = (ctx, "adapter", layer) if layer in ("inbound", "outbound") else (ctx, layer)
+                    break
+        out.append(Import(line, raw, target, names_symbol="." in raw) if target else Import(line, raw, None, module))
+    return out
+
+
+PARSERS = {
+    "python": parse_python,
+    "kotlin": parse_kotlin,
+    "swift": parse_swift,
+}
+
+
+PYTHON_STDLIB_REMOVED = {
+    (3, 12): {"asynchat", "asyncore", "distutils", "imp", "smtpd"},
+    (3, 13): {
+        "aifc", "audioop", "cgi", "cgitb", "chunk", "crypt", "imghdr", "lib2to3", "mailcap", "msilib", "nis",
+        "nntplib", "ossaudiodev", "pipes", "sndhdr", "spwd", "sunau", "telnetlib", "uu", "xdrlib",
+    },
+}
+
+
+def python_stdlib(name: str, version: tuple[int, int] | None) -> bool:
+    if name in sys.stdlib_module_names:
+        return True
+    return version is not None and any(version < removed_in and name in mods for removed_in, mods in PYTHON_STDLIB_REMOVED.items())
+
+
+def domain_allows(external: str, lang: str, allowed: list[str], python: tuple[int, int] | None = None) -> bool:
+    if lang == "python" and python_stdlib(external, python):
+        return True
+    for a in allowed:
+        if a.endswith(".") and external.startswith(a):
+            return True
+        if external == a:
+            return True
+    return False
+
+
+def check_imports(place: Place, imports: list[Import], rel: str, cfg: Config, root: Root, allowed: list[str]) -> list[Violation]:
+    found = []
+    for imp in imports:
+        if imp.segments is not None:
+            dst = locate_target(imp.segments, cfg)
+            if dst is None:
+                continue
+            rule = edge_rule(place, dst, imp)
+            if rule:
+                found.append(Violation(rule, rel, imp.line, f"{imp.raw} 를 import 한다 ({place.label()} → {dst.label()})"))
+        elif place.layer == "domain" and not domain_allows(imp.external, root.lang, allowed, root.python):
+            found.append(Violation("A08", rel, imp.line, f"domain 이 외부 라이브러리 {imp.external} 를 import 한다"))
+    return found
+
+
+def rust_crate_dir(path: Path, root: Root) -> Path | None:
+    segs = path.relative_to(root.path).parts
+    depth = 3 if len(segs) > 2 and segs[1] == "adapter" else 2
+    return root.path.joinpath(*segs[:depth]) if len(segs) > depth else None
+
+
+def check_file(path: Path, root: Root, cfg: Config, rules: dict) -> list[Violation]:
+    rel_cfg = path.relative_to(cfg.dir).as_posix()
+    allowed = rules.get("domain_allowed", {}).get(root.lang, [])
+    if root.lang == "rust" and path.name == "Cargo.toml":
+        segs = path.parent.relative_to(root.path).parts
+        place = locate_target(segs, cfg)
+        if place is None or (place.zone == "context" and place.layer is None):
+            return []
+        try:
+            imports = parse_cargo(path.read_text(encoding="utf-8-sig"), path.parent, cfg, root)
+        except (tomllib.TOMLDecodeError, OSError, ValueError) as e:
+            return [Violation("A12", rel_cfg, 0, f"Cargo.toml 을 읽을 수 없다: {e}")]
+        return check_imports(place, imports, rel_cfg, cfg, root, allowed)
+    segs = path.relative_to(root.path).parts
+    place = locate_file(segs, cfg, root.lang)
+    if isinstance(place, Violation):
+        return [Violation(place.rule, rel_cfg, 0, place.detail)]
+    if root.lang == "rust":
+        crate = rust_crate_dir(path, root)
+        if place.zone == "context" and (crate is None or not (crate / "Cargo.toml").is_file()):
+            return [Violation("A01", rel_cfg, 0, "Rust 는 컨텍스트와 계층마다 crate 를 둔다. 이 계층 폴더에 Cargo.toml 이 없다")]
+        return []
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (UnicodeDecodeError, OSError) as e:
+        return [Violation("A12", rel_cfg, 0, f"파일을 읽을 수 없다: {e}")]
+    if root.lang == "kotlin" and kotlin_prefix(blank_block_comments(text), segs[:-1]) is None:
+        return [Violation("A01", rel_cfg, 0, "Kotlin 의 package 선언이 폴더 경로와 다르다. package 는 <접두사>.<컨텍스트>.<계층> 이다")]
+    try:
+        if root.lang == "typescript":
+            imports = parse_typescript(text, segs, cfg, root, path)
+        else:
+            imports = PARSERS[root.lang](text, segs, cfg, root)
+    except Unparseable as e:
+        return [Violation("A12", rel_cfg, e.line, f"구문을 해석하지 못했다: {e.message}")]
+    except ToolError as e:
+        cfg.tool_error = str(e)
+        return []
+
+    return check_imports(place, imports, rel_cfg, cfg, root, allowed)
+
+
+def skipped(path: Path, root: Root, contexts: frozenset[str]) -> bool:
+    dirs = path.relative_to(root.path).parts[:-1]
+    if dirs and dirs[0] in contexts:
+        dirs = dirs[1:]
+    return any(d in SKIP_DIRS or d.startswith(".") for d in dirs)
+
+
+def is_source(path: Path, root: Root) -> bool:
+    if root.lang == "rust" and path.name == "Cargo.toml":
+        return True
+    return path.suffix in EXTENSIONS[root.lang]
+
+
+def iter_sources(root: Root, contexts: frozenset[str] = frozenset()):
+    for p in sorted(root.path.rglob("*")):
+        if p.is_file() and is_source(p, root) and not skipped(p, root, contexts):
+            yield p
+
+
+def root_of(path: Path, cfg: Config) -> Root | None:
+    for r in cfg.roots:
+        if path.is_relative_to(r.path) and is_source(path, r) and not skipped(path, r, cfg.contexts):
+            return r
+    return None
+
+
+def prefetch_typescript(files: list[Path], cfg: Config, root: Root) -> None:
+    try:
+        load_typescript_imports(files, cfg, root)
+    except ToolError as e:
+        cfg.tool_error = str(e)
+
+
+def run(cfg: Config, rules: dict, files: list[Path] | None) -> list[Violation]:
+    """위반 목록을 돌려준다. 일부 파일을 검사하지 못했으면 cfg.tool_error 에 이유를 남긴다."""
+    cfg.tool_error = None
+    cfg.typescript_unavailable = set()
+    found: list[Violation] = []
+    if files is None:
+        for r in cfg.roots:
+            sources = list(iter_sources(r, cfg.contexts))
+            if r.lang == "typescript":
+                prefetch_typescript(sources, cfg, r)
+            for p in sources:
+                found += check_file(p, r, cfg, rules)
+    else:
+        targets = [(p, root_of(p, cfg)) for p in files if p.is_file()]
+        targets = [(p, r) for p, r in targets if r]
+        for r in cfg.roots:
+            if r.lang == "typescript":
+                prefetch_typescript([p for p, pr in targets if pr is r], cfg, r)
+        for p, r in targets:
+            found += check_file(p, r, cfg, rules)
+    return found
+
+
+def format_violation(v: Violation, rules: dict) -> str:
+    r = rules["by_id"][v.rule]
+    where = f"{v.file}:{v.line}" if v.line else v.file
+    return (
+        f"위반 [{v.rule}] {r['title']}: {where} {v.detail}\n"
+        f"  규칙: {r['rule']} (근거: {r['doc']})\n"
+        f"  고치는 법: {r['fix']}"
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="archcheck")
+    ap.add_argument("files", nargs="*", type=Path)
+    ap.add_argument("--config", type=Path)
+    a = ap.parse_args(argv)
+    rules = load_rules()
+    files = [f.resolve() for f in a.files] or None
+    start = files[0].parent if files else Path.cwd()
+    cfg_path = a.config.resolve() if a.config else find_config(start)
+    if cfg_path is None:
+        print(f"archcheck: {CONFIG_NAME} 를 찾지 못했다. new-service 스킬로 설정 파일을 만든다.", file=sys.stderr)
+        return 3
+    try:
+        cfg = load_config(cfg_path)
+    except ConfigError as e:
+        print(format_violation(Violation("A11", CONFIG_NAME, 0, str(e)), rules), file=sys.stderr)
+        return 1
+    found = run(cfg, rules, files)
+    for v in sorted(found, key=lambda v: (v.file, v.line, v.rule)):
+        print(format_violation(v, rules), file=sys.stderr)
+    if found:
+        print(f"archcheck: 위반 {len(found)}건", file=sys.stderr)
+    if cfg.tool_error:
+        print(f"archcheck: 일부 파일을 검사하지 못했다. {cfg.tool_error}", file=sys.stderr)
+    if found or cfg.tool_error:
+        return 1
+    if files is None:
+        print("archcheck: 위반 없음")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

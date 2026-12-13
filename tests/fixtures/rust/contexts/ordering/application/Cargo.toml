@@ -1,0 +1,7 @@
+[package]
+name = "ordering-application"
+
+[dependencies]
+ordering-domain = { path = "../domain" }
+payments = { package = "payment-domain", version = "0.1" }
+money.workspace = true
