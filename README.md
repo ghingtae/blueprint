@@ -11,7 +11,8 @@
 | `hooks/` | 비밀 파일과 생성 코드 수정 차단, 파일 저장과 셸 명령 뒤 구조 검사, 세션 시작 안내 |
 | `agents/` | 읽기 전용 탐색 에이전트(`explorer`)와 구조 검토 에이전트(`arch-reviewer`) |
 | `skills/` | 판단이 필요한 절차. 진입점은 `arch` |
-| `templates/` | 새 서비스에 복사할 `archcheck.toml`, `CLAUDE.md`, `.claude/settings.json`, CI 워크플로 |
+| `templates/` | 새 서비스 설정 파일의 원본 |
+| `scripts/new_service.py` | 템플릿을 채워 새 서비스 레포를 시작한다 |
 | `.github/workflows/arch.yml` | 서비스 레포가 부르는 재사용 CI 워크플로 |
 | `tests/` | 언어별 위반 사례와 검사기, 훅 테스트 |
 
@@ -37,7 +38,7 @@
 
 ## 서비스에 적용하기
 
-1. `templates/` 의 파일을 서비스 레포에 복사하고 채운다. 자세한 순서는 `new-service` 스킬에 있다.
+1. `scripts/new_service.py` 로 설정 파일을 만든다. 자세한 순서는 `new-service` 스킬에 있다.
 2. 레포 최상위에서 검사기를 돌린다.
    ```bash
    python3 <dev-harness>/archcheck/archcheck.py

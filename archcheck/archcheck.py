@@ -129,8 +129,16 @@ def find_config(start: Path) -> Path | None:
 
 def load_config(path: Path) -> Config:
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
-    except (tomllib.TOMLDecodeError, OSError, ValueError) as e:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, ValueError) as e:
+        raise ConfigError(f"{path.name} 를 읽을 수 없다: {e}")
+    return load_config_from_text(text, path)
+
+
+def load_config_from_text(text: str, path: Path, require_roots: bool = True) -> Config:
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{path.name} 를 읽을 수 없다: {e}")
     generated = data.get("generated", [])
     if not isinstance(generated, list) or not all(isinstance(g, str) for g in generated):
@@ -150,7 +158,7 @@ def load_config(path: Path) -> Config:
         if r.get("lang") not in EXTENSIONS:
             raise ConfigError(f"[[root]] lang 은 {', '.join(EXTENSIONS)} 중 하나다: {r.get('lang')}")
         root_path = (path.parent / r["path"]).resolve()
-        if not root_path.is_dir():
+        if require_roots and not root_path.is_dir():
             raise ConfigError(f"[[root]] path '{r['path']}' 폴더가 없다. 검사할 파일이 하나도 없으면 검사가 거짓으로 통과한다")
         python = None
         if "python" in r:
