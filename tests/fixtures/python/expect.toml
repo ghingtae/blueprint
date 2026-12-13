@@ -9,4 +9,5 @@ violations = [
   ["A01", "src/ordering/service.py", 0],
   ["A02", "src/billing/invoice.py", 0],
   ["A07", "src/core/errors.py", 1],
+  ["A03", "src/payment/domain/charge.py", 2],
 ]

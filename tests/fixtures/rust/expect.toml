@@ -5,4 +5,5 @@ violations = [
   ["A04", "contexts/ordering/application/Cargo.toml", 7],
   ["A04", "contexts/ordering/adapter/outbound/Cargo.toml", 9],
   ["A01", "contexts/payment/application/src/lib.rs", 0],
+  ["A03", "contexts/payment/domain/Cargo.toml", 5],
 ]

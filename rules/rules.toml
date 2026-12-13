@@ -21,7 +21,7 @@ enforced_by = "archcheck"
 [[rule]]
 id = "A03"
 title = "의존은 안쪽으로만 향한다"
-rule = "domain 은 domain 만, application 은 domain 과 application 만, adapter 는 application 과 domain 만 import 한다. infrastructure 만 모든 계층을 import 한다"
+rule = "domain 은 domain 만, application 은 domain 과 application 만, adapter 는 application 과 domain 만 import 한다. infrastructure 만 모든 계층을 import 한다. core 의 기본 타입은 모든 계층이 쓰지만, I/O 를 하는 공통 절차(core/platform)는 domain 이 쓰지 않는다"
 doc = "1편 3.1절, 9.1절"
 fix = "안쪽 계층이 바깥 구현을 써야 하면 안쪽에 포트(인터페이스, 트레이트, 프로토콜)를 두고 바깥에서 구현한다. 어느 구현을 넣을지는 infrastructure 의 조립 코드가 정한다"
 enforced_by = "archcheck, compile"

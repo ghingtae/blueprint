@@ -1,2 +1,5 @@
 [package]
 name = "payment-domain"
+
+[dependencies]
+core-platform = { path = "../../core/platform" }

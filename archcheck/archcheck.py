@@ -57,6 +57,8 @@ class Place:
     layer: str | None = None
 
     def label(self) -> str:
+        if self.zone == "core" and self.layer == "platform":
+            return "core/platform/"
         if self.zone != "context":
             return {"app": "app/", "core": "core/", "shared_ui": "shared/ui/"}[self.zone]
         return f"{self.context}/{self.layer}" if self.layer else f"{self.context}"
@@ -186,6 +188,8 @@ def locate_file(segs: tuple[str, ...], cfg: Config, lang: str) -> Place | Violat
             return Place("app")
         return Violation("A01", name, 0, "소스 루트 바로 아래에 파일을 두었다")
     head = segs[0]
+    if head == "core" and len(segs) > 2 and segs[1] == "platform":
+        return Place("core", None, "platform")
     if head in ("app", "core"):
         return Place(head)
     if head == "shared":
@@ -208,6 +212,8 @@ def locate_target(segs: tuple[str, ...], cfg: Config) -> Place | None:
     if not segs:
         return None
     head = segs[0]
+    if head == "core" and len(segs) > 1 and segs[1] == "platform":
+        return Place("core", None, "platform")
     if head in ("app", "core"):
         return Place(head)
     if head == "shared":
@@ -241,7 +247,7 @@ def edge_rule(src: Place, dst: Place, imp: Import) -> str | None:
     if src.zone == "shared_ui":
         return "A07" if dst.zone == "context" else None
     if dst.zone == "core":
-        return None
+        return "A03" if dst.layer == "platform" and src.layer == "domain" else None
     if dst.zone == "shared_ui":
         return None if src.layer == "inbound" else "A07"
     if dst.context != src.context:
