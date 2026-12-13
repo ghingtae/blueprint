@@ -3,3 +3,7 @@ name = "payment-domain"
 
 [dependencies]
 core-platform = { path = "../../core/platform" }
+
+[dev-dependencies]
+proptest = "1"
+payment-infrastructure = { path = "../infrastructure" }

@@ -382,6 +382,17 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
         cfg.ts_empty_catches[Path(f)] = list(result["emptyCatches"])
 
 
+def normalize(parts: list[str], spec_parts: tuple[str, ...]) -> tuple[str, ...]:
+    out = list(parts)
+    for p in spec_parts:
+        if p == "..":
+            if out:
+                out.pop()
+        elif p not in (".", ""):
+            out.append(p)
+    return tuple(out)
+
+
 def parse_typescript(text: str, file_segs: tuple[str, ...], cfg: Config, root: Root, path: Path) -> list[Import]:
     load_typescript_imports([path], cfg, root)
     specs, diagnostics = cfg.ts_imports[path]
@@ -405,7 +416,7 @@ def parse_typescript(text: str, file_segs: tuple[str, ...], cfg: Config, root: R
         alias = next((a for a in aliases if spec.startswith(a)), None)
         if alias is not None:
             rest = root.alias[alias].strip("/") + "/" + spec[len(alias):]
-            out.append(Import(line, spec, tuple(p for p in rest.split("/") if p)))
+            out.append(Import(line, spec, normalize([], tuple(rest.split("/")))))
             continue
         pkg = "/".join(spec.split("/")[:2]) if spec.startswith("@") else spec.split("/")[0]
         out.append(Import(line, spec, None, pkg))
@@ -441,13 +452,13 @@ def cargo_workspace_deps(crate_dir: Path, manifest: dict) -> tuple[Path, dict]:
 
 def parse_cargo(text: str, crate_dir: Path, cfg: Config, root: Root) -> list[Import]:
     data = tomllib.loads(text)
-    tables = [data.get("dependencies", {}), data.get("build-dependencies", {})]
+    tables = [(data.get("dependencies", {}), False), (data.get("build-dependencies", {}), False), (data.get("dev-dependencies", {}), True)]
     for t in data.get("target", {}).values():
-        tables += [t.get("dependencies", {}), t.get("build-dependencies", {})]
+        tables += [(t.get("dependencies", {}), False), (t.get("build-dependencies", {}), False), (t.get("dev-dependencies", {}), True)]
     ws_dir, ws_deps = cargo_workspace_deps(crate_dir, data)
     lines = text.splitlines()
     out = []
-    for deps in tables:
+    for deps, dev in tables:
         for key, spec in deps.items():
             line = next(
                 (i for i, l in enumerate(lines, 1) if re.match(rf"\s*({re.escape(key)}(\.workspace)?\s*=|\[.*dependencies\.{re.escape(key)}\])", l)),
@@ -466,7 +477,10 @@ def parse_cargo(text: str, crate_dir: Path, cfg: Config, root: Root) -> list[Imp
                     out.append(Import(line, package, dep_dir.relative_to(root.path).parts, names_symbol=False))
                     continue
             target = rust_crate_target(package, cfg)
-            out.append(Import(line, package, target, names_symbol=False) if target else Import(line, package, None, package.replace("-", "_")))
+            if target:
+                out.append(Import(line, package, target, names_symbol=False))
+            elif not dev:
+                out.append(Import(line, package, None, package.replace("-", "_")))
     return out
 
 
@@ -518,7 +532,6 @@ def kotlin_prefixes(cfg: Config) -> list[tuple[str, ...]]:
                 prefix = kotlin_prefix(blank_block_comments(text), p.relative_to(r.path).parts[:-1])
                 if prefix is not None:
                     found.add(prefix)
-                    break
         cfg.kotlin_prefixes = sorted(found, key=len, reverse=True)
     return cfg.kotlin_prefixes
 
@@ -575,9 +588,9 @@ def parse_swift(text: str, file_segs: tuple[str, ...], cfg: Config, root: Root) 
         target = None
         if module == "App":
             target = ("app",)
-        elif module == "CoreTypes":
+        elif module == "CoreTypes" and (root.path / "core").is_dir():
             target = ("core",)
-        elif module == "CorePlatform":
+        elif module == "CorePlatform" and (root.path / "core" / "platform").is_dir():
             target = ("core", "platform")
         elif module in ("SharedUi", "SharedUI"):
             target = ("shared", "ui")
@@ -631,6 +644,8 @@ def check_imports(place: Place, imports: list[Import], rel: str, cfg: Config, ro
             dst = locate_target(imp.segments, cfg)
             if dst is None:
                 continue
+            if dst.zone == "core" and dst.layer == "platform" and not (root.path / "core" / "platform").is_dir():
+                dst = Place("core")
             rule = edge_rule(place, dst, imp)
             if rule:
                 found.append(Violation(rule, rel, imp.line, f"{imp.raw} 를 import 한다 ({place.label()} → {dst.label()})"))
