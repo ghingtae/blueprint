@@ -65,6 +65,8 @@ python3 -m unittest discover -s tests -v
 - A06(outbound 는 포트만 import)은 이름 단위 import 에서만 판정한다. Rust crate 의존과 Swift 모듈 import 는 application 전체를 가져오므로 판정하지 않는다.
 - inbound 의 파일이 포트를 구현하는 오용(1편 3.3절)은 아직 검사하지 않는다.
 - TypeScript 에서 `core/platform.ts` 파일과 `core/platform/` 폴더가 함께 있으면 `core/platform` import 를 폴더(공통 절차)로 본다. 둘을 함께 두지 않는다.
+- TypeScript alias 경로 중간에서 소스 루트 밖으로 나갔다 들어오는 import(`@/../<루트 이름>/...`)는 루트 밖으로 보고 검사하지 않는다.
+- `archcheck.toml` 하나는 서비스 하나를 뜻한다. 서비스 여러 개를 설정 하나에 넣으면 `core` 폴더 판정이 서로 섞일 수 있다.
 - Python 은 검사기를 돌리는 Python 의 문법과 표준 라이브러리 목록으로 판정한다. `archcheck.toml` 의 `python` 은 더 낮은 버전 문법으로 읽게 할 뿐이다. 서비스 버전에서만 생기는 문법 오류와 없는 모듈은 서비스 자체 테스트가 잡는다.
 - Kotlin 의 중첩 블록 주석(`/* ( /* */ ) */`)이 `@file:` 어노테이션 줄에 있으면 package 선언을 잘못 읽을 수 있다.
 - 셸 명령은 문자열을 완전히 해석할 수 없다. 보호 파일 이름이 명령에 그대로 나올 때만 막고, 파일 내용 변경은 명령이 끝난 뒤 git 변경 목록으로 검사한다. git 정보를 얻지 못하면 레포 전체를 검사한다.

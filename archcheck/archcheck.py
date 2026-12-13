@@ -434,7 +434,9 @@ def rust_crate_target(name: str, cfg: Config) -> tuple[str, ...] | None:
         if norm.endswith(suffix) and norm[: -len(suffix)] in cfg.contexts:
             ctx = norm[: -len(suffix)]
             return (ctx, "adapter", layer) if layer in ("inbound", "outbound") else (ctx, layer)
-    return ("app",) if norm == "app" else None
+    if norm == "app" and any((r.path / "app").is_dir() for r in cfg.roots if r.lang == "rust"):
+        return ("app",)
+    return None
 
 
 def cargo_workspace_deps(crate_dir: Path, manifest: dict) -> tuple[Path, dict]:
@@ -484,8 +486,9 @@ def parse_cargo(text: str, crate_dir: Path, cfg: Config, root: Root) -> list[Imp
             package = spec.get("package", key)
             if "path" in spec:
                 dep_dir = (base / spec["path"]).resolve()
-                if dep_dir.is_relative_to(root.path):
-                    out.append(Import(line, package, dep_dir.relative_to(root.path).parts, names_symbol=False))
+                owner = next((r for r in cfg.roots if r.lang == "rust" and dep_dir.is_relative_to(r.path)), None)
+                if owner:
+                    out.append(Import(line, package, dep_dir.relative_to(owner.path).parts, names_symbol=False))
                     continue
             target = None if ("git" in spec or "registry" in spec) else rust_crate_target(package, cfg)
             if target:
@@ -599,9 +602,9 @@ def parse_swift(text: str, file_segs: tuple[str, ...], cfg: Config, root: Root) 
         target = None
         if module == "App":
             target = ("app",)
-        elif module == "CoreTypes" and any((r.path / "core").is_dir() for r in cfg.roots):
+        elif module == "CoreTypes" and any((r.path / "core").is_dir() for r in cfg.roots if r.lang == "swift"):
             target = ("core",)
-        elif module == "CorePlatform" and any((r.path / "core" / "platform").is_dir() for r in cfg.roots):
+        elif module == "CorePlatform" and any((r.path / "core" / "platform").is_dir() for r in cfg.roots if r.lang == "swift"):
             target = ("core", "platform")
         elif module in ("SharedUi", "SharedUI"):
             target = ("shared", "ui")
@@ -655,7 +658,7 @@ def check_imports(place: Place, imports: list[Import], rel: str, cfg: Config, ro
             dst = locate_target(imp.segments, cfg)
             if dst is None:
                 continue
-            if dst.zone == "core" and dst.layer == "platform" and not any((r.path / "core" / "platform").is_dir() for r in cfg.roots):
+            if dst.zone == "core" and dst.layer == "platform" and not any((r.path / "core" / "platform").is_dir() for r in cfg.roots if r.lang == root.lang):
                 dst = Place("core")
             rule = edge_rule(place, dst, imp)
             if rule:
