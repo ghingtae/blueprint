@@ -16,4 +16,5 @@ violations = [
   ["A12", "src/ordering/domain/badjsdoc.js", 2],
   ["A12", "src/ordering/domain/badjsdoc.jsx", 2],
   ["A03", "src/ordering/domain/pricing.mjs", 1],
+  ["L01", "src/ordering/adapter/outbound/swallow.ts", 4],
 ]

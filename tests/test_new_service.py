@@ -6,7 +6,7 @@ from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent
 SCRIPT = [sys.executable, str(HARNESS / "scripts" / "new_service.py")]
-ARGS = ["--name", "demo", "--summary", "시험 서비스", "--lang", "typescript", "--root", "src", "--context", "ordering=주문", "--alias", "@/="]
+ARGS = ["--name", "demo", "--summary", "시험 서비스", "--lang", "typescript", "--root", "src", "--context", "ordering=주문", "--alias", "@/=", "--org", "acme"]
 
 
 class NewServiceTest(unittest.TestCase):
@@ -15,9 +15,41 @@ class NewServiceTest(unittest.TestCase):
             r = subprocess.run(SCRIPT + [d] + ARGS, capture_output=True, text=True)
             self.assertEqual(0, r.returncode, r.stderr)
             self.assertIn("위반 없음", r.stdout)
-            for rel in ("archcheck.toml", "CLAUDE.md", ".claude/settings.json", ".github/workflows/arch.yml", "src/.gitkeep"):
+            for rel in ("archcheck.toml", "CLAUDE.md", ".github/workflows/arch.yml", "src/.gitkeep"):
                 self.assertTrue((Path(d) / rel).is_file(), rel)
+            self.assertFalse((Path(d) / ".claude/settings.json").exists(), "권한 파일은 사람이 옵션을 줄 때만 만든다")
+            self.assertIn("uses: acme/dev-harness/", (Path(d) / ".github/workflows/arch.yml").read_text())
             self.assertIn("`ordering`: 주문", (Path(d) / "CLAUDE.md").read_text())
+
+    def test_writes_claude_settings_only_when_asked(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run(SCRIPT + [d] + ARGS + ["--with-claude-settings"], capture_output=True, text=True)
+            self.assertEqual(0, r.returncode, r.stderr)
+            data = json.loads((Path(d) / ".claude/settings.json").read_text())
+            self.assertEqual("acme/dev-harness", data["extraKnownMarketplaces"]["dev-harness"]["source"]["repo"])
+
+    def test_rejects_unsafe_inputs_without_writing_anything(self):
+        cases = [["--root", "../shared"], ["--root", "/abs/src"], ["--root", "src\\test"], ["--harness-ref", 'v1"x']]
+        for extra in cases:
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as d:
+                args = list(ARGS)
+                i = args.index(extra[0]) if extra[0] in args else None
+                if i is not None:
+                    args[i + 1] = extra[1]
+                else:
+                    args += extra
+                r = subprocess.run(SCRIPT + [d] + args, capture_output=True, text=True)
+                self.assertEqual(1, r.returncode, r.stdout)
+                self.assertEqual([], list(Path(d).iterdir()))
+
+    def test_requires_the_github_org(self):
+        with tempfile.TemporaryDirectory() as d:
+            args = ARGS[: ARGS.index("--org")]
+            r = subprocess.run(SCRIPT + [d] + args, capture_output=True, text=True)
+            self.assertNotEqual(0, r.returncode)
+            self.assertEqual([], list(Path(d).iterdir()))
 
     def test_never_overwrites_an_existing_repo(self):
         with tempfile.TemporaryDirectory() as d:
@@ -29,7 +61,7 @@ class NewServiceTest(unittest.TestCase):
 
     def test_rejects_a_context_name_that_breaks_the_naming_rule(self):
         with tempfile.TemporaryDirectory() as d:
-            r = subprocess.run(SCRIPT + [d, "--name", "x", "--summary", "x", "--lang", "python", "--root", "src", "--context", "Ordering"], capture_output=True, text=True)
+            r = subprocess.run(SCRIPT + [d, "--name", "x", "--summary", "x", "--lang", "python", "--root", "src", "--context", "Ordering", "--org", "acme"], capture_output=True, text=True)
             self.assertEqual(1, r.returncode)
             self.assertFalse((Path(d) / "archcheck.toml").exists())
 

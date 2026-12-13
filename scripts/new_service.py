@@ -3,15 +3,18 @@
 
     new_service.py DIR --name slc-web --summary "학원 콘솔" --lang typescript --root src \
         --context academy=학원과 소속 --context report=리포트 [--alias @/=] [--python 3.12] \
-        [--generated "src/*/adapter/outbound/generated/**"] [--org <조직>] [--harness-ref v0.1.0]
+        [--generated "src/*/adapter/outbound/generated/**"] --org <GitHub 조직> [--harness-ref v0.1.0] \
+        [--with-claude-settings]
 
-archcheck.toml, CLAUDE.md, .claude/settings.json, .github/workflows/arch.yml 을 만들고
-소스 루트에 .gitkeep 을 둔다. 이미 있는 파일은 덮어쓰지 않는다. 끝에 구조 검사를 돌린다.
+archcheck.toml, CLAUDE.md, .github/workflows/arch.yml 을 만들고 소스 루트에 .gitkeep 을 둔다.
+.claude/settings.json(권한 규칙)은 --with-claude-settings 를 줄 때만 만든다. 이 파일은 보호 파일(A10)
+이므로 사람이 직접 이 옵션을 준다. 이미 있는 파일은 덮어쓰지 않고, 중간에 실패하면 이번에 만든 파일을 지운다.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -69,9 +72,33 @@ def render_claude(a: argparse.Namespace, contexts: list[tuple[str, str]]) -> str
 """
 
 
-def render_template(name: str, org: str, ref: str) -> str:
-    text = (HARNESS / "templates" / name).read_text(encoding="utf-8")
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+SAFE_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$")
+
+
+def render_workflow(org: str, ref: str) -> str:
+    text = (HARNESS / "templates" / "arch.yml").read_text(encoding="utf-8")
     return text.replace("<조직>", org).replace("v0.1.0", ref)
+
+
+def render_settings(org: str, ref: str) -> str:
+    data = json.loads((HARNESS / "templates" / "settings.json").read_text(encoding="utf-8"))
+    source = data["extraKnownMarketplaces"]["dev-harness"]["source"]
+    source["repo"] = f"{org}/dev-harness"
+    source["ref"] = ref
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def check_inputs(a: argparse.Namespace) -> str | None:
+    if not SAFE_NAME.match(a.org) or not SAFE_NAME.match(a.name):
+        return "--org 와 --name 은 영문, 숫자, ., _, - 만 쓴다"
+    if not SAFE_REF.match(a.harness_ref):
+        return "--harness-ref 는 영문, 숫자, ., _, /, - 만 쓴다"
+    for path in [a.root, *a.generated]:
+        if not SAFE_PATH.match(path.replace("*", "x")) or ".." in path.split("/") or path.startswith("/"):
+            return f"경로 '{path}' 는 레포 안의 상대 경로여야 하고 영문, 숫자, _, ., /, - 만 쓴다"
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -85,18 +112,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--python")
     ap.add_argument("--alias", action="append", default=[])
     ap.add_argument("--generated", action="append", default=[])
-    ap.add_argument("--org", default="<조직>")
+    ap.add_argument("--org", required=True)
     ap.add_argument("--harness-ref", default="v0.1.0")
+    ap.add_argument("--with-claude-settings", action="store_true")
     a = ap.parse_args(argv)
+    problem = check_inputs(a)
+    if problem:
+        print(f"new_service: {problem}", file=sys.stderr)
+        return 1
 
     contexts = [(c.split("=", 1) + [""])[:2] for c in a.context]
     files = {
         "archcheck.toml": render_config(a, [n for n, _ in contexts]),
         "CLAUDE.md": render_claude(a, contexts),
-        ".claude/settings.json": render_template("settings.json", a.org, a.harness_ref),
-        ".github/workflows/arch.yml": render_template("arch.yml", a.org, a.harness_ref),
+        ".github/workflows/arch.yml": render_workflow(a.org, a.harness_ref),
         f"{a.root}/.gitkeep": "",
     }
+    if a.with_claude_settings:
+        files[".claude/settings.json"] = render_settings(a.org, a.harness_ref)
     existing = [p for p in files if (a.dir / p).exists()]
     if existing:
         print(f"new_service: 이미 있는 파일이 있어 아무것도 만들지 않았다: {', '.join(existing)}", file=sys.stderr)
@@ -106,11 +139,22 @@ def main(argv: list[str] | None = None) -> int:
     except ac.ConfigError as e:
         print(f"new_service: 설정이 규칙에 맞지 않는다: {e}", file=sys.stderr)
         return 1
-    for rel, text in files.items():
-        path = a.dir / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        print(f"만듦 {path}")
+    created: list[Path] = []
+    try:
+        for rel, text in files.items():
+            path = a.dir / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "x", encoding="utf-8") as f:
+                f.write(text)
+            created.append(path)
+            print(f"만듦 {path}")
+    except OSError as e:
+        for path in reversed(created):
+            path.unlink(missing_ok=True)
+        print(f"new_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: {e}", file=sys.stderr)
+        return 1
+    if not a.with_claude_settings:
+        print("남은 일: .claude/settings.json 은 보호 파일이라 사람이 만든다. 이 스크립트를 --with-claude-settings 로 다시 돌리거나 templates/settings.json 을 복사한다.")
     return ac.main(["--config", str(a.dir / "archcheck.toml")])
 
 

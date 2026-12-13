@@ -32,13 +32,13 @@
 | A10 | 비밀 파일과 Claude Code 설정은 AI가 읽거나 쓰지 않는다 | 훅, 권한 |
 | A11 | `archcheck.toml` 에 예외를 두지 않는다 | 훅, CI |
 | A12 | 검사기가 해석할 수 없는 파일을 두지 않는다(Python, TypeScript) | 훅, CI |
-| L01 | 실패를 빈 값으로 삼키지 않는다 | 린트(CI) |
+| L01 | 실패를 빈 값으로 삼키지 않는다 | 훅, CI(TypeScript 빈 `catch`), Ruff(Python) |
 
 언어는 Rust, Python, TypeScript(React), Kotlin, Swift 를 지원한다.
 
 ## 서비스에 적용하기
 
-1. `scripts/new_service.py` 로 설정 파일을 만든다. 자세한 순서는 `new-service` 스킬에 있다.
+1. `scripts/new_service.py` 로 설정 파일을 만든다. 자세한 순서는 `new-service` 스킬에 있다. `.claude/settings.json` 은 보호 파일이라 사람이 `--with-claude-settings` 를 붙여 직접 만든다.
 2. 레포 최상위에서 검사기를 돌린다.
    ```bash
    python3 <dev-harness>/archcheck/archcheck.py

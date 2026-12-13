@@ -97,6 +97,7 @@ class Config:
     tool_error: str | None = None
     typescript_unavailable: set[Path] = field(default_factory=set)
     ts_imports: dict[Path, tuple[list[tuple[int, str]], list[tuple[int, str]]]] = field(default_factory=dict)
+    ts_empty_catches: dict[Path, list[int]] = field(default_factory=dict)
 
 
 class ConfigError(Exception):
@@ -138,7 +139,7 @@ def load_config(path: Path) -> Config:
 def load_config_from_text(text: str, path: Path, require_roots: bool = True) -> Config:
     try:
         data = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as e:
+    except (tomllib.TOMLDecodeError, ValueError) as e:
         raise ConfigError(f"{path.name} 를 읽을 수 없다: {e}")
     generated = data.get("generated", [])
     if not isinstance(generated, list) or not all(isinstance(g, str) for g in generated):
@@ -324,6 +325,7 @@ if (!ts) {
     try { text = fs.readFileSync(f, "utf8"); } catch (e) { out[f] = { error: String(e.message || e) }; continue; }
     const sf = ts.createSourceFile(f, text, ts.ScriptTarget.Latest, true, kind);
     const found = [];
+    const emptyCatches = [];
     const add = lit => { if (lit && ts.isStringLiteralLike(lit)) found.push([sf.getLineAndCharacterOfPosition(lit.getStart(sf)).line + 1, lit.text]); };
     const visit = n => {
       if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier) add(n.moduleSpecifier);
@@ -331,6 +333,7 @@ if (!ts) {
       else if (ts.isCallExpression(n) && (n.expression.kind === K.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === "require"))) add(n.arguments[0]);
       else if (ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument)) add(n.argument.literal);
       else if (ts.isJSDocImportTag && ts.isJSDocImportTag(n)) add(n.moduleSpecifier);
+      if (ts.isCatchClause(n) && n.block.statements.length === 0) emptyCatches.push(sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1);
       if (n.jsDoc) n.jsDoc.forEach(visit);
       ts.forEachChild(n, visit);
     };
@@ -339,7 +342,7 @@ if (!ts) {
       const pos = sf.getLineAndCharacterOfPosition(d.start || 0).line + 1;
       return [pos, ts.flattenDiagnosticMessageText(d.messageText, " ")];
     });
-    out[f] = { imports: found, diagnostics };
+    out[f] = { imports: found, diagnostics, emptyCatches };
   }
   process.stdout.write(JSON.stringify({ version: ts.version, files: out }));
 }
@@ -370,6 +373,7 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
             continue
         diagnostics = [(line, f"{msg} (TypeScript {data['version']})") for line, msg in result["diagnostics"]]
         cfg.ts_imports[Path(f)] = ([(line, spec) for line, spec in result["imports"]], diagnostics)
+        cfg.ts_empty_catches[Path(f)] = list(result["emptyCatches"])
 
 
 def parse_typescript(text: str, file_segs: tuple[str, ...], cfg: Config, root: Root, path: Path) -> list[Import]:
@@ -669,8 +673,8 @@ def check_file(path: Path, root: Root, cfg: Config, rules: dict) -> list[Violati
     except ToolError as e:
         cfg.tool_error = str(e)
         return []
-
-    return check_imports(place, imports, rel_cfg, cfg, root, allowed)
+    swallowed = [Violation("L01", rel_cfg, line, "비어 있는 catch 가 실패를 삼킨다") for line in cfg.ts_empty_catches.get(path, [])]
+    return swallowed + check_imports(place, imports, rel_cfg, cfg, root, allowed)
 
 
 def skipped(path: Path, root: Root, contexts: frozenset[str]) -> bool:
