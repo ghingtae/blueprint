@@ -57,13 +57,18 @@ claude plugin install bcode@blueprint --scope project
 
 1. 레포의 `.claude/settings.json` 에서 `ref` 를 `v0.2.0` 으로, `enabledPlugins` 의 `blueprint@blueprint` 를 `bcode@blueprint` 로 바꿉니다.
 2. 각자 컴퓨터에서 등록된 태그를 확인합니다. `claude plugin marketplace list --json` 에서 `blueprint` 의 `ref` 를 봅니다.
-3. `ref` 가 `v0.2.0` 이 아니면 다시 등록하고 설치합니다.
+3. `ref` 가 `v0.2.0` 이 아니면 사용자 범위의 등록만 지우고 새 태그로 다시 등록합니다. `--scope user` 를 빼면 레포의 `.claude/settings.json` 에 적힌 선언까지 지워지므로 반드시 붙입니다.
 
-```bash
-claude plugin marketplace remove blueprint
-claude plugin marketplace add ghingtae/blueprint#v0.2.0
-claude plugin install bcode@blueprint --scope project
-```
+    ```bash
+    claude plugin marketplace remove blueprint --scope user
+    claude plugin marketplace add ghingtae/blueprint#v0.2.0
+    ```
+
+4. 태그와 상관없이 이 레포에서 플러그인을 설치합니다. 프로젝트 범위 설치는 레포를 받은 폴더마다 따로 해야 합니다.
+
+    ```bash
+    claude plugin install bcode@blueprint --scope project
+    ```
 
 마켓플레이스에는 `renames` 로 `blueprint` 를 `bcode` 로 잇는 설정도 들어 있어, v0.2.0 이후 태그를 쓰는 동안 예전 이름이 남아 있으면 새 이름으로 옮겨집니다.
 
