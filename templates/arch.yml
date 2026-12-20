@@ -7,10 +7,10 @@ on:
 
 jobs:
   arch:
-    uses: <조직>/blueprint/.github/workflows/arch.yml@v0.1.0
+    uses: <조직>/blueprint/.github/workflows/arch.yml@v0.2.0
     with:
       harness_repo: <조직>/blueprint
-      harness_ref: v0.1.0
+      harness_ref: v0.2.0
       contract_generate: ""
     secrets:
       harness_token: ${{ secrets.BLUEPRINT_TOKEN }}

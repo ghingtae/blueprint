@@ -1,7 +1,19 @@
 {
   "name": "blueprint",
-  "owner": { "name": "개발팀" },
+  "owner": {
+    "name": "개발팀"
+  },
+  "metadata": {
+    "description": "팀 공통 설계도 blueprint 와 그것을 지키게 하는 플러그인 bcode"
+  },
   "plugins": [
-    { "name": "bcode", "source": "./", "description": "blueprint 구조를 지키게 하는 검사기, 훅, 스킬" }
-  ]
+    {
+      "name": "bcode",
+      "source": "./",
+      "description": "blueprint 구조를 지키게 하는 검사기, 훅, 스킬"
+    }
+  ],
+  "renames": {
+    "blueprint": "bcode"
+  }
 }

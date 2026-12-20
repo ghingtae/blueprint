@@ -27,7 +27,7 @@
    ```bash
    python3 <blueprint>/archcheck/archcheck.py
    ```
-3. 팀원이 레포 폴더를 신뢰한다고 승인하면 `.claude/settings.json` 에 적은 플러그인 bcode 가 켜진다.
+3. 팀원마다 한 번 `claude plugin install bcode@blueprint --scope project` 로 플러그인을 설치한다. 설정을 커밋해도 플러그인이 저절로 내려받아지지는 않는다. 자세한 순서는 [bcode 설치와 사용](install.md)에 있다.
 
 플러그인은 권한 규칙을 담을 수 없다. 팀 공통 deny 규칙은 서비스 레포의 `.claude/settings.json` 과 각자의 사용자 설정에 함께 둔다.
 

@@ -10,7 +10,13 @@ bcode 는 blueprint 의 구조를 AI가 지키게 하는 Claude Code 플러그�
 
 ## 설치
 
-Claude Code 안에서 마켓플레이스를 추가하고 플러그인을 설치합니다.
+Claude Code 2.1.275 이상에서는 한 줄로 설치합니다.
+
+```text
+/plugin install bcode --marketplace ghingtae/blueprint
+```
+
+그보다 낮은 버전에서는 마켓플레이스를 먼저 추가하고 플러그인을 설치합니다.
 
 ```text
 /plugin marketplace add ghingtae/blueprint
@@ -28,13 +34,25 @@ claude plugin install bcode@blueprint
 
 ## 서비스 레포에 적용하기
 
-사람이 한 번 설치하는 대신, 서비스 레포가 bcode 를 스스로 켜게 할 수 있습니다. 이렇게 하면 팀원이 따로 설치하지 않아도 됩니다.
+서비스 레포에 설정을 두면 그 레포에서 일하는 모든 사람이 같은 버전의 bcode 를 씁니다. bcode 는 레포 최상위의 `archcheck.toml` 을 보고 검사합니다. 이 파일이 없으면 훅은 아무것도 검사하지 않고 조용히 끝납니다.
 
-1. `scripts/new_service.py` 에 `--with-claude-settings` 를 붙여 실행하면 서비스 레포에 `.claude/settings.json` 이 만들어집니다. 나머지 인자와 순서는 `new-service` 스킬에 있습니다.
-2. 이미 있는 레포에는 `templates/settings.json` 을 복사해 `.claude/settings.json` 으로 둡니다. `<조직>` 은 GitHub 조직 이름으로 바꿉니다.
-3. 팀원이 이 폴더를 Claude Code 에서 열고 신뢰한다고 승인하면 bcode 가 켜집니다.
+**새 레포.** `scripts/new_service.py` 에 `--with-claude-settings` 를 붙여 실행합니다. `archcheck.toml`, `CLAUDE.md`, CI 워크플로, `.claude/settings.json` 이 함께 만들어집니다. 인자와 순서는 `new-service` 스킬에 있습니다.
+
+**이미 있는 레포.**
+
+1. `templates/archcheck.toml` 을 레포 최상위에 복사하고, 소스 루트(`[[root]]`)와 컨텍스트 목록(`contexts`)을 그 레포에 맞게 적습니다. 기존 코드를 구조에 맞게 옮기는 일은 `rebuild-service` 스킬이 안내합니다.
+2. `templates/settings.json` 을 `.claude/settings.json` 으로 복사하고 `<조직>` 을 GitHub 조직 이름으로 바꿉니다.
+3. 레포 최상위에서 `python3 <blueprint>/archcheck/archcheck.py` 를 돌려 설정이 읽히는지 확인합니다.
+
+**팀원마다 한 번.** 레포에 설정을 커밋해도 팀원 컴퓨터에 플러그인이 저절로 내려받아지지는 않습니다(Claude Code 2.1.349 이후 동작). 각 팀원은 레포를 받은 뒤 한 번 설치합니다.
+
+```bash
+claude plugin install bcode@blueprint --scope project
+```
 
 이 설정은 마켓플레이스 `blueprint` 를 등록하고, `bcode@blueprint` 를 켜고, 비밀 파일을 읽지 못하게 하는 deny 규칙을 함께 넣습니다. `.claude/settings.json` 은 보호 파일이라 AI가 아니라 사람이 만듭니다.
+
+예전 이름 `blueprint@blueprint` 로 켜 둔 설정은 마켓플레이스를 갱신하면 `bcode@blueprint` 로 옮겨집니다(마켓플레이스의 `renames`).
 
 ## 켜지면 일어나는 일
 

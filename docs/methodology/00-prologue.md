@@ -13,15 +13,15 @@ abstract: |
 
 ## 1. 컴퓨터는 원래 사람이었다
 
-"컴퓨터"는 원래 기계가 아니라 사람을 부르는 말이었다. 영어 문헌에서 계산하는 사람을 computer라고 부른 기록은 17세기 초까지 거슬러 올라간다. 흔히 1613년 Richard Brathwait의 책에 나온 "the truest computer"를 첫 용례로 든다 [1][2]. 계산하는 기계를 뜻하게 된 것은 19세기 말이고, 지금처럼 프로그램을 넣어 돌리는 전자 기계를 뜻하게 된 것은 2차 대전 뒤다 [3].
+"컴퓨터"는 원래 기계가 아니라 사람을 부르는 말이었다. 영어 문헌에서 계산하는 사람을 computer라고 부른 기록은 17세기 초까지 거슬러 올라간다. 흔히 1613년 Richard Brathwait의 책에 나온 "the truest computer"를 첫 용례로 든다 [1][2]. 계산하는 기계를 가리킨 용례는 19세기 중엽부터 보이고, 지금처럼 프로그램을 넣어 돌리는 전자 기계를 뜻하게 된 것은 2차 대전 뒤다 [3].
 
 ![그림 1. 계산원들. 20세기 중반까지 계산은 사람이 손과 기계식 계산기로 하는 직업이었다.](Figures/p0_1_human_computers.jpg)
 
-사람 컴퓨터는 실제로 큰 조직을 이루었다. 하버드 천문대는 1881년부터 여성들을 computer로 고용해 별을 찍은 유리 건판을 분석하게 했다. 남성 임금의 절반 정도를 받았지만, 이 자리에서 Henrietta Swan Leavitt과 Annie Jump Cannon 같은 천문학자가 나왔다 [4][5]. 미국 항공자문위원회(NACA, NASA의 전신)의 랭글리 연구소는 1935년 다섯 명으로 계산원 팀을 만들었다. 1946년까지 약 400명을 훈련해 배치했다. NASA는 이 직업을 "손으로 수식과 계산을 하는 사람"이라고 설명한다 [6].
+사람 컴퓨터는 실제로 큰 조직을 이루었다. 하버드 천문대는 1881년부터 여성들을 computer로 고용해 별을 찍은 유리 건판을 분석하게 했다. 임금은 남성 조교보다 훨씬 낮았다. 1900년 무렵 여성 계산원의 시급은 25센트였고 남성 조교는 그 다섯 배쯤 받았다는 기록이 있다. 그래도 이 자리에서 Henrietta Swan Leavitt과 Annie Jump Cannon 같은 천문학자가 나왔다 [4][5]. 미국 항공자문위원회(NACA, NASA의 전신)의 랭글리 연구소는 1935년 다섯 명으로 계산원 팀을 만들었다. 1946년까지 약 400명을 훈련해 배치했다. NASA는 이 직업을 "손으로 수식과 계산을 하는 사람"이라고 설명한다 [6].
 
 이 직업이 사라진 이유는 단순하다. 기계가 같은 계산을 더 빠르고 더 정확하게 했기 때문이다. 기계는 계산원의 일을 넘겨받으면서 그 직업의 이름까지 가져갔다. 우리가 매일 쓰는 "컴퓨터"라는 말은 그 사람들의 직함이다.
 
-계산원이 하던 일은 기계를 다루는 일로 이어졌다. 2차 대전 중 펜실베이니아 대학 무어 스쿨에서는 여성 계산원들이 포탄 궤적을 손으로 계산해 표로 만들었다. 1945년, 그중 여섯 명이 최초의 범용 전자 컴퓨터 ENIAC의 첫 프로그래머로 뽑혔다. Kathleen McNulty, Jean Jennings, Betty Snyder, Marlyn Wescoff, Frances Bilas, Ruth Lichterman이다. 1946년 2월 공개 시연에서 이들이 짠 탄도 계산 프로그램이 돌아갔지만, 신문 기사와 사진에는 남자들만 나왔다 [7][8]. 첫 프로그래머는 원래 계산원이었다.
+계산원이 하던 일은 기계를 다루는 일로 이어졌다. 2차 대전 중 펜실베이니아 대학 무어 스쿨에서는 여성 계산원들이 포탄 궤적을 손으로 계산해 표로 만들었다. 1945년, 그중 여섯 명이 최초의 범용 전자 컴퓨터 ENIAC의 첫 프로그래머로 뽑혔다. Kathleen McNulty, Jean Jennings, Betty Snyder, Marlyn Wescoff, Frances Bilas, Ruth Lichterman이다. 1946년 2월 공개 시연에서는 그중 Jean Jennings와 Betty Snyder가 짠 탄도 계산 프로그램이 돌아갔다. 그런데 신문 기사와 사진에는 남자들만 나왔다 [7][8]. 첫 프로그래머는 원래 계산원이었다.
 
 ## 2. 코드를 "짠다"
 
@@ -45,7 +45,7 @@ abstract: |
 
 180년 전에 이미 계산 순서를 "짠다"고 쓴 셈이다.
 
-영어 code의 뿌리는 라틴어 codex다. 원래 나무 줄기를 뜻했고, 나무판을 엮은 책을 거쳐 법전을 뜻하게 되었다 [13]. 19세기에는 모스 부호처럼 신호를 정해 둔 체계를 code라고 불렀다. 1945년 폰 노이만의 EDVAC 보고서는 기계가 읽는 명령의 형식을 code라고 불렀다 [14]. 그 무렵에는 문제를 풀 계획을 세우는 일을 programming, 그 계획을 기계 명령으로 옮기는 일을 coding이라고 나누어 부르기도 했다. program이라는 말은 그리스어 prographein(앞에 써서 알림)에서 온 공고문, 공연 순서표라는 뜻이었다. 1945년 무렵 ENIAC에서 기계가 할 동작의 순서를 뜻하게 되었다 [15].
+영어 code의 뿌리는 라틴어 codex다. 원래 나무 줄기를 뜻했고, 나무판을 엮은 책을 거쳐 법전을 뜻하게 되었다 [13]. 19세기에는 모스 부호처럼 신호를 정해 둔 체계를 code라고 불렀다. 1945년 폰 노이만의 EDVAC 보고서는 기계가 읽는 명령의 형식을 code라고 불렀다 [14]. 그 무렵에는 문제를 풀 계획을 세우는 일을 programming, 그 계획을 기계 명령으로 옮기는 일을 coding이라고 나누어 부르기도 했다. program이라는 말은 그리스어 prographein(앞에 써서 알림)에서 온 공고문, 공연 순서표라는 뜻이었다. 기계가 할 동작의 순서를 program이라고 부른 용례는 1930년대 말 계산 기계의 제어 장치 설계에서부터 보이고, 1945년 무렵 ENIAC에서도 이 뜻으로 썼다 [15].
 
 ## 3. 버그는 나방보다 먼저 있었다
 
@@ -71,7 +71,7 @@ abstract: |
 
 ![그림 4. 천공 카드 상자를 나르는 프로그래머. 상자를 떨어뜨리면 프로그램의 순서가 뒤섞였다.](Figures/p0_4_punch_cards.jpg)
 
-카드 뭉치를 바닥에 떨어뜨리면 프로그램의 순서가 섞였다. 그래서 FORTRAN과 COBOL은 카드의 1~72열만 코드로 읽고 73~80열은 읽지 않았다. 프로그래머는 그 자리에 일련번호를 찍어 두었다가, 뭉치를 쏟으면 카드 정렬기에 넣어 순서를 되살렸다 [22]. 지금의 Intel Fortran 컴파일러도 고정 형식 소스에서 73~80열을 번호 칸으로 보고 무시한다 [23]. 카드는 사라졌지만 카드를 떨어뜨리던 시절의 흔적은 컴파일러에 남아 있다.
+카드 뭉치를 바닥에 떨어뜨리면 프로그램의 순서가 섞였다. 마침 FORTRAN과 COBOL은 카드의 1~72열만 코드로 읽었다. 당시 IBM 카드 판독기가 한 번에 72열까지만 읽을 수 있었기 때문이다. 프로그래머는 남는 73~80열에 일련번호를 찍어 두었다가, 뭉치를 쏟으면 카드 정렬기에 넣어 순서를 되살렸다 [22]. 지금의 Intel Fortran 컴파일러도 기본 설정에서는 고정 형식 소스의 73~80열을 읽지 않는다 [23]. 카드는 사라졌지만 카드를 떨어뜨리던 시절의 흔적은 컴파일러에 남아 있다.
 
 ## 5. 도구가 바뀌면 일이 바뀐다
 
@@ -126,7 +126,7 @@ AI 코딩 도구에는 이런 검사를 끼워 넣는 자리가 있다. Claude C
 bcode는 같은 방법으로 우리 설계도를 지키게 하는 플러그인이다. blueprint의 code, 곧 bluecode를 줄인 이름이다. bcode가 하는 일은 이렇다.
 
 - 규칙을 파일 하나(`rules.toml`)에 적는다. 규칙마다 무엇을 막는지, 왜 막는지, 어떻게 고치는지가 들어 있다.
-- 구조 검사기가 그 규칙으로 코드를 읽는다. Rust, Python, TypeScript, Swift, Kotlin의 import를 읽어 계층과 업무 경계를 넘는 의존을 찾는다.
+- 구조 검사기가 그 규칙으로 코드를 읽는다. Python, TypeScript, Swift, Kotlin은 소스의 import를, Rust는 crate마다 `Cargo.toml`의 의존 목록을 읽어 계층과 업무 경계를 넘는 의존을 찾는다.
 - 훅이 AI가 파일을 저장한 직후 검사기를 돌리고, 위반이 있으면 고치는 방법과 함께 AI에게 돌려준다.
 - 같은 검사기가 CI에서 다시 돌아 머지를 막는다. 로컬 훅은 끌 수 있으므로 최종 관문은 CI다.
 - 판단이 필요한 일(새 기능을 어느 업무 경계에 둘지, 위반을 어떻게 고칠지)은 스킬이 안내한다.
@@ -150,50 +150,50 @@ bcode는 같은 방법으로 우리 설계도를 지키게 하는 플러그인�
 
 제목을 직접 확인하지 못한 자료는 기관과 주제만 적었다.
 
-[1] Computing History, Richard Braithwaite 의 'computer' 첫 용례. https://computinghistory.org.uk/det/5829/Richard%20Braithwaite%20first%20uses%20the%20word%20'computer'
+[1] Computing History, Richard Braithwaite 의 'computer' 첫 용례. <https://computinghistory.org.uk/det/5829/Richard%20Braithwaite%20first%20uses%20the%20word%20'computer'>
 
-[2] Wikipedia, "Richard Brathwait". https://en.wikipedia.org/wiki/Richard_Brathwait
+[2] Wikipedia, "Richard Brathwait". <https://en.wikipedia.org/wiki/Richard_Brathwait>
 
-[3] Word Origins, "computer" 항목. https://www.wordorigins.org/big-list-entries/computer
+[3] Word Origins, "computer" 항목. <https://www.wordorigins.org/big-list-entries/computer>
 
-[4] Harvard-Smithsonian Center for Astrophysics 도서관, 하버드 천문대의 여성 계산원. https://library.cfa.harvard.edu/plate-stacks/women-at-hco
+[4] Harvard-Smithsonian Center for Astrophysics 도서관, 하버드 천문대의 여성 계산원. <https://library.cfa.harvard.edu/plate-stacks/women-at-hco>
 
-[5] American Institute of Physics, 하버드 천문대 여성 계산원의 노동과 지위. https://www.aip.org/history/harvard-observatory/labor-status-women-computers
+[5] American Institute of Physics, 하버드 천문대 여성 계산원의 노동과 지위. <https://www.aip.org/history/harvard-observatory/labor-status-women-computers>
 
-[6] NASA, 랭글리 연구소의 계산원(1935–1970). https://www.nasa.gov/history/when-the-computer-wore-a-skirt-langleys-computers-1935-1970/
+[6] NASA, 랭글리 연구소의 계산원(1935–1970). <https://www.nasa.gov/history/when-the-computer-wore-a-skirt-langleys-computers-1935-1970/>
 
-[7] Penn Today, ENIAC 의 여성 계산원. https://penntoday.upenn.edu/news/eniacs-anniversary-nod-its-female-computers
+[7] Penn Today, ENIAC 의 여성 계산원. <https://penntoday.upenn.edu/news/eniacs-anniversary-nod-its-female-computers>
 
-[8] APS News, ENIAC 의 첫 프로그램(2022년 11월). https://www.aps.org/apsnews/2022/11/eniac-first-top-secret-program
+[8] APS News, ENIAC 의 첫 프로그램(2022년 11월). <https://www.aps.org/apsnews/2022/11/eniac-first-top-secret-program>
 
-[9] 국립국어원 우리말샘, "짜다". https://opendict.korean.go.kr/search/searchResult?query=%EC%A7%9C%EB%8B%A4
+[9] 국립국어원 우리말샘, "짜다". <https://opendict.korean.go.kr/search/searchResult?query=%EC%A7%9C%EB%8B%A4>
 
-[10] Computer History Museum, 천공 카드로 제어한 자카드 직기. https://www.computerhistory.org/storageengine/punched-cards-control-jacquard-loom/
+[10] Computer History Museum, 천공 카드로 제어한 자카드 직기. <https://www.computerhistory.org/storageengine/punched-cards-control-jacquard-loom/>
 
-[11] Columbia University Computing History, 자카드 직기. https://columbia.edu/cu/computinghistory/jacquard.html
+[11] Columbia University Computing History, 자카드 직기. <https://columbia.edu/cu/computinghistory/jacquard.html>
 
-[12] L. F. Menabrea, "Sketch of the Analytical Engine invented by Charles Babbage", A. A. Lovelace 번역과 주석, Scientific Memoirs 3권, 1843, Note A. https://www.yorku.ca/pclassic/Lovelace/lovelace.htm
+[12] L. F. Menabrea, "Sketch of the Analytical Engine invented by Charles Babbage", A. A. Lovelace 번역과 주석, Scientific Memoirs 3권, 1843, Note A. <https://www.yorku.ca/pclassic/Lovelace/lovelace.htm>
 
-[13] Online Etymology Dictionary, "code". https://www.etymonline.com/word/code
+[13] Online Etymology Dictionary, "code". <https://www.etymonline.com/word/code>
 
-[14] Wikipedia, "First Draft of a Report on the EDVAC". https://en.wikipedia.org/wiki/First_Draft_of_a_Report_on_the_EDVAC
+[14] Wikipedia, "First Draft of a Report on the EDVAC". <https://en.wikipedia.org/wiki/First_Draft_of_a_Report_on_the_EDVAC>
 
-[15] Communications of the ACM, 'program' 이라는 말의 기원. https://cacm.acm.org/opinion/roots-of-program-revisited
+[15] Communications of the ACM, 'program' 이라는 말의 기원. <https://cacm.acm.org/opinion/roots-of-program-revisited>
 
-[16] Smithsonian National Museum of American History, 버그가 붙은 작업 일지(소장품 nmah_334663). https://www.si.edu/object/log-book-computer-bug:nmah_334663
+[16] Smithsonian National Museum of American History, 버그가 붙은 작업 일지(소장품 nmah_334663). <https://www.si.edu/object/log-book-computer-bug:nmah_334663>
 
-[17] Computer History Museum, This Day in History 9월 9일. https://www.computerhistory.org/tdih/September/9/
+[17] Computer History Museum, This Day in History 9월 9일. <https://www.computerhistory.org/tdih/September/9/>
 
-[18] IEEE Spectrum, 에디슨과 'bug' 라는 말. https://spectrum.ieee.org/did-you-know-edison-coined-the-term-bug
+[18] IEEE Spectrum, 에디슨과 'bug' 라는 말. <https://spectrum.ieee.org/did-you-know-edison-coined-the-term-bug>
 
-[19] Wikipedia, "Bug (engineering)". https://en.wikipedia.org/wiki/Bug_(engineering)
+[19] Wikipedia, "Bug (engineering)". <https://en.wikipedia.org/wiki/Bug_(engineering)>
 
-[20] JSTOR Daily, 컴퓨터 버그 이야기의 오해. https://daily.jstor.org/the-bug-in-the-computer-bug-story
+[20] JSTOR Daily, 컴퓨터 버그 이야기의 오해. <https://daily.jstor.org/the-bug-in-the-computer-bug-story>
 
-[21] IBM, 천공 카드의 역사. https://www.ibm.com/history/punched-card
+[21] IBM, 천공 카드의 역사. <https://www.ibm.com/history/punched-card>
 
-[22] Wikipedia, "Computer programming in the punched card era". https://en.wikipedia.org/wiki/Computer_programming_in_the_punched_card_era
+[22] Wikipedia, "Computer programming in the punched card era". <https://en.wikipedia.org/wiki/Computer_programming_in_the_punched_card_era>
 
-[23] Intel, Fortran 컴파일러 고정 형식 소스 줄. https://www.intel.com/content/www/us/en/docs/fortran-compiler/developer-guide-reference/2025-2/fixed-format-lines.html
+[23] Intel, Fortran 컴파일러 고정 형식 소스 줄. <https://www.intel.com/content/www/us/en/docs/fortran-compiler/developer-guide-reference/2025-2/fixed-format-lines.html>
 
-[24] Michael Denyer, pstack-claude 레포. https://github.com/michael-denyer/pstack-claude
+[24] Michael Denyer, pstack-claude 레포. <https://github.com/michael-denyer/pstack-claude>

@@ -3,7 +3,7 @@
 
     new_service.py DIR --name slc-web --summary "학원 콘솔" --lang typescript --root src \
         --context academy=학원과 소속 --context report=리포트 [--alias @/=] [--python 3.12] \
-        [--generated "src/*/adapter/outbound/generated/**"] --org <GitHub 조직> [--harness-ref v0.1.0] \
+        [--generated "src/*/adapter/outbound/generated/**"] --org <GitHub 조직> [--harness-ref v0.2.0] \
         [--with-claude-settings]
 
 archcheck.toml, CLAUDE.md, .github/workflows/arch.yml 을 만들고 소스 루트에 .gitkeep 을 둔다.
@@ -79,7 +79,7 @@ SAFE_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$")
 
 def render_workflow(org: str, ref: str) -> str:
     text = (HARNESS / "templates" / "arch.yml").read_text(encoding="utf-8")
-    return text.replace("<조직>", org).replace("v0.1.0", ref)
+    return text.replace("<조직>", org).replace("v0.2.0", ref)
 
 
 def render_settings(org: str, ref: str) -> str:
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--alias", action="append", default=[])
     ap.add_argument("--generated", action="append", default=[])
     ap.add_argument("--org", required=True)
-    ap.add_argument("--harness-ref", default="v0.1.0")
+    ap.add_argument("--harness-ref", default="v0.2.0")
     ap.add_argument("--with-claude-settings", action="store_true")
     a = ap.parse_args(argv)
     for stream in (s for s in (sys.stdout, sys.stderr) if hasattr(s, "reconfigure")):

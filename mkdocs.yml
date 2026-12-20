@@ -10,6 +10,8 @@ copyright: 원본은 비공개 레포 ghingtae/blueprint 의 docs/ 에 있고, �
 theme:
   name: material
   language: ko
+  logo: assets/logo.png
+  favicon: assets/logo.png
   features:
     - navigation.instant
     - navigation.sections
