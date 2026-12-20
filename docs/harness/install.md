@@ -40,8 +40,16 @@ claude plugin install bcode@blueprint
 **이미 있는 레포.**
 
 1. `templates/archcheck.toml` 을 레포 최상위에 복사하고, 소스 루트(`[[root]]`)와 컨텍스트 목록(`contexts`)을 그 레포에 맞게 적습니다. 기존 코드를 구조에 맞게 옮기는 일은 `rebuild-service` 스킬이 안내합니다.
-2. `templates/settings.json` 을 `.claude/settings.json` 으로 복사하고 `<조직>` 을 `ghingtae` 로 바꿉니다. blueprint 를 포크해 쓰는 경우에만 그 계정 이름을 넣고, 아래 등록 명령의 `ghingtae/blueprint` 와 태그도 포크의 계정과 태그로 똑같이 바꿉니다. 그래야 CI 와 각자의 Claude Code 가 같은 소스를 씁니다.
-3. 레포 최상위에서 `python3 <blueprint>/archcheck/archcheck.py` 를 돌려 설정이 읽히는지 확인합니다.
+2. `templates/settings.json` 을 `.claude/settings.json` 으로 복사하고 `<조직>` 을 `ghingtae` 로 바꿉니다.
+3. `templates/arch.yml` 을 `.github/workflows/arch.yml` 로 복사하고 `<조직>` 을 `ghingtae` 로 바꿉니다. CI 가 같은 검사기로 머지를 막습니다.
+4. 레포 최상위에서 `python3 <blueprint>/archcheck/archcheck.py` 를 돌려 설정이 읽히는지 확인합니다.
+
+**blueprint 를 포크해 쓰는 경우.** 네 곳을 모두 포크의 계정과 태그로 맞춥니다. 하나라도 원본을 가리키면 CI 와 각자의 Claude Code 가 서로 다른 검사기를 씁니다.
+
+- `.claude/settings.json` 의 `repo` 와 `ref`
+- `.github/workflows/arch.yml` 의 `uses:` 줄(계정과 `@태그`), `harness_repo`, `harness_ref`
+- 아래 팀원 등록 명령의 `ghingtae/blueprint#태그`
+- 새 레포라면 `new_service.py` 의 `--org` 와 `--harness-ref`
 
 **팀원마다 한 번.** 레포에 설정을 커밋해도 팀원 컴퓨터에 플러그인이 저절로 내려받아지지는 않습니다(Claude Code 2.1.349 이후 동작). 처음 쓰는 컴퓨터에는 `blueprint` 마켓플레이스도 등록되어 있지 않습니다. 각 팀원은 레포를 받은 뒤 레포 폴더에서 한 번 실행합니다. 마켓플레이스는 레포의 `.claude/settings.json` 에 적힌 `ref` 와 같은 태그로 고정해 등록해야 모두가 같은 버전을 씁니다.
 
