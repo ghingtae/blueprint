@@ -55,7 +55,7 @@ def render_claude(a: argparse.Namespace, contexts: list[tuple[str, str]]) -> str
 
 {a.summary}
 
-이 레포는 팀 공통 아키텍처를 쓴다. 코드를 쓰기 전에 blueprint 의 arch 스킬을 읽는다.
+이 레포는 팀 공통 아키텍처를 쓴다. 코드를 쓰기 전에 bcode 의 arch 스킬을 읽는다.
 규칙은 서비스 크기와 관계없이 같고, 예외를 두지 않는다.
 
 ## 컨텍스트

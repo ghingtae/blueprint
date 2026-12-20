@@ -29,6 +29,7 @@ class NewServiceTest(unittest.TestCase):
             self.assertEqual(0, r.returncode, r.stderr)
             data = json.loads((Path(d) / ".claude/settings.json").read_text())
             self.assertEqual("acme/blueprint", data["extraKnownMarketplaces"]["blueprint"]["source"]["repo"])
+            self.assertTrue(data["enabledPlugins"]["bcode@blueprint"])
 
     def test_rerun_with_claude_settings_adds_only_the_settings_file(self):
         with tempfile.TemporaryDirectory() as d:

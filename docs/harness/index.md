@@ -1,6 +1,6 @@
 # 규칙을 지키게 하는 도구
 
-팀의 모든 서비스가 같은 클린 아키텍처를 쓰게 하는 Claude Code 플러그인이다. 구조를 어긴 코드는 AI가 파일을 저장하는 순간 검사기가 알려 주고, CI에서 머지를 막는다. 근거와 설계는 개발 방법론 [1편(클린 아키텍처)](../methodology/01-clean-architecture.md)과 [5편(AI 하네스)](../methodology/05-ai-harness.md)에 있다.
+팀의 모든 서비스가 같은 클린 아키텍처를 쓰게 하는 Claude Code 플러그인 bcode 이다. 설치는 [bcode 설치와 사용](install.md)에 있다. 구조를 어긴 코드는 AI가 파일을 저장하는 순간 검사기가 알려 주고, CI에서 머지를 막는다. 근거와 설계는 개발 방법론 [1편(클린 아키텍처)](../methodology/01-clean-architecture.md)과 [5편(AI 하네스)](../methodology/05-ai-harness.md)에 있다.
 
 ## 들어 있는 것
 
@@ -27,7 +27,7 @@
    ```bash
    python3 <blueprint>/archcheck/archcheck.py
    ```
-3. 팀원이 레포 폴더를 신뢰한다고 승인하면 `.claude/settings.json` 에 적은 플러그인이 켜진다.
+3. 팀원이 레포 폴더를 신뢰한다고 승인하면 `.claude/settings.json` 에 적은 플러그인 bcode 가 켜진다.
 
 플러그인은 권한 규칙을 담을 수 없다. 팀 공통 deny 규칙은 서비스 레포의 `.claude/settings.json` 과 각자의 사용자 설정에 함께 둔다.
 

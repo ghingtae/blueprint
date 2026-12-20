@@ -2,6 +2,6 @@
   "name": "blueprint",
   "owner": { "name": "개발팀" },
   "plugins": [
-    { "name": "blueprint", "source": "./", "description": "팀 공통 구조와 개발 규칙" }
+    { "name": "bcode", "source": "./", "description": "blueprint 구조를 지키게 하는 검사기, 훅, 스킬" }
   ]
 }

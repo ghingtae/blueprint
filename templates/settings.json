@@ -9,7 +9,7 @@
     }
   },
   "enabledPlugins": {
-    "blueprint@blueprint": true
+    "bcode@blueprint": true
   },
   "permissions": {
     "deny": [
