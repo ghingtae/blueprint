@@ -21,7 +21,7 @@ abstract: |
 
 이 직업이 사라진 이유는 단순하다. 기계가 같은 계산을 더 빠르고 더 정확하게 했기 때문이다. 기계는 계산원의 일을 넘겨받으면서 그 직업의 이름까지 가져갔다. 우리가 매일 쓰는 "컴퓨터"라는 말은 그 사람들의 직함이다.
 
-계산원이 하던 일은 기계를 다루는 일로 이어졌다. 2차 대전 중 펜실베이니아 대학 무어 스쿨에서는 여성 계산원들이 포탄 궤적을 손으로 계산해 표로 만들었다. 1945년, 그중 여섯 명이 최초의 범용 전자 컴퓨터 ENIAC의 첫 프로그래머로 뽑혔다. Kathleen McNulty, Jean Jennings, Betty Snyder, Marlyn Wescoff, Frances Bilas, Ruth Lichterman이다. 1946년 2월 공개 시연에서는 그중 Jean Jennings와 Betty Snyder가 짠 탄도 계산 프로그램이 돌아갔다. 그런데 신문 기사와 사진에는 남자들만 나왔다 [7][8]. 첫 프로그래머는 원래 계산원이었다.
+계산원이 하던 일은 기계를 다루는 일로 이어졌다. 2차 대전 중 펜실베이니아 대학 무어 스쿨에서는 여성 계산원들이 포탄 궤적을 손으로 계산해 표로 만들었다. 1945년, 그중 여섯 명이 최초의 범용 전자 컴퓨터 ENIAC의 첫 프로그래머로 뽑혔다. Kathleen McNulty, Jean Jennings, Betty Snyder, Marlyn Wescoff, Frances Bilas, Ruth Lichterman이다. 1946년 2월 공개 시연에서는 그중 Jean Jennings와 Betty Snyder가 짠 탄도 계산 프로그램이 돌아갔다. 그런데 언론과 군은 이들의 공로를 제대로 소개하지 않았다. 뒤에 나온 육군 모집 광고에서는 같은 사진 속 여성들이 잘려 나가기도 했다 [7][8][25]. 첫 프로그래머는 원래 계산원이었다.
 
 ## 2. 코드를 "짠다"
 
@@ -71,7 +71,7 @@ abstract: |
 
 ![그림 4. 천공 카드 상자를 나르는 프로그래머. 상자를 떨어뜨리면 프로그램의 순서가 뒤섞였다.](Figures/p0_4_punch_cards.jpg)
 
-카드 뭉치를 바닥에 떨어뜨리면 프로그램의 순서가 섞였다. 마침 FORTRAN과 COBOL은 카드의 1~72열만 코드로 읽었다. 당시 IBM 카드 판독기가 한 번에 72열까지만 읽을 수 있었기 때문이다. 프로그래머는 남는 73~80열에 일련번호를 찍어 두었다가, 뭉치를 쏟으면 카드 정렬기에 넣어 순서를 되살렸다 [22]. 지금의 Intel Fortran 컴파일러도 기본 설정에서는 고정 형식 소스의 73~80열을 읽지 않는다 [23]. 카드는 사라졌지만 카드를 떨어뜨리던 시절의 흔적은 컴파일러에 남아 있다.
+카드 뭉치를 바닥에 떨어뜨리면 프로그램의 순서가 섞였다. 마침 IBM 704에서 돌던 초기 FORTRAN은 카드의 1~72열만 코드로 읽었다. 704의 카드 판독기가 한 번에 72열까지만 읽을 수 있었기 때문이다. 프로그래머는 남는 73~80열에 일련번호를 찍어 두었다가, 뭉치를 쏟으면 카드 정렬기에 넣어 순서를 되살렸다 [22]. 지금의 Intel Fortran 컴파일러도 기본 설정에서는 고정 형식 소스의 73~80열을 읽지 않는다 [23]. 카드는 사라졌지만 카드를 떨어뜨리던 시절의 흔적은 컴파일러에 남아 있다.
 
 ## 5. 도구가 바뀌면 일이 바뀐다
 
@@ -197,3 +197,5 @@ bcode는 같은 방법으로 우리 설계도를 지키게 하는 플러그인�
 [23] Intel, Fortran 컴파일러 고정 형식 소스 줄. <https://www.intel.com/content/www/us/en/docs/fortran-compiler/developer-guide-reference/2025-2/fixed-format-lines.html>
 
 [24] Michael Denyer, pstack-claude 레포. <https://github.com/michael-denyer/pstack-claude>
+
+[25] Jennifer S. Light, "When Computers Were Women", Technology and Culture 40권 3호, 1999. <https://cs.brown.edu/courses/cs1951i/lightWhenComputersWereWomen.pdf>
