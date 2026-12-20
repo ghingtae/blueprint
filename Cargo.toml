@@ -1,0 +1,65 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/core/platform",
+    "crates/structure/domain",
+    "crates/structure/application",
+    "crates/structure/adapter/inbound",
+    "crates/structure/adapter/outbound",
+    "crates/structure/infrastructure",
+    "crates/guard/domain",
+    "crates/guard/application",
+    "crates/guard/adapter/inbound",
+    "crates/guard/adapter/outbound",
+    "crates/guard/infrastructure",
+    "crates/scaffold/domain",
+    "crates/scaffold/application",
+    "crates/scaffold/adapter/inbound",
+    "crates/scaffold/adapter/outbound",
+    "crates/scaffold/infrastructure",
+    "crates/app",
+]
+# 파서 후보 비교 시제품. 1단계에서 structure/adapter/outbound 로 옮기고 지운다.
+exclude = ["spike/bcode"]
+
+[workspace.package]
+version = "0.3.0-dev"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+core-types = { path = "crates/core" }
+core-platform = { path = "crates/core/platform" }
+structure-domain = { path = "crates/structure/domain" }
+structure-application = { path = "crates/structure/application" }
+structure-inbound = { path = "crates/structure/adapter/inbound" }
+structure-outbound = { path = "crates/structure/adapter/outbound" }
+structure-infrastructure = { path = "crates/structure/infrastructure" }
+guard-domain = { path = "crates/guard/domain" }
+guard-application = { path = "crates/guard/application" }
+guard-inbound = { path = "crates/guard/adapter/inbound" }
+guard-outbound = { path = "crates/guard/adapter/outbound" }
+guard-infrastructure = { path = "crates/guard/infrastructure" }
+scaffold-domain = { path = "crates/scaffold/domain" }
+scaffold-application = { path = "crates/scaffold/application" }
+scaffold-inbound = { path = "crates/scaffold/adapter/inbound" }
+scaffold-outbound = { path = "crates/scaffold/adapter/outbound" }
+scaffold-infrastructure = { path = "crates/scaffold/infrastructure" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+let_underscore_must_use = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

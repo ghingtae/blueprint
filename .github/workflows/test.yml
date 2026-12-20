@@ -18,3 +18,9 @@ jobs:
           node-version: "22"
       - run: npm ci --no-audit --no-fund
       - run: python3 -m unittest discover -s tests -v
+      - name: bcode 가 bcode 를 검사한다(archcheck.toml, 소스 루트 crates/)
+        run: python3 archcheck/archcheck.py
+      - name: crate 뼈대가 빌드되는지 확인
+        run: |
+          rustup toolchain install
+          cargo check --workspace --locked

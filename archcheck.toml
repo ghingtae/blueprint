@@ -1,0 +1,5 @@
+contexts = ["structure", "guard", "scaffold"]
+
+[[root]]
+path = "crates"
+lang = "rust"
