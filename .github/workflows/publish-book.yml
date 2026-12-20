@@ -5,7 +5,7 @@ name: publish-book
 on:
   push:
     branches: [main]
-    paths: ["docs/**", "rules/rules.toml", "mkdocs.yml", "docs_hooks.py", "requirements-docs.txt", "book/**", "scripts/sync_book.py"]
+    paths: ["docs/**", "rules/rules.toml", "LICENSE", "mkdocs.yml", "docs_hooks.py", "requirements-docs.txt", "book/**", "scripts/sync_book.py"]
   workflow_dispatch:
 
 permissions:
