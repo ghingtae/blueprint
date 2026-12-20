@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', Pretendard, sans-serif">
+<rect width="1000" height="420" fill="#ffffff"/>
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#555555"/></marker></defs>
+<g font-size="14" fill="#1a1a1a">
+<text x="20" y="36" font-size="15" font-weight="600">(가) 승인 후 구현 불가가 드러나는 흐름</text>
+<g text-anchor="middle">
+<rect x="20" y="56" width="160" height="56" rx="3" fill="#f3f3f3" stroke="#8a8a8a"/><text x="100" y="89">자유로운 시안 작성</text>
+<rect x="215" y="56" width="160" height="56" rx="3" fill="#f3f3f3" stroke="#8a8a8a"/><text x="295" y="89">고객 승인</text>
+<rect x="410" y="56" width="160" height="56" rx="3" fill="#f3f3f3" stroke="#8a8a8a"/><text x="490" y="89">개발 착수</text>
+<rect x="605" y="56" width="160" height="56" rx="3" fill="#ffffff" stroke="#1a1a1a" stroke-width="1.5"/><text x="685" y="80">구현 불가·과다 비용</text><text x="685" y="100" font-size="13" fill="#555555">발견</text>
+<rect x="800" y="56" width="180" height="56" rx="3" fill="#ffffff" stroke="#1a1a1a" stroke-width="1.5" stroke-dasharray="5 3"/><text x="890" y="80">재디자인·재승인</text><text x="890" y="100" font-size="13" fill="#555555">일정 지연, 계약 분쟁</text>
+</g>
+<line x1="180" y1="84" x2="210" y2="84" stroke="#555555" marker-end="url(#a)"/>
+<line x1="375" y1="84" x2="405" y2="84" stroke="#555555" marker-end="url(#a)"/>
+<line x1="570" y1="84" x2="600" y2="84" stroke="#555555" marker-end="url(#a)"/>
+<line x1="765" y1="84" x2="795" y2="84" stroke="#555555" marker-end="url(#a)"/>
+<path d="M890,112 L890,140 L295,140 L295,116" fill="none" stroke="#8a8a8a" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<text x="592" y="158" text-anchor="middle" font-size="13" fill="#555555">승인이 다시 열리며 이미 진행된 개발이 일부 버려진다</text>
+<line x1="20" y1="190" x2="980" y2="190" stroke="#c8c8c8"/>
+<text x="20" y="226" font-size="15" font-weight="600">(나) 콘셉트에서 출발해 시스템 안에서 디자인하는 흐름</text>
+<g text-anchor="middle">
+<rect x="20" y="246" width="160" height="66" rx="3" fill="#E6ECF3" stroke="#1F3A5F"/><text x="100" y="274" fill="#1F3A5F" font-weight="600">디자인 콘셉트 합의</text><text x="100" y="296" font-size="13" fill="#555555">콘셉트, 키워드</text>
+<rect x="215" y="246" width="160" height="66" rx="3" fill="#ffffff" stroke="#8a8a8a"/><text x="295" y="274">시스템 안에서 디자인</text><text x="295" y="296" font-size="13" fill="#555555">합의된 컴포넌트·차트</text>
+<rect x="410" y="246" width="160" height="66" rx="3" fill="#ffffff" stroke="#8a8a8a"/><text x="490" y="274">구현 가능성 확인</text><text x="490" y="296" font-size="13" fill="#555555">커스텀 표시와 견적</text>
+<rect x="605" y="246" width="160" height="66" rx="3" fill="#ffffff" stroke="#8a8a8a"/><text x="685" y="274">고객 승인</text><text x="685" y="296" font-size="13" fill="#555555">구현 기준 명시</text>
+<rect x="800" y="246" width="180" height="66" rx="3" fill="#ffffff" stroke="#8a8a8a"/><text x="890" y="274">개발</text><text x="890" y="296" font-size="13" fill="#555555">명세에 승인본 연결</text>
+</g>
+<line x1="180" y1="279" x2="210" y2="279" stroke="#555555" marker-end="url(#a)"/>
+<line x1="375" y1="279" x2="405" y2="279" stroke="#555555" marker-end="url(#a)"/>
+<line x1="570" y1="279" x2="600" y2="279" stroke="#555555" marker-end="url(#a)"/>
+<line x1="765" y1="279" x2="795" y2="279" stroke="#555555" marker-end="url(#a)"/>
+<path d="M490,312 L490,350 L295,350 L295,316" fill="none" stroke="#8a8a8a" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<text x="505" y="354" text-anchor="start" font-size="13" fill="#555555">구현이 어려운 요소는 승인 전에 대체안으로 돌아간다</text>
+<text x="500" y="404" text-anchor="middle" font-size="13" fill="#555555">되돌림은 두 흐름 모두에 있으나, (나)에서는 그 지점이 개발 착수 전으로 앞당겨진다.</text>
+</g>
+</svg>

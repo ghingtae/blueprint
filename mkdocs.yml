@@ -1,0 +1,74 @@
+site_name: blueprint
+site_description: 팀의 모든 서비스(AI, 프론트, 백엔드, 앱)가 함께 쓰는 구조와 개발 규칙
+site_url: https://ghingtae.github.io/blueprint/
+repo_url: https://github.com/ghingtae/blueprint
+repo_name: ghingtae/blueprint
+edit_uri: edit/main/docs/
+copyright: 페이지마다 오른쪽 위 연필 버튼으로 바로 고칠 수 있습니다.
+
+theme:
+  name: material
+  language: ko
+  features:
+    - navigation.instant
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.action.edit
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle:
+        icon: material/weather-night
+        name: 어두운 화면
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: 밝은 화면
+
+plugins:
+  - search:
+      lang: [ko, en]
+
+hooks:
+  - docs_hooks.py
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - 처음 보는 분께: index.md
+  - 개발 방법론:
+      - 1편 클린 아키텍처: methodology/01-clean-architecture.md
+      - 2편 도메인 주도 설계: methodology/02-ddd.md
+      - 3편 명세 주도 개발과 WBS: methodology/03-sdd-wbs.md
+      - 4편 디자인 시스템: methodology/04-design-system.md
+      - 5편 AI 하네스: methodology/05-ai-harness.md
+  - 규칙을 지키게 하는 도구:
+      - 도구 안내: harness/index.md
+      - 규칙 목록: harness/rules.md
+  - 고치는 방법: contributing.md
+
+validation:
+  anchors: warn
+  unrecognized_links: warn

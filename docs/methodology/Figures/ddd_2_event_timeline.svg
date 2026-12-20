@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="450" viewBox="0 0 1000 450" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', Pretendard, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555555"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1000" height="450" fill="#ffffff"/>
+
+  <!-- phase brackets -->
+  <g stroke="#8a8a8a" stroke-width="1" fill="none">
+    <path d="M120,56 L120,48 L540,48 L540,56"/>
+    <path d="M555,56 L555,48 L975,48 L975,56"/>
+  </g>
+  <text x="330" y="38" text-anchor="middle" font-size="13" fill="#555555">주문하기 유스케이스 (요청 안에서 동기 처리)</text>
+  <text x="765" y="38" text-anchor="middle" font-size="13" fill="#555555">이벤트 구독 (별도 트랜잭션, 최종 일관성)</text>
+
+  <!-- row labels -->
+  <g font-size="13" fill="#555555">
+    <text x="20" y="98">명령·정책</text>
+    <text x="20" y="178">도메인 이벤트</text>
+    <text x="20" y="258">애그리거트</text>
+    <text x="20" y="275">·외부 시스템</text>
+  </g>
+  <g stroke="#e9e9e9" stroke-width="1">
+    <line x1="20" y1="140" x2="975" y2="140"/>
+    <line x1="20" y1="220" x2="975" y2="220"/>
+  </g>
+
+  <!-- row 1: commands (solid gray) and policies (dashed) -->
+  <g font-size="14" fill="#1a1a1a" text-anchor="middle">
+    <rect x="120" y="70" width="130" height="60" rx="2" fill="#e9e9e9" stroke="#8a8a8a" stroke-width="1"/>
+    <text x="185" y="95">주문하기</text>
+    <text x="185" y="116" font-size="13" fill="#555555">행위자: 고객</text>
+    <rect x="265" y="70" width="130" height="60" rx="2" fill="#e9e9e9" stroke="#8a8a8a" stroke-width="1"/>
+    <text x="330" y="95">결제 요청</text>
+    <text x="330" y="116" font-size="13" fill="#555555">PaymentPort</text>
+    <rect x="410" y="70" width="130" height="60" rx="2" fill="#e9e9e9" stroke="#8a8a8a" stroke-width="1"/>
+    <text x="475" y="95">결제 확정</text>
+    <text x="475" y="116" font-size="13" fill="#555555">confirmPayment()</text>
+    <rect x="555" y="70" width="130" height="60" rx="2" fill="#f3f3f3" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="620" y="95" font-size="13">정책: 주문완료 시</text>
+    <text x="620" y="116" font-size="13">재고 차감</text>
+    <rect x="700" y="70" width="130" height="60" rx="2" fill="#f3f3f3" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="765" y="95" font-size="13">정책: 주문완료 시</text>
+    <text x="765" y="116" font-size="13">배송 요청</text>
+    <rect x="845" y="70" width="130" height="60" rx="2" fill="#f3f3f3" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="910" y="95" font-size="13">정책: 주문완료 시</text>
+    <text x="910" y="116" font-size="13">알림 발송</text>
+  </g>
+
+  <!-- row 2: domain events -->
+  <g font-size="14" fill="#1a1a1a" text-anchor="middle">
+    <rect x="120" y="150" width="130" height="60" rx="2" fill="#ffffff" stroke="#1a1a1a" stroke-width="1.2"/>
+    <text x="185" y="185">주문생성됨</text>
+    <rect x="265" y="150" width="130" height="60" rx="2" fill="#ffffff" stroke="#1a1a1a" stroke-width="1.2"/>
+    <text x="330" y="185">결제승인됨</text>
+    <rect x="410" y="150" width="130" height="60" rx="2" fill="#E6ECF3" stroke="#1F3A5F" stroke-width="1.5"/>
+    <text x="475" y="176" fill="#1F3A5F" font-weight="600">주문완료됨</text>
+    <text x="475" y="197" font-size="13" fill="#1F3A5F">OrderPlaced</text>
+    <rect x="555" y="150" width="130" height="60" rx="2" fill="#ffffff" stroke="#1a1a1a" stroke-width="1.2"/>
+    <text x="620" y="185">재고차감됨</text>
+    <rect x="700" y="150" width="130" height="60" rx="2" fill="#ffffff" stroke="#1a1a1a" stroke-width="1.2"/>
+    <text x="765" y="185">배송요청됨</text>
+    <rect x="845" y="150" width="130" height="60" rx="2" fill="#ffffff" stroke="#1a1a1a" stroke-width="1.2"/>
+    <text x="910" y="185">알림발송됨</text>
+  </g>
+
+  <!-- row 3: aggregates / external -->
+  <g font-size="14" fill="#1a1a1a" text-anchor="middle">
+    <rect x="120" y="230" width="130" height="60" rx="2" fill="#f3f3f3" stroke="#c8c8c8" stroke-width="1"/>
+    <text x="185" y="265">주문</text>
+    <rect x="265" y="230" width="130" height="60" rx="2" fill="#ffffff" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="330" y="256">결제</text>
+    <text x="330" y="277" font-size="13" fill="#555555">외부 PG</text>
+    <rect x="410" y="230" width="130" height="60" rx="2" fill="#f3f3f3" stroke="#c8c8c8" stroke-width="1"/>
+    <text x="475" y="265">주문</text>
+    <rect x="555" y="230" width="130" height="60" rx="2" fill="#f3f3f3" stroke="#c8c8c8" stroke-width="1"/>
+    <text x="620" y="265">재고</text>
+    <rect x="700" y="230" width="130" height="60" rx="2" fill="#f3f3f3" stroke="#c8c8c8" stroke-width="1"/>
+    <text x="765" y="265">배송</text>
+    <rect x="845" y="230" width="130" height="60" rx="2" fill="#f3f3f3" stroke="#c8c8c8" stroke-width="1"/>
+    <text x="910" y="265">알림</text>
+  </g>
+
+  <!-- time axis -->
+  <line x1="120" y1="320" x2="975" y2="320" stroke="#555555" stroke-width="1.2" marker-end="url(#arr)"/>
+  <text x="120" y="340" font-size="13" fill="#555555">시간 흐름</text>
+
+  <!-- hot spot -->
+  <rect x="555" y="358" width="275" height="66" rx="2" fill="#ffffff" stroke="#1a1a1a" stroke-width="1" stroke-dasharray="2 3"/>
+  <text x="571" y="383" font-size="13" fill="#555555">미결 질문 (hot spot)</text>
+  <text x="571" y="406" font-size="14" fill="#1a1a1a">재고 차감이 실패하면 주문은?</text>
+  <line x1="620" y1="358" x2="620" y2="292" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="2 3"/>
+</svg>

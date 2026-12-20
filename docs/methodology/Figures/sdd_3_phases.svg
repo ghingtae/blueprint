@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="460" viewBox="0 0 1000 460" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', Pretendard, sans-serif">
+  <rect width="1000" height="460" fill="#ffffff"/>
+  <!-- axis: x0=200, 13 weeks, 60px/week => x=200+60*(w-1) start of week w -->
+  <g font-size="13" fill="#555555" text-anchor="middle">
+    <text x="230" y="40">W1</text><text x="290" y="40">W2</text><text x="350" y="40">W3</text><text x="410" y="40">W4</text><text x="470" y="40">W5</text><text x="530" y="40">W6</text><text x="590" y="40">W7</text><text x="650" y="40">W8</text><text x="710" y="40">W9</text><text x="770" y="40">W10</text><text x="830" y="40">W11</text><text x="890" y="40">W12</text><text x="950" y="40">W13</text>
+  </g>
+  <g stroke="#e9e9e9" stroke-width="1">
+    <line x1="200" y1="50" x2="200" y2="380"/><line x1="260" y1="50" x2="260" y2="380"/><line x1="320" y1="50" x2="320" y2="380"/><line x1="380" y1="50" x2="380" y2="380"/><line x1="440" y1="50" x2="440" y2="380"/><line x1="500" y1="50" x2="500" y2="380"/><line x1="560" y1="50" x2="560" y2="380"/><line x1="620" y1="50" x2="620" y2="380"/><line x1="680" y1="50" x2="680" y2="380"/><line x1="740" y1="50" x2="740" y2="380"/><line x1="800" y1="50" x2="800" y2="380"/><line x1="860" y1="50" x2="860" y2="380"/><line x1="920" y1="50" x2="920" y2="380"/><line x1="980" y1="50" x2="980" y2="380"/>
+  </g>
+  <line x1="200" y1="50" x2="980" y2="50" stroke="#8a8a8a" stroke-width="1"/>
+  <!-- row labels -->
+  <g font-size="14" fill="#1a1a1a">
+    <text x="20" y="85">탐색·검증 단계</text>
+    <text x="20" y="135">선행 개발</text>
+    <text x="20" y="195">기준선 A</text>
+    <text x="20" y="255">기준선 B</text>
+    <text x="20" y="325">외부 대기</text>
+  </g>
+  <g font-size="13" fill="#8a8a8a">
+    <text x="20" y="212">내부 목표</text>
+    <text x="20" y="272">계약 일정</text>
+  </g>
+  <!-- bars -->
+  <rect x="200" y="68" width="120" height="26" rx="2" fill="#e9e9e9" stroke="#8a8a8a" stroke-width="1"/>
+  <text x="260" y="86" text-anchor="middle" font-size="13" fill="#1a1a1a">위험 가정 검증</text>
+  <rect x="260" y="118" width="180" height="26" rx="2" fill="#e9e9e9" stroke="#8a8a8a" stroke-width="1"/>
+  <text x="350" y="136" text-anchor="middle" font-size="13" fill="#1a1a1a">자료 없이 가능한 기능</text>
+  <!-- baseline A -->
+  <rect x="440" y="176" width="240" height="30" rx="2" fill="#f3f3f3" stroke="#8a8a8a" stroke-width="1"/>
+  <text x="560" y="196" text-anchor="middle" font-size="13" fill="#1a1a1a">본 개발</text>
+  <rect x="680" y="176" width="120" height="30" rx="2" fill="#E6ECF3" stroke="#1F3A5F" stroke-width="1"/>
+  <text x="740" y="196" text-anchor="middle" font-size="13" fill="#1F3A5F">시험·인수</text>
+  <!-- baseline B -->
+  <rect x="440" y="236" width="420" height="30" rx="2" fill="#f3f3f3" stroke="#8a8a8a" stroke-width="1"/>
+  <text x="770" y="256" text-anchor="middle" font-size="13" fill="#1a1a1a">본 개발 (여유 포함)</text>
+  <rect x="860" y="236" width="120" height="30" rx="2" fill="#E6ECF3" stroke="#1F3A5F" stroke-width="1"/>
+  <text x="920" y="256" text-anchor="middle" font-size="13" fill="#1F3A5F">시험·인수</text>
+  <!-- same length bracket -->
+  <g stroke="#1F3A5F" stroke-width="1" fill="none">
+    <path d="M680,214 L680,220 L800,220 L800,214"/>
+    <path d="M860,274 L860,280 L980,280 L980,274"/>
+  </g>
+  <text x="830" y="232" text-anchor="middle" font-size="13" fill="#1F3A5F">같은 길이</text>
+  <!-- external waits -->
+  <g fill="#ffffff" stroke="#1a1a1a" stroke-width="1">
+    <path d="M440,310 l8,8 l-8,8 l-8,-8 z"/>
+    <path d="M500,310 l8,8 l-8,8 l-8,-8 z"/>
+    <path d="M590,310 l8,8 l-8,8 l-8,-8 z"/>
+    <path d="M650,310 l8,8 l-8,8 l-8,-8 z"/>
+  </g>
+  <g font-size="13" fill="#555555">
+    <text x="436" y="350" text-anchor="end">고객 자료</text>
+    <text x="500" y="350" text-anchor="middle">PG 테스트 계약</text>
+    <text x="590" y="368" text-anchor="middle">알림 채널 심사</text>
+    <text x="680" y="350" text-anchor="start">학습 데이터</text>
+  </g>
+  <g stroke="#8a8a8a" stroke-width="1" stroke-dasharray="3 3">
+    <line x1="440" y1="308" x2="440" y2="268"/>
+    <line x1="500" y1="308" x2="500" y2="268"/>
+    <line x1="590" y1="308" x2="590" y2="268"/>
+    <line x1="650" y1="308" x2="650" y2="268"/>
+  </g>
+  <!-- legend -->
+  <line x1="20" y1="396" x2="980" y2="396" stroke="#c8c8c8" stroke-width="1"/>
+  <path d="M28,414 l7,7 l-7,7 l-7,-7 z" fill="#ffffff" stroke="#1a1a1a" stroke-width="1"/>
+  <text x="44" y="426" font-size="13" fill="#555555">팀이 통제하지 못하는 외부 대기. 의존 작업의 선행 작업으로 WBS에 넣는다 (핵심 경로 후보)</text>
+  <text x="20" y="448" font-size="13" fill="#555555">기준선 A가 밀리면 시험 구간을 줄이지 않고 기준선 B로 옮긴다. 주차는 예시이며 프로젝트마다 다시 잡는다.</text>
+</svg>

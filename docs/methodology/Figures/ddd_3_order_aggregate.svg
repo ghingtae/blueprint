@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="660" viewBox="0 0 1000 660" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', Pretendard, sans-serif">
+  <defs>
+    <marker id="dia" viewBox="0 0 12 12" refX="1" refY="6" markerWidth="12" markerHeight="12" orient="auto">
+      <path d="M1,6 L6,1 L11,6 L6,11 z" fill="#1a1a1a"/>
+    </marker>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8a8a8a"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1000" height="660" fill="#ffffff"/>
+
+  <!-- aggregate boundary -->
+  <rect x="30" y="30" width="580" height="470" fill="#ffffff" stroke="#1a1a1a" stroke-width="1.2" stroke-dasharray="7 5"/>
+  <text x="48" y="56" font-size="14" fill="#555555">주문 애그리거트 경계 = 트랜잭션 경계</text>
+
+  <!-- root -->
+  <rect x="60" y="80" width="280" height="231" rx="3" fill="#E6ECF3" stroke="#1F3A5F" stroke-width="1.5"/>
+  <line x1="60" y1="122" x2="340" y2="122" stroke="#1F3A5F" stroke-width="1"/>
+  <text x="200" y="107" text-anchor="middle" font-size="15" fill="#1F3A5F" font-weight="600">Order (애그리거트 루트)</text>
+  <g font-size="13" fill="#1a1a1a">
+    <text x="76" y="146">orderId: OrderId</text>
+    <text x="76" y="167">customerId: CustomerId</text>
+    <text x="76" y="188">status: OrderStatus</text>
+    <text x="76" y="209">lines: OrderLine[]</text>
+    <text x="76" y="230">shippingAddress: ShippingAddress</text>
+    <text x="76" y="251">paymentId: PaymentId</text>
+  </g>
+  <line x1="60" y1="263" x2="340" y2="263" stroke="#1F3A5F" stroke-width="1"/>
+  <text x="76" y="291" font-size="13" fill="#1F3A5F">place() · confirmPayment() · cancel()</text>
+
+  <!-- composition to OrderLine -->
+  <line x1="200" y1="311" x2="200" y2="370" stroke="#1a1a1a" stroke-width="1.2" marker-start="url(#dia)"/>
+  <text x="212" y="346" font-size="13" fill="#555555">1..*</text>
+
+  <!-- OrderLine -->
+  <rect x="60" y="370" width="280" height="110" rx="3" fill="#f3f3f3" stroke="#8a8a8a" stroke-width="1"/>
+  <line x1="60" y1="408" x2="340" y2="408" stroke="#c8c8c8" stroke-width="1"/>
+  <text x="200" y="395" text-anchor="middle" font-size="15" fill="#1a1a1a">OrderLine (내부 엔티티)</text>
+  <g font-size="13" fill="#1a1a1a">
+    <text x="76" y="430">productId: ProductId</text>
+    <text x="76" y="451">quantity: Quantity</text>
+    <text x="76" y="472">unitPrice: Money</text>
+  </g>
+
+  <!-- value objects -->
+  <text x="380" y="98" font-size="14" fill="#555555">값 객체 (불변)</text>
+  <g>
+    <rect x="380" y="112" width="200" height="56" rx="3" fill="#ffffff" stroke="#8a8a8a" stroke-width="1"/>
+    <text x="396" y="136" font-size="14" fill="#1a1a1a">Money</text>
+    <text x="396" y="156" font-size="13" fill="#555555">금액 + 통화, 음수 불가</text>
+    <rect x="380" y="180" width="200" height="56" rx="3" fill="#ffffff" stroke="#8a8a8a" stroke-width="1"/>
+    <text x="396" y="204" font-size="14" fill="#1a1a1a">Quantity</text>
+    <text x="396" y="224" font-size="13" fill="#555555">1 이상의 정수</text>
+    <rect x="380" y="248" width="200" height="56" rx="3" fill="#ffffff" stroke="#8a8a8a" stroke-width="1"/>
+    <text x="396" y="272" font-size="14" fill="#1a1a1a">ShippingAddress</text>
+    <text x="396" y="292" font-size="13" fill="#555555">수령인·주소·연락처</text>
+    <rect x="380" y="316" width="200" height="56" rx="3" fill="#ffffff" stroke="#8a8a8a" stroke-width="1"/>
+    <text x="396" y="340" font-size="14" fill="#1a1a1a">OrderStatus</text>
+    <text x="396" y="360" font-size="13" fill="#555555">결제대기·주문완료·취소 등</text>
+  </g>
+
+  <!-- external references by id -->
+  <g stroke="#8a8a8a" stroke-width="1" stroke-dasharray="4 3" fill="none">
+    <line x1="130" y1="550" x2="130" y2="502" marker-end="url(#arr)"/>
+    <line x1="300" y1="550" x2="300" y2="502" marker-end="url(#arr)"/>
+    <line x1="470" y1="550" x2="470" y2="502" marker-end="url(#arr)"/>
+  </g>
+  <g>
+    <rect x="50" y="550" width="160" height="56" rx="3" fill="#ffffff" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="130" y="574" text-anchor="middle" font-size="14" fill="#1a1a1a">회원 (Identity)</text>
+    <text x="130" y="594" text-anchor="middle" font-size="13" fill="#555555">Order.customerId</text>
+    <rect x="220" y="550" width="160" height="56" rx="3" fill="#ffffff" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="300" y="574" text-anchor="middle" font-size="14" fill="#1a1a1a">상품 (Catalog)</text>
+    <text x="300" y="594" text-anchor="middle" font-size="13" fill="#555555">OrderLine.productId</text>
+    <rect x="390" y="550" width="160" height="56" rx="3" fill="#ffffff" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="470" y="574" text-anchor="middle" font-size="14" fill="#1a1a1a">결제 (Payment)</text>
+    <text x="470" y="594" text-anchor="middle" font-size="13" fill="#555555">Order.paymentId</text>
+  </g>
+  <text x="50" y="634" font-size="13" fill="#555555">다른 애그리거트는 객체가 아닌 식별자로만 참조한다</text>
+
+  <!-- invariants panel -->
+  <rect x="640" y="30" width="330" height="470" fill="#f3f3f3" stroke="#c8c8c8" stroke-width="1"/>
+  <text x="660" y="62" font-size="15" fill="#1a1a1a" font-weight="600">루트가 지키는 불변식</text>
+  <line x1="660" y1="76" x2="950" y2="76" stroke="#c8c8c8" stroke-width="1"/>
+  <g font-size="14" fill="#1a1a1a">
+    <text x="660" y="106">I1. 주문 항목은 한 개 이상이다.</text>
+    <text x="660" y="146">I2. 각 항목의 수량은 1 이상이고</text>
+    <text x="684" y="168">항목당 구매 한도를 넘지 않는다.</text>
+    <text x="660" y="208">I3. 총액은 항목 금액의 합에서</text>
+    <text x="684" y="230">할인을 뺀 값이며 0 이상이다.</text>
+    <text x="660" y="270">I4. 결제 승인 전에는 결제대기,</text>
+    <text x="684" y="292">승인 후에만 주문완료가 된다.</text>
+    <text x="660" y="332">I5. 배송이 시작된 주문은</text>
+    <text x="684" y="354">취소할 수 없다.</text>
+    <text x="660" y="394">I6. 항목·주소 변경은 루트의</text>
+    <text x="684" y="416">메서드를 통해서만 일어난다.</text>
+  </g>
+  <text x="660" y="478" font-size="13" fill="#555555">위반 시 도메인 예외, 저장은 일어나지 않음</text>
+</svg>

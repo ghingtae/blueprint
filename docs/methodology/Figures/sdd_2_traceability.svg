@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', Pretendard, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555555"/></marker>
+  </defs>
+  <rect width="1000" height="420" fill="#ffffff"/>
+  <!-- lanes -->
+  <rect x="20" y="40" width="960" height="130" fill="#f3f3f3" stroke="#c8c8c8" stroke-width="1"/>
+  <rect x="20" y="190" width="960" height="130" fill="#ffffff" stroke="#c8c8c8" stroke-width="1"/>
+  <text x="30" y="30" font-size="14" fill="#555555">저장소(Git): 코드와 함께 바뀌는 것</text>
+  <text x="30" y="340" font-size="14" fill="#555555" dy="0">스프레드시트: 고객과 공유하고 집계하는 것</text>
+  <!-- nodes: x centers 90,230,370,510,650,790,920 -->
+  <g stroke-width="1">
+    <rect x="30" y="215" width="120" height="80" rx="3" fill="#f3f3f3" stroke="#8a8a8a"/>
+    <rect x="170" y="215" width="120" height="80" rx="3" fill="#f3f3f3" stroke="#8a8a8a"/>
+    <rect x="310" y="65" width="120" height="80" rx="3" fill="#E6ECF3" stroke="#1F3A5F"/>
+    <rect x="450" y="65" width="120" height="80" rx="3" fill="#ffffff" stroke="#8a8a8a"/>
+    <rect x="590" y="215" width="120" height="80" rx="3" fill="#f3f3f3" stroke="#8a8a8a"/>
+    <rect x="730" y="65" width="120" height="80" rx="3" fill="#ffffff" stroke="#8a8a8a"/>
+    <rect x="860" y="215" width="110" height="80" rx="3" fill="#f3f3f3" stroke="#8a8a8a"/>
+  </g>
+  <g font-size="14" fill="#1a1a1a" text-anchor="middle" font-weight="600">
+    <text x="90" y="244">요구사항</text>
+    <text x="230" y="244">기능</text>
+    <text x="370" y="94">명세 수용 기준</text>
+    <text x="510" y="94">tasks.md 작업</text>
+    <text x="650" y="244">WBS 작업 패키지</text>
+    <text x="790" y="94">자동·수동 시험</text>
+    <text x="915" y="244">인수 결과</text>
+  </g>
+  <g font-size="13" fill="#555555" text-anchor="middle">
+    <text x="90" y="266">REQ-014</text><text x="90" y="284">일괄 주문</text>
+    <text x="230" y="266">ORD-01-02</text><text x="230" y="284">주문 생성</text>
+    <text x="370" y="116">ORD-01 spec.md</text><text x="370" y="134">AC-2</text>
+    <text x="510" y="116">ORD-01 T4</text><text x="510" y="134">주문 생성 API</text>
+    <text x="650" y="266">3.2.4</text><text x="650" y="284">공수·담당·선행</text>
+    <text x="790" y="116">TC-ORD-02</text><text x="790" y="134">AC-2 검증</text>
+    <text x="915" y="266">시나리오 A-3</text><text x="915" y="284">합격</text>
+  </g>
+  <g stroke="#555555" stroke-width="1.2" fill="none" marker-end="url(#a)">
+    <line x1="150" y1="255" x2="168" y2="255"/>
+    <line x1="290" y1="235" x2="330" y2="147"/>
+    <line x1="430" y1="105" x2="448" y2="105"/>
+    <line x1="545" y1="147" x2="610" y2="213"/>
+    <line x1="690" y1="213" x2="755" y2="147"/>
+    <line x1="830" y1="147" x2="890" y2="213"/>
+  </g>
+  <text x="552" y="196" font-size="13" fill="#1F3A5F" text-anchor="end">1:1 대응</text>
+  <!-- bottom note -->
+  <line x1="30" y1="370" x2="970" y2="370" stroke="#c8c8c8" stroke-width="1"/>
+  <text x="500" y="398" text-anchor="middle" font-size="14" fill="#1a1a1a">각 산출물은 앞 단계의 ID를 그대로 들고 다음 단계로 내려간다. 어느 지점에서든 위아래로 거슬러 찾을 수 있다.</text>
+</svg>

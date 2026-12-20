@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', Pretendard, sans-serif">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1a1a1a"/></marker></defs>
+  <rect width="1000" height="560" fill="#ffffff"/>
+  <circle cx="265" cy="270" r="245" fill="#f3f3f3" stroke="#8a8a8a" stroke-width="1.2"/>
+  <circle cx="265" cy="270" r="180" fill="#e9e9e9" stroke="#8a8a8a" stroke-width="1.2"/>
+  <circle cx="265" cy="270" r="118" fill="#f3f3f3" stroke="#8a8a8a" stroke-width="1.2"/>
+  <circle cx="265" cy="270" r="62" fill="#E6ECF3" stroke="#1F3A5F" stroke-width="1.5"/>
+  <line x1="265" y1="92" x2="265" y2="150" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="265" y1="388" x2="265" y2="450" stroke="#8a8a8a" stroke-width="1" stroke-dasharray="4 4"/>
+  <text x="265" y="265" text-anchor="middle" font-size="16" font-weight="700" fill="#1F3A5F">domain</text>
+  <text x="265" y="285" text-anchor="middle" font-size="12" fill="#555555">Order, Money</text>
+  <text x="265" y="184" text-anchor="middle" font-size="14" font-weight="700" fill="#1a1a1a">application</text>
+  <text x="265" y="200" text-anchor="middle" font-size="12" fill="#555555">유스케이스 · 포트</text>
+  <text x="117" y="262" text-anchor="middle" font-size="12" font-weight="700" fill="#1a1a1a">adapter/inbound</text>
+  <text x="117" y="279" text-anchor="middle" font-size="11" fill="#555555">컨트롤러·화면</text>
+  <text x="413" y="262" text-anchor="middle" font-size="12" font-weight="700" fill="#1a1a1a">adapter/outbound</text>
+  <text x="408" y="279" text-anchor="middle" font-size="11" fill="#555555">PG·저장소 구현</text>
+  <text x="265" y="64" text-anchor="middle" font-size="15" font-weight="700" fill="#1a1a1a">infrastructure</text>
+  <text x="265" y="82" text-anchor="middle" font-size="12" fill="#555555">프레임워크 설정 · DB 연결 · 조립 코드</text>
+  <line x1="22" y1="300" x2="80" y2="300" stroke="#1a1a1a" stroke-width="1.3" marker-end="url(#ar)"/>
+  <line x1="508" y1="300" x2="450" y2="300" stroke="#1a1a1a" stroke-width="1.3" marker-end="url(#ar)"/>
+  <line x1="265" y1="512" x2="265" y2="456" stroke="#1a1a1a" stroke-width="1.3" marker-end="url(#ar)"/>
+  <text x="265" y="540" text-anchor="middle" font-size="12" fill="#8a8a8a">화살표는 소스 코드 의존 방향(바깥에서 안쪽)</text>
+  <g font-size="13">
+    <text x="575" y="58" font-weight="700" fill="#1a1a1a">폴더</text>
+    <text x="700" y="58" font-weight="700" fill="#1a1a1a">『클린 아키텍처』 22장의 원</text>
+    <line x1="565" y1="72" x2="985" y2="72" stroke="#1a1a1a" stroke-width="1.2"/>
+    <rect x="565" y="73" width="420" height="72" fill="#E6ECF3"/>
+    <text x="575" y="102" font-size="15" font-weight="700" fill="#1F3A5F">domain</text>
+    <text x="700" y="102" font-size="14" fill="#1a1a1a">엔티티</text>
+    <text x="700" y="124" font-size="12" fill="#555555">엔터프라이즈 업무 규칙</text>
+    <line x1="565" y1="145" x2="985" y2="145" stroke="#c8c8c8"/>
+    <text x="575" y="174" font-size="15" font-weight="700" fill="#1a1a1a">application</text>
+    <text x="700" y="174" font-size="14" fill="#1a1a1a">유스케이스</text>
+    <text x="700" y="196" font-size="12" fill="#555555">애플리케이션 업무 규칙</text>
+    <line x1="565" y1="214" x2="985" y2="214" stroke="#c8c8c8"/>
+    <text x="575" y="243" font-size="15" font-weight="700" fill="#1a1a1a">adapter</text>
+    <text x="700" y="243" font-size="14" fill="#1a1a1a">인터페이스 어댑터</text>
+    <text x="700" y="265" font-size="12" fill="#555555">inbound: 컨트롤러 · 화면 · ViewModel</text>
+    <text x="700" y="283" font-size="12" fill="#555555">outbound: 게이트웨이 · 저장소 구현 · 외부 API</text>
+    <line x1="565" y1="300" x2="985" y2="300" stroke="#c8c8c8"/>
+    <text x="575" y="329" font-size="15" font-weight="700" fill="#1a1a1a">infrastructure</text>
+    <text x="700" y="329" font-size="14" fill="#1a1a1a">프레임워크와 드라이버</text>
+    <text x="700" y="351" font-size="12" fill="#555555">웹 프레임워크 · DB · SDK 설정, 조립 코드</text>
+    <line x1="565" y1="368" x2="985" y2="368" stroke="#1a1a1a" stroke-width="1.2"/>
+  </g>
+  <g font-size="12" fill="#555555">
+    <text x="575" y="408">adapter/inbound와 adapter/outbound는 서로 import하지 않는다.</text>
+    <text x="575" y="428">어느 포트에 어느 구현을 연결할지는 가장 바깥의</text>
+    <text x="575" y="448">infrastructure에 있는 조립 코드가 정한다.</text>
+  </g>
+</svg>

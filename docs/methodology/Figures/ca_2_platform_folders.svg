@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="442" viewBox="0 0 1000 442" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', Pretendard, sans-serif">
+<rect width="1000" height="442" fill="#ffffff"/>
+<line x1="10" y1="22" x2="990" y2="22" stroke="#1a1a1a" stroke-width="1.2"/>
+<text x="20" y="46" font-size="13" font-weight="700" fill="#1a1a1a">폴더</text>
+<text x="185" y="46" font-size="13" font-weight="700" fill="#1a1a1a">Rust 백엔드</text>
+<text x="350" y="46" font-size="13" font-weight="700" fill="#1a1a1a">React 웹</text>
+<text x="515" y="46" font-size="13" font-weight="700" fill="#1a1a1a">Kotlin 앱</text>
+<text x="690" y="46" font-size="13" font-weight="700" fill="#1a1a1a">Swift 앱</text>
+<text x="860" y="46" font-size="13" font-weight="700" fill="#1a1a1a">Python ML 서비스</text>
+<line x1="10" y1="64" x2="990" y2="64" stroke="#1a1a1a" stroke-width="1"/>
+<text x="20" y="87" font-size="12" font-weight="400" fill="#555555">컨텍스트 루트</text>
+<text x="185" y="87" font-size="12" fill="#555555">server/contexts/ordering/</text>
+<text x="350" y="87" font-size="12" fill="#555555">src/ordering/</text>
+<text x="515" y="87" font-size="12" fill="#555555">…/conceptbox/</text>
+<text x="515" y="106" font-size="12" fill="#555555">ordering/</text>
+<text x="690" y="87" font-size="12" fill="#555555">ordering/</text>
+<text x="860" y="87" font-size="12" fill="#555555">src/recommendation/</text>
+<line x1="10" y1="120" x2="990" y2="120" stroke="#c8c8c8"/>
+<rect x="10" y="120" width="980" height="56" fill="#E6ECF3"/>
+<text x="20" y="143" font-size="13" font-weight="700" fill="#1F3A5F">domain/</text>
+<text x="185" y="143" font-size="12" fill="#1a1a1a">order.rs</text>
+<text x="185" y="162" font-size="12" fill="#1a1a1a">money.rs</text>
+<text x="350" y="143" font-size="12" fill="#1a1a1a">order.ts</text>
+<text x="350" y="162" font-size="12" fill="#555555">(표시 규칙)</text>
+<text x="515" y="143" font-size="12" fill="#1a1a1a">Order.kt</text>
+<text x="515" y="162" font-size="12" fill="#1a1a1a">Money.kt</text>
+<text x="690" y="143" font-size="12" fill="#1a1a1a">Order.swift</text>
+<text x="860" y="143" font-size="12" fill="#1a1a1a">features.py</text>
+<text x="860" y="162" font-size="12" fill="#555555">(입력 특징 정의)</text>
+<line x1="10" y1="176" x2="990" y2="176" stroke="#c8c8c8"/>
+<text x="20" y="199" font-size="13" font-weight="700" fill="#1a1a1a">application/</text>
+<text x="185" y="199" font-size="12" fill="#1a1a1a">place_order.rs</text>
+<text x="185" y="218" font-size="12" fill="#1a1a1a">payment_port.rs</text>
+<text x="350" y="199" font-size="12" fill="#1a1a1a">place-order.ts</text>
+<text x="350" y="218" font-size="12" fill="#1a1a1a">order-api.port.ts</text>
+<text x="515" y="199" font-size="12" fill="#1a1a1a">PlaceOrderUseCase.kt</text>
+<text x="515" y="218" font-size="12" fill="#1a1a1a">OrderApiPort.kt</text>
+<text x="690" y="199" font-size="12" fill="#1a1a1a">PlaceOrderUseCase</text>
+<text x="690" y="218" font-size="12" fill="#1a1a1a">OrderApiPort</text>
+<text x="860" y="199" font-size="12" fill="#1a1a1a">recommend.py</text>
+<text x="860" y="218" font-size="12" fill="#1a1a1a">model_port.py</text>
+<line x1="10" y1="232" x2="990" y2="232" stroke="#c8c8c8"/>
+<text x="20" y="255" font-size="13" font-weight="700" fill="#1a1a1a">adapter/inbound/</text>
+<text x="185" y="255" font-size="12" fill="#1a1a1a">order_handler.rs</text>
+<text x="185" y="274" font-size="12" fill="#1a1a1a">place_order_dto.rs</text>
+<text x="350" y="255" font-size="12" fill="#1a1a1a">CheckoutScreen.tsx</text>
+<text x="350" y="274" font-size="12" fill="#1a1a1a">useCheckoutViewModel.ts</text>
+<text x="515" y="255" font-size="12" fill="#1a1a1a">CheckoutScreen.kt</text>
+<text x="515" y="274" font-size="12" fill="#1a1a1a">CheckoutViewModel.kt</text>
+<text x="690" y="255" font-size="12" fill="#1a1a1a">CheckoutScreen</text>
+<text x="690" y="274" font-size="12" fill="#1a1a1a">CheckoutViewModel</text>
+<text x="860" y="255" font-size="12" fill="#1a1a1a">http_router.py</text>
+<text x="860" y="274" font-size="12" fill="#1a1a1a">schemas.py</text>
+<line x1="10" y1="288" x2="990" y2="288" stroke="#c8c8c8"/>
+<text x="20" y="311" font-size="13" font-weight="700" fill="#1a1a1a">adapter/outbound/</text>
+<text x="185" y="311" font-size="12" fill="#1a1a1a">pg_payment_adapter.rs</text>
+<text x="185" y="330" font-size="12" fill="#1a1a1a">mongo_order_repository.rs</text>
+<text x="350" y="311" font-size="12" fill="#1a1a1a">http-order-api.ts</text>
+<text x="515" y="311" font-size="12" fill="#1a1a1a">RetrofitOrderApi.kt</text>
+<text x="515" y="330" font-size="12" fill="#1a1a1a">RoomCartStore.kt</text>
+<text x="690" y="311" font-size="12" fill="#1a1a1a">URLSessionOrderApi</text>
+<text x="860" y="311" font-size="12" fill="#1a1a1a">onnx_model.py</text>
+<line x1="10" y1="344" x2="990" y2="344" stroke="#c8c8c8"/>
+<rect x="10" y="344" width="980" height="56" fill="#f3f3f3"/>
+<text x="20" y="367" font-size="13" font-weight="700" fill="#1a1a1a">infrastructure/</text>
+<text x="185" y="367" font-size="12" fill="#1a1a1a">assembly.rs</text>
+<text x="185" y="386" font-size="12" fill="#1a1a1a">config.rs</text>
+<text x="350" y="367" font-size="12" fill="#1a1a1a">query-client.ts</text>
+<text x="350" y="386" font-size="12" fill="#1a1a1a">routes.tsx</text>
+<text x="515" y="367" font-size="12" fill="#1a1a1a">OrderingModule.kt</text>
+<text x="515" y="386" font-size="12" fill="#1a1a1a">NetworkConfig.kt</text>
+<text x="690" y="367" font-size="12" fill="#1a1a1a">AppContainer</text>
+<text x="860" y="367" font-size="12" fill="#1a1a1a">main.py</text>
+<text x="860" y="386" font-size="12" fill="#1a1a1a">settings.py</text>
+<line x1="10" y1="400" x2="990" y2="400" stroke="#1a1a1a" stroke-width="1.2"/>
+<text x="10" y="426" font-size="11.5" fill="#8a8a8a">같은 행에는 같은 역할의 파일이 놓인다. 폴더 이름은 모든 언어에서 소문자로 같고, Kotlin의 앞쪽 패키지 경로만 언어 규칙을 따른다.</text>
+</svg>
