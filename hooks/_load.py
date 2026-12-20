@@ -10,7 +10,7 @@ try:
 except ImportError:
     guard = Path(sys.argv[0]).name == "guard.py"
     print(
-        "dev-harness: Python 3.11 이상이 필요하다. "
+        "blueprint: Python 3.11 이상이 필요하다. "
         + ("보호 파일을 판정할 수 없어 이 도구 호출을 막는다." if guard else "구조 검사를 건너뛴다(CI 는 계속 검사한다)."),
         file=sys.stderr,
     )

@@ -55,7 +55,7 @@ def render_claude(a: argparse.Namespace, contexts: list[tuple[str, str]]) -> str
 
 {a.summary}
 
-이 레포는 팀 공통 아키텍처를 쓴다. 코드를 쓰기 전에 dev-harness 의 arch 스킬을 읽는다.
+이 레포는 팀 공통 아키텍처를 쓴다. 코드를 쓰기 전에 blueprint 의 arch 스킬을 읽는다.
 규칙은 서비스 크기와 관계없이 같고, 예외를 두지 않는다.
 
 ## 컨텍스트
@@ -68,7 +68,7 @@ def render_claude(a: argparse.Namespace, contexts: list[tuple[str, str]]) -> str
 
 - 빌드: `{build}`
 - 테스트: `{test}`
-- 구조 검사: `python3 <dev-harness>/archcheck/archcheck.py`
+- 구조 검사: `python3 <blueprint>/archcheck/archcheck.py`
 """
 
 
@@ -84,8 +84,8 @@ def render_workflow(org: str, ref: str) -> str:
 
 def render_settings(org: str, ref: str) -> str:
     data = json.loads((HARNESS / "templates" / "settings.json").read_text(encoding="utf-8"))
-    source = data["extraKnownMarketplaces"]["dev-harness"]["source"]
-    source["repo"] = f"{org}/dev-harness"
+    source = data["extraKnownMarketplaces"]["blueprint"]["source"]
+    source["repo"] = f"{org}/blueprint"
     source["ref"] = ref
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 

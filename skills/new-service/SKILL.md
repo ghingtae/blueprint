@@ -26,7 +26,7 @@ description: 새 서비스나 새 레포를 팀 공통 구조로 시작한다. a
      --lang <언어> --root <소스 루트> --context <이름>=<설명> [--context ...] --org <GitHub 조직> \
      [--python 3.12] [--alias @/=] [--generated "<생성 파일 glob>"] [--harness-ref <버전>]
    ```
-   `archcheck.toml`, `CLAUDE.md`, `.github/workflows/arch.yml` 을 만들고 소스 루트에 `.gitkeep` 을 둔다. 코드가 없는 새 레포도 CI 의 구조 검사를 통과하게 하기 위해서다. 이미 있는 파일은 덮어쓰지 않는다. GitHub 조직 이름을 모르면 사람에게 묻는다. 계약 코드를 생성하는 서비스는 `arch.yml` 의 `contract_generate` 에 생성 명령을 적고, dev-harness 가 비공개 레포면 `DEV_HARNESS_TOKEN` 비밀 값을 등록한다.
+   `archcheck.toml`, `CLAUDE.md`, `.github/workflows/arch.yml` 을 만들고 소스 루트에 `.gitkeep` 을 둔다. 코드가 없는 새 레포도 CI 의 구조 검사를 통과하게 하기 위해서다. 이미 있는 파일은 덮어쓰지 않는다. GitHub 조직 이름을 모르면 사람에게 묻는다. 계약 코드를 생성하는 서비스는 `arch.yml` 의 `contract_generate` 에 생성 명령을 적고, blueprint 가 비공개 레포면 `BLUEPRINT_TOKEN` 비밀 값을 등록한다.
    `.claude/settings.json`(플러그인 활성화와 deny 규칙)은 보호 파일(A10)이라 만들지 않는다. 사람에게 `--with-claude-settings` 를 붙여 스크립트를 직접 돌려 달라고 요청한다.
 4. 계층 폴더는 그 계층에 코드가 생길 때 만든다. 빈 폴더를 미리 만들지 않는다.
 5. Rust, Swift, Kotlin 은 빌드 단위로도 막는다. Rust 는 `<컨텍스트>-<계층>` crate 의 `Cargo.toml` 에 허용한 crate 만 적고, Swift 는 `<Context><Layer>` target 의 `dependencies` 에 허용한 target 만 적는다. 공통 target 이름은 `CoreTypes`(기본 타입)와 `CorePlatform`(공통 절차)으로 짓는다. Kotlin 은 domain 을 순수 JVM 모듈로 뗀다.

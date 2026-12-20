@@ -1,5 +1,5 @@
 {
-  "name": "dev-harness",
+  "name": "blueprint",
   "private": true,
   "description": "archcheck 가 TypeScript import 를 읽을 때 쓰는 컴파일러",
   "dependencies": {

@@ -4,11 +4,11 @@ on:
   workflow_call:
     inputs:
       harness_repo:
-        description: dev-harness 레포(<조직>/dev-harness)
+        description: blueprint 레포(<조직>/blueprint)
         type: string
         required: true
       harness_ref:
-        description: dev-harness 버전 태그
+        description: blueprint 버전 태그
         type: string
         required: true
       contract_generate:
@@ -17,7 +17,7 @@ on:
         default: ""
     secrets:
       harness_token:
-        description: dev-harness 가 비공개 레포일 때 읽기 권한이 있는 토큰
+        description: blueprint 가 비공개 레포일 때 읽기 권한이 있는 토큰
         required: false
 
 jobs:
@@ -30,7 +30,7 @@ jobs:
           repository: ${{ inputs.harness_repo }}
           ref: ${{ inputs.harness_ref }}
           token: ${{ secrets.harness_token || github.token }}
-          path: .dev-harness
+          path: .blueprint
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -41,14 +41,14 @@ jobs:
       - name: TypeScript 컴파일러 설치(import 해석용)
         run: |
           if git ls-files '*.ts' '*.tsx' '*.js' '*.jsx' '*.mts' '*.cts' '*.mjs' '*.cjs' | grep -q .; then
-            npm ci --prefix .dev-harness --no-audit --no-fund
+            npm ci --prefix .blueprint --no-audit --no-fund
           fi
       - name: 구조 검사
-        run: python3 .dev-harness/archcheck/archcheck.py
+        run: python3 .blueprint/archcheck/archcheck.py
       - name: 실패 삼킴 검사(Python)
         run: |
           if git ls-files '*.py' | grep -q .; then
-            pipx run ruff check --select BLE001,S110 --extend-exclude .dev-harness .
+            pipx run ruff check --select BLE001,S110 --extend-exclude .blueprint .
           fi
       - name: 계약 코드 재생성 비교
         if: inputs.contract_generate != ''
@@ -56,7 +56,7 @@ jobs:
           GENERATE: ${{ inputs.contract_generate }}
         run: |
           bash -eo pipefail -c "$GENERATE"
-          changes="$(git status --porcelain --untracked-files=all -- . ':!.dev-harness')"
+          changes="$(git status --porcelain --untracked-files=all -- . ':!.blueprint')"
           if [ -n "$changes" ]; then
             echo "스키마에서 다시 생성한 결과가 커밋된 파일과 다르다. 생성 명령을 돌리고 결과를 커밋한다." >&2
             echo "$changes" >&2

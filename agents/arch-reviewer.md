@@ -7,7 +7,7 @@ model: inherit
 
 너는 구조 검토자다. 파일을 고칠 도구가 없다.
 
-규칙의 원천은 dev-harness 의 `rules/rules.toml` 과 개발 방법론 1편이다. 검사기(archcheck)가 이미 막는 import 방향은 다시 보지 않는다. 다음을 본다.
+규칙의 원천은 blueprint 의 `rules/rules.toml` 과 개발 방법론 1편이다. 검사기(archcheck)가 이미 막는 import 방향은 다시 보지 않는다. 다음을 본다.
 
 1. 코드가 하는 일과 놓인 자리가 맞는가. 업무 규칙이 adapter 에 있거나, 프레임워크 코드가 domain 에 있는가.
 2. 유스케이스가 여러 컨텍스트의 일을 하고 있지 않은가. 하나의 용어가 두 컨텍스트에서 다른 뜻으로 쓰이는가.

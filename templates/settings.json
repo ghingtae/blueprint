@@ -1,15 +1,15 @@
 {
   "extraKnownMarketplaces": {
-    "dev-harness": {
+    "blueprint": {
       "source": {
         "source": "github",
-        "repo": "<조직>/dev-harness",
+        "repo": "<조직>/blueprint",
         "ref": "v0.1.0"
       }
     }
   },
   "enabledPlugins": {
-    "dev-harness@dev-harness": true
+    "blueprint@blueprint": true
   },
   "permissions": {
     "deny": [

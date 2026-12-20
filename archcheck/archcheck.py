@@ -384,7 +384,7 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
     data = json.loads(r.stdout)
     if "error" in data:
         cfg.typescript_unavailable.add(root.path)
-        raise ToolError("typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 dev-harness 에서 npm ci 를 한다")
+        raise ToolError("typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다")
     for f, result in data["files"].items():
         if "error" in result:
             cfg.ts_imports[Path(f)] = ([], [(0, f"파일을 읽을 수 없다: {result['error']}")])

@@ -2,7 +2,7 @@
 
 <서비스가 하는 일 한 문장>
 
-이 레포는 팀 공통 아키텍처를 쓴다. 코드를 쓰기 전에 dev-harness 의 arch 스킬을 읽는다.
+이 레포는 팀 공통 아키텍처를 쓴다. 코드를 쓰기 전에 blueprint 의 arch 스킬을 읽는다.
 
 ## 컨텍스트
 
@@ -12,7 +12,7 @@
 
 - 빌드: `<명령>`
 - 테스트: `<명령>`
-- 구조 검사: `python3 <dev-harness>/archcheck/archcheck.py`
+- 구조 검사: `python3 <blueprint>/archcheck/archcheck.py`
 
 ## 더 볼 문서
 

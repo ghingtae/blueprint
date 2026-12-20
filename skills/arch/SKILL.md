@@ -24,7 +24,7 @@ description: 팀 공통 아키텍처를 쓰는 레포(archcheck.toml 이 있는 
 3. 파일을 저장하면 훅이 그 파일을 검사한다. 위반은 fix-violation 스킬로 고친다.
 4. 끝내기 전에 레포 전체를 검사하고 테스트를 돌린다.
    ```bash
-   python3 <dev-harness>/archcheck/archcheck.py
+   python3 <blueprint>/archcheck/archcheck.py
    ```
 5. PR 전에 independent-review 스킬을 쓴다.
 

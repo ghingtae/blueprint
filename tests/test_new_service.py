@@ -18,7 +18,7 @@ class NewServiceTest(unittest.TestCase):
             for rel in ("archcheck.toml", "CLAUDE.md", ".github/workflows/arch.yml", "src/.gitkeep"):
                 self.assertTrue((Path(d) / rel).is_file(), rel)
             self.assertFalse((Path(d) / ".claude/settings.json").exists(), "권한 파일은 사람이 옵션을 줄 때만 만든다")
-            self.assertIn("uses: acme/dev-harness/", (Path(d) / ".github/workflows/arch.yml").read_text())
+            self.assertIn("uses: acme/blueprint/", (Path(d) / ".github/workflows/arch.yml").read_text())
             self.assertIn("`ordering`: 주문", (Path(d) / "CLAUDE.md").read_text())
 
     def test_writes_claude_settings_only_when_asked(self):
@@ -28,7 +28,7 @@ class NewServiceTest(unittest.TestCase):
             r = subprocess.run(SCRIPT + [d] + ARGS + ["--with-claude-settings"], capture_output=True, text=True)
             self.assertEqual(0, r.returncode, r.stderr)
             data = json.loads((Path(d) / ".claude/settings.json").read_text())
-            self.assertEqual("acme/dev-harness", data["extraKnownMarketplaces"]["dev-harness"]["source"]["repo"])
+            self.assertEqual("acme/blueprint", data["extraKnownMarketplaces"]["blueprint"]["source"]["repo"])
 
     def test_rejects_unsafe_inputs_without_writing_anything(self):
         cases = [["--root", "../shared"], ["--root", "/abs/src"], ["--root", "src\\test"], ["--harness-ref", 'v1"x']]

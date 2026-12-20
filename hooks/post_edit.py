@@ -22,7 +22,7 @@ def main() -> int:
     for v in found:
         print(ac.format_violation(v, rules), file=sys.stderr)
     if cfg.tool_error:
-        print(f"dev-harness: 일부 파일을 검사하지 못했다. {cfg.tool_error}. 이 사실을 사용자에게 알린다.", file=sys.stderr)
+        print(f"blueprint: 일부 파일을 검사하지 못했다. {cfg.tool_error}. 이 사실을 사용자에게 알린다.", file=sys.stderr)
     if found:
         print("이 위반을 예외로 두지 말고 지금 고친다. 방법은 fix-violation 스킬에 있다.", file=sys.stderr)
         return 2
