@@ -3,3 +3,4 @@ name = "ordering-domain"
 
 [dependencies]
 reqwest = { path = "../../.vendor/reqwest" }
+http_client = { package = "reqwest", path = "../.vendor/reqwest" }

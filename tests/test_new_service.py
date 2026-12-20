@@ -50,7 +50,27 @@ class NewServiceTest(unittest.TestCase):
             args[args.index("--summary") + 1] = b"\xff"
             r = subprocess.run(SCRIPT + [d] + args, capture_output=True)
             self.assertEqual(1, r.returncode, r.stderr)
+            self.assertNotIn(b"Traceback", r.stderr)
             self.assertEqual([], list(Path(d).iterdir()))
+
+    def test_a_file_that_fails_mid_write_leaves_nothing_behind(self):
+        import builtins
+        from unittest import mock
+
+        sys.path.insert(0, str(HARNESS / "scripts"))
+        import new_service
+
+        real_open = builtins.open
+
+        def failing_open(path, mode="r", *a, **k):
+            f = real_open(path, mode, *a, **k)
+            if str(path).endswith("CLAUDE.md") and "x" in mode:
+                f.write = mock.Mock(side_effect=OSError("디스크 가득 참"))
+            return f
+
+        with tempfile.TemporaryDirectory() as d, mock.patch("builtins.open", failing_open):
+            self.assertEqual(1, new_service.main([d] + ARGS))
+            self.assertEqual([], [p for p in Path(d).rglob("*") if p.is_file()])
 
     def test_requires_the_github_org(self):
         with tempfile.TemporaryDirectory() as d:

@@ -139,6 +139,13 @@ def load_config(path: Path) -> Config:
     return load_config_from_text(text, path)
 
 
+def inside(child: Path, parent: Path) -> bool:
+    """child 가 parent 안에 있는가. 대소문자를 구분하지 않는 볼륨에서는 문자열 비교로 알 수 없어 실제 폴더로 비교한다."""
+    if child.is_relative_to(parent):
+        return True
+    return parent.exists() and any(p.exists() and os.path.samefile(p, parent) for p in (child, *child.parents))
+
+
 def load_config_from_text(text: str, path: Path, require_roots: bool = True) -> Config:
     try:
         data = tomllib.loads(text)
@@ -175,7 +182,7 @@ def load_config_from_text(text: str, path: Path, require_roots: bool = True) -> 
         raise ConfigError(f"{path.name} 에 [[root]] 가 없다")
     for a in roots:
         for b in roots:
-            if a is not b and b.path.is_relative_to(a.path):
+            if a is not b and inside(b.path, a.path):
                 raise ConfigError(f"[[root]] 루트 '{os.path.relpath(b.path, path.parent)}' 가 '{os.path.relpath(a.path, path.parent)}' 안에 겹친다. 언어가 달라도 공통 폴더(core, app) 판정이 섞인다")
     return Config(path.parent, frozenset(contexts), tuple(generated), roots)
 
@@ -493,7 +500,7 @@ def parse_cargo(text: str, crate_dir: Path, cfg: Config, root: Root) -> list[Imp
                 dep_dir = (base / spec["path"]).resolve()
                 owner = next((r for r in cfg.roots if r.lang == "rust" and dep_dir.is_relative_to(r.path)), None)
                 segs = dep_dir.relative_to(owner.path).parts if owner else ()
-                if locate_target(segs, cfg) is not None:
+                if internal_place(segs, cfg) is not None:
                     out.append(Import(line, package, segs, names_symbol=False))
                     continue
             target = None if ("git" in spec or "registry" in spec) else rust_crate_target(package, cfg)

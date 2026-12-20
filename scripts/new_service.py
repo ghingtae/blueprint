@@ -116,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--harness-ref", default="v0.1.0")
     ap.add_argument("--with-claude-settings", action="store_true")
     a = ap.parse_args(argv)
+    for stream in (s for s in (sys.stdout, sys.stderr) if hasattr(s, "reconfigure")):
+        stream.reconfigure(errors="backslashreplace")
     problem = check_inputs(a)
     if problem:
         print(f"new_service: {problem}", file=sys.stderr)

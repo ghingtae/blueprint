@@ -1,3 +1,4 @@
 violations = [
   ["A08", "contexts/ordering/domain/Cargo.toml", 5],
+  ["A08", "contexts/ordering/domain/Cargo.toml", 6],
 ]

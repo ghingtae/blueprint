@@ -29,6 +29,17 @@ class FixtureTest(unittest.TestCase):
                 want = {tuple(v) for v in expect["violations"]}
                 self.assertEqual(want, got)
 
+    def test_case_insensitive_volume_catches_nested_roots(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "crates" / "core").mkdir(parents=True)
+            if not (Path(d) / "CRATES").exists():
+                self.skipTest("대소문자를 구분하는 파일시스템")
+            text = 'contexts = ["ordering"]\n[[root]]\npath = "crates"\nlang = "rust"\n[[root]]\npath = "Crates/core"\nlang = "rust"\n'
+            with self.assertRaises(ac.ConfigError):
+                ac.load_config_from_text(text, Path(d) / "archcheck.toml")
+
     def test_every_rule_id_used_in_fixtures_exists(self):
         ids = set(ac.load_rules()["by_id"])
         for fx in FIXTURES:
