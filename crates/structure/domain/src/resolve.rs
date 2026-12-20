@@ -1,0 +1,325 @@
+//! 글에서 읽은 import 에 뜻을 붙인다. 내부 자리를 가리키는가, 외부 라이브러리인가.
+
+use std::collections::BTreeSet;
+
+use core_types::{ContextName, Segments};
+
+use crate::config::{Declared, PythonMinor, RootLang};
+use crate::place::{LAYER_DIRS, Layer, locate_target};
+use crate::python_stdlib;
+use crate::source::{RawImport, skipped};
+
+/// 같은 언어의 루트들에 공통 폴더가 있는가. application 이 디스크에 물어 만든다.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RootShape {
+    pub has_app: bool,
+    pub has_core: bool,
+    pub has_core_platform: bool,
+}
+
+impl RootShape {
+    /// 여러 루트를 합친다. 한 루트에라도 있으면 있는 것이다.
+    pub fn or(self, other: Self) -> Self {
+        Self {
+            has_app: self.has_app || other.has_app,
+            has_core: self.has_core || other.has_core,
+            has_core_platform: self.has_core_platform || other.has_core_platform,
+        }
+    }
+}
+
+/// import 하나를 판정하는 데 필요한 주변 사실.
+#[derive(Debug, Clone, Copy)]
+pub struct Scope<'a> {
+    pub declared: &'a Declared,
+    pub root: &'a RootLang,
+    pub shape: RootShape,
+    /// 모든 Kotlin 루트에서 모은 package 접두사. 긴 것부터다.
+    pub kotlin_prefixes: &'a [Vec<String>],
+}
+
+/// 뜻을 붙인 import. 내부이거나 외부이거나 둘 중 하나다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Import {
+    Internal {
+        line: u32,
+        raw: String,
+        target: Segments,
+        /// 가리키는 것이 기호까지 적혀 있다. Cargo 의존처럼 crate 만 적히면 A06 을 판정할 수 없다.
+        names_symbol: bool,
+    },
+    External {
+        line: u32,
+        raw: String,
+        package: String,
+    },
+}
+
+fn internal(line: u32, raw: impl Into<String>, target: impl IntoIterator<Item = impl Into<String>>, names_symbol: bool) -> Option<Import> {
+    Some(Import::Internal {
+        line,
+        raw: raw.into(),
+        target: target.into_iter().collect(),
+        names_symbol,
+    })
+}
+
+fn external(line: u32, raw: impl Into<String>, package: impl Into<String>) -> Option<Import> {
+    Some(Import::External {
+        line,
+        raw: raw.into(),
+        package: package.into(),
+    })
+}
+
+/// `from` 은 import 를 적은 파일의 루트 기준 조각이다. 루트 밖으로 나가는 import 는 `None` 이다(검사하지 않는다).
+pub fn resolve(raw: RawImport, from: &Segments, scope: &Scope<'_>) -> Option<Import> {
+    match raw {
+        RawImport::PythonAbsolute { line, dotted } => python_absolute(line, dotted, scope),
+        RawImport::PythonRelative { line, level, dotted } => {
+            let base = from.dirs();
+            // Python 판의 `base[: len(base) - (level - 1)]`. 루트보다 위로 가는 상대 import 는 음수 자르기가 된다.
+            let up = usize::try_from(level.saturating_sub(1)).unwrap_or(usize::MAX);
+            let keep = match base.len().checked_sub(up) {
+                Some(keep) => keep,
+                None => base.len().saturating_sub(up - base.len()),
+            };
+            let raw = format!("{}{}", ".".repeat(usize::try_from(level).unwrap_or(0)), dotted.join("."));
+            internal(line, raw, base.iter().take(keep).cloned().chain(dotted), true)
+        }
+        RawImport::Specifier { line, text } => specifier(line, text, from, scope),
+        RawImport::Crate {
+            line,
+            package,
+            path,
+            dev,
+            remote,
+        } => {
+            let contexts = &scope.declared.contexts;
+            if let Some(path) = path
+                && !skipped(path.as_slice(), contexts)
+                && locate_target(path.as_slice(), scope.declared).is_some_and(|place| place.is_settled())
+            {
+                return internal(line, package, path.into_vec(), false);
+            }
+            let by_name = if remote {
+                None
+            } else {
+                rust_crate_target(&package, contexts, scope.shape.has_app)
+            };
+            match by_name {
+                Some(target) => internal(line, package, target, false),
+                None if dev => None,
+                None => {
+                    let name = package.replace('-', "_");
+                    external(line, package, name)
+                }
+            }
+        }
+        RawImport::KotlinName { line, dotted } => {
+            let raw = dotted.join(".");
+            match kotlin_segments(&dotted, scope) {
+                Some(target) => internal(line, raw, target.iter().cloned(), true),
+                None => external(line, raw.clone(), raw),
+            }
+        }
+        RawImport::SwiftModule { line, raw } => {
+            let module = raw.split('.').next().unwrap_or_default();
+            match swift_target(module, scope) {
+                Some(target) => {
+                    let names_symbol = raw.contains('.');
+                    internal(line, raw, target, names_symbol)
+                }
+                None => {
+                    let module = module.to_owned();
+                    external(line, raw, module)
+                }
+            }
+        }
+    }
+}
+
+fn is_zone_head(name: &str, declared: &Declared) -> bool {
+    matches!(name, "app" | "core" | "shared") || declared.context(name).is_some()
+}
+
+fn python_absolute(line: u32, dotted: Vec<String>, scope: &Scope<'_>) -> Option<Import> {
+    let version = match scope.root {
+        RootLang::Python { version } => *version,
+        _ => None,
+    };
+    let head = dotted.first()?.clone();
+    let second = dotted.get(1).map(String::as_str);
+    let structural = second.is_some_and(|s| LAYER_DIRS.contains(&s) || s == "ui");
+    let stdlib = is_python_stdlib(&head, version);
+    let raw = dotted.join(".");
+    if is_zone_head(&head, scope.declared) && (structural || !stdlib) {
+        return internal(line, raw, dotted, true);
+    }
+    // `src.ordering.domain` 처럼 소스 루트 이름을 앞에 붙여 쓴 import.
+    if !stdlib && second.is_some_and(|s| is_zone_head(s, scope.declared)) {
+        return internal(line, raw, dotted.into_iter().skip(1), true);
+    }
+    external(line, raw, head)
+}
+
+/// 경로 조각을 이어 붙이며 `.` 과 `..` 을 정리한다. 루트 밖으로 나가면 `None`.
+fn normalize(base: &[String], parts: &[&str]) -> Option<Vec<String>> {
+    let mut out = base.to_vec();
+    for part in parts {
+        match *part {
+            ".." => {
+                out.pop()?;
+            }
+            "." | "" => {}
+            name => out.push(name.to_owned()),
+        }
+    }
+    Some(out)
+}
+
+fn specifier(line: u32, text: String, from: &Segments, scope: &Scope<'_>) -> Option<Import> {
+    let parts: Vec<&str> = text.split('/').collect();
+    if text.starts_with('.') {
+        let target = normalize(from.dirs(), &parts)?;
+        return internal(line, text.clone(), target, true);
+    }
+    let aliases: &[(String, String)] = match scope.root {
+        RootLang::TypeScript { alias } => alias,
+        _ => &[],
+    };
+    if let Some((prefix, replacement)) = aliases.iter().find(|(prefix, _)| text.starts_with(prefix.as_str())) {
+        let rest = format!("{}/{}", replacement.trim_matches('/'), text.get(prefix.len()..).unwrap_or_default());
+        let target = normalize(&[], &rest.split('/').collect::<Vec<_>>())?;
+        return internal(line, text.clone(), target, true);
+    }
+    let package = if text.starts_with('@') {
+        parts.iter().take(2).copied().collect::<Vec<_>>().join("/")
+    } else {
+        parts.first().copied().unwrap_or_default().to_owned()
+    };
+    external(line, text.clone(), package)
+}
+
+/// crate 이름이 `<컨텍스트>-<계층>` 이면 그 자리다. path 가 없거나 구조 밖을 가리킬 때의 판정이다.
+fn rust_crate_target(package: &str, contexts: &BTreeSet<ContextName>, has_app: bool) -> Option<Vec<String>> {
+    let name = package.replace('-', "_");
+    for layer in Layer::ALL {
+        let context = name.strip_suffix(layer.name()).and_then(|rest| rest.strip_suffix('_'));
+        if let Some(context) = context.filter(|c| contexts.contains(*c)) {
+            return Some(
+                std::iter::once(context)
+                    .chain(layer.segments().iter().copied())
+                    .map(str::to_owned)
+                    .collect(),
+            );
+        }
+    }
+    (name == "app" && has_app).then(|| vec!["app".to_owned()])
+}
+
+/// Kotlin package 선언에서 소스 루트 앞의 접두사. 선언이 폴더 경로로 끝나지 않으면 `None`(A01).
+pub fn kotlin_prefix(package: Option<&[String]>, dirs: &[String]) -> Option<Vec<String>> {
+    let package = package?;
+    let prefix_len = package.len().checked_sub(dirs.len())?;
+    (package.get(prefix_len..) == Some(dirs)).then(|| package.iter().take(prefix_len).cloned().collect())
+}
+
+fn kotlin_segments<'a>(parts: &'a [String], scope: &Scope<'_>) -> Option<&'a [String]> {
+    let settled = |rest: &[String]| locate_target(rest, scope.declared).is_some_and(|place| place.is_settled());
+    for prefix in scope.kotlin_prefixes {
+        if parts.len() > prefix.len()
+            && let Some(rest) = parts.strip_prefix(prefix.as_slice())
+            && settled(rest)
+        {
+            return Some(rest);
+        }
+    }
+    // 접두사를 모르는 모듈이라도 이름 안에 `<컨텍스트>.<계층>` 이나 `shared.ui` 가 보이면 내부다.
+    parts.windows(2).enumerate().find_map(|(i, pair)| {
+        let (first, second) = (pair.first()?.as_str(), pair.get(1)?.as_str());
+        let structural = (scope.declared.context(first).is_some() && LAYER_DIRS.contains(&second)) || (first == "shared" && second == "ui");
+        structural.then(|| parts.get(i..)).flatten()
+    })
+}
+
+/// `LearningReport` 를 `learning_report` 로.
+fn camel_to_snake(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    for (i, c) in name.chars().enumerate() {
+        if i > 0 && c.is_ascii_uppercase() {
+            out.push('_');
+        }
+        out.extend(c.to_lowercase());
+    }
+    out
+}
+
+fn swift_target(module: &str, scope: &Scope<'_>) -> Option<Vec<String>> {
+    let fixed: Option<&[&str]> = match module {
+        "App" => Some(&["app"]),
+        "CoreTypes" if scope.shape.has_core => Some(&["core"]),
+        "CorePlatform" if scope.shape.has_core_platform => Some(&["core", "platform"]),
+        "SharedUi" | "SharedUI" => Some(&["shared", "ui"]),
+        _ => None,
+    };
+    if let Some(target) = fixed {
+        return Some(target.iter().map(|s| (*s).to_owned()).collect());
+    }
+    const SUFFIXES: [(&str, Layer); 5] = [
+        ("Domain", Layer::Domain),
+        ("Application", Layer::Application),
+        ("Inbound", Layer::Inbound),
+        ("Outbound", Layer::Outbound),
+        ("Infrastructure", Layer::Infrastructure),
+    ];
+    SUFFIXES.iter().find_map(|(suffix, layer)| {
+        let context = camel_to_snake(module.strip_suffix(suffix)?);
+        scope.declared.context(&context)?;
+        Some(
+            std::iter::once(context)
+                .chain(layer.segments().iter().map(|s| (*s).to_owned()))
+                .collect(),
+        )
+    })
+}
+
+/// 그 버전에서 표준 라이브러리에서 빠진 이름. 그보다 낮은 버전을 대상으로 하면 아직 표준 라이브러리다.
+const PYTHON_STDLIB_REMOVED: [(u8, &[&str]); 2] = [
+    (12, &["asynchat", "asyncore", "distutils", "imp", "smtpd"]),
+    (
+        13,
+        &[
+            "aifc",
+            "audioop",
+            "cgi",
+            "cgitb",
+            "chunk",
+            "crypt",
+            "imghdr",
+            "lib2to3",
+            "mailcap",
+            "msilib",
+            "nis",
+            "nntplib",
+            "ossaudiodev",
+            "pipes",
+            "sndhdr",
+            "spwd",
+            "sunau",
+            "telnetlib",
+            "uu",
+            "xdrlib",
+        ],
+    ),
+];
+
+/// 이 Python 버전에서 이 이름이 표준 라이브러리인가.
+pub(crate) fn is_python_stdlib(name: &str, version: Option<PythonMinor>) -> bool {
+    python_stdlib::MODULES.binary_search(&name).is_ok()
+        || version.is_some_and(|v| {
+            PYTHON_STDLIB_REMOVED
+                .iter()
+                .any(|(removed_in, names)| v.get() < *removed_in && names.contains(&name))
+        })
+}

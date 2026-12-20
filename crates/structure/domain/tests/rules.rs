@@ -1,0 +1,362 @@
+//! 자리 판정, import 해석, 의존 방향 판정을 값만 넣어 확인한다.
+
+use core_types::{ContextName, Lang, ReportPath, RuleId, Segments};
+use structure_domain::{
+    Declared, Import, Place, PythonMinor, RawConfig, RawImport, RawPython, RawRoot, RootLang, RootPresence, RootShape, Scope, declare_head,
+    declare_root, judge, kotlin_prefix, locate_file, resolve,
+};
+
+fn declared(contexts: &[&str]) -> Declared {
+    Declared {
+        contexts: contexts.iter().filter_map(|c| ContextName::new(c)).collect(),
+        generated: Vec::new(),
+        roots: Vec::new(),
+    }
+}
+
+fn segments(path: &str) -> Segments {
+    path.split('/').collect()
+}
+
+fn strings(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|p| (*p).to_owned()).collect()
+}
+
+/// `from` 파일에서 `raw` 를 import 했을 때 나오는 규칙 번호들.
+fn rules(declared: &Declared, root: &RootLang, shape: RootShape, from: &str, raw: RawImport) -> Vec<RuleId> {
+    let scope = Scope {
+        declared,
+        root,
+        shape,
+        kotlin_prefixes: &[strings(&["com", "team", "shop"])],
+    };
+    let from = segments(from);
+    let place = locate_file(&from, declared, root.lang()).unwrap_or(Place::App);
+    let imports: Vec<Import> = resolve(raw, &from, &scope).into_iter().collect();
+    judge(&place, &imports, &ReportPath::new("f"), &scope)
+        .into_iter()
+        .map(|v| v.rule)
+        .collect()
+}
+
+fn py(dotted: &str) -> RawImport {
+    RawImport::PythonAbsolute {
+        line: 1,
+        dotted: dotted.split('.').map(str::to_owned).collect(),
+    }
+}
+
+fn spec(text: &str) -> RawImport {
+    RawImport::Specifier {
+        line: 1,
+        text: text.to_owned(),
+    }
+}
+
+const PYTHON: RootLang = RootLang::Python { version: None };
+
+#[test]
+fn files_sit_only_in_the_named_places() {
+    let d = declared(&["ordering"]);
+    let at = |path: &str, lang| locate_file(&segments(path), &d, lang).map_err(|m| m.rule);
+    assert_eq!(Ok(Place::App), at("app/main.py", Lang::Python));
+    assert_eq!(Ok(Place::App), at("__init__.py", Lang::Python));
+    assert_eq!(Ok(Place::App), at("vite-env.d.ts", Lang::TypeScript));
+    assert_eq!(Err(RuleId::A01), at("main.py", Lang::Python));
+    assert_eq!(Err(RuleId::A01), at("__init__.py", Lang::TypeScript));
+    assert_eq!(Ok(Place::Core), at("core/ids.py", Lang::Python));
+    assert_eq!(Ok(Place::Core), at("core/platform.py", Lang::Python));
+    assert_eq!(Ok(Place::CorePlatform), at("core/platform/disk.py", Lang::Python));
+    assert_eq!(Ok(Place::SharedUi), at("shared/ui/Button.tsx", Lang::TypeScript));
+    assert_eq!(Err(RuleId::A01), at("shared/ui/button.py", Lang::Python));
+    assert_eq!(Err(RuleId::A01), at("shared/util/x.ts", Lang::TypeScript));
+    assert_eq!(Err(RuleId::A02), at("billing/domain/x.py", Lang::Python));
+    assert_eq!(Err(RuleId::A01), at("ordering/service.py", Lang::Python));
+    assert_eq!(Err(RuleId::A01), at("ordering/services/x.py", Lang::Python));
+    assert_eq!(Err(RuleId::A01), at("ordering/adapter/x.py", Lang::Python));
+    assert_eq!(Err(RuleId::A01), at("ordering/adapter/inbound", Lang::Python));
+    assert!(matches!(
+        at("ordering/adapter/inbound/api.py", Lang::Python),
+        Ok(Place::Context { .. })
+    ));
+}
+
+#[test]
+fn dependencies_point_inward_only() {
+    let d = declared(&["ordering", "payment"]);
+    let with_platform = RootShape {
+        has_core_platform: true,
+        ..RootShape::default()
+    };
+    let none = RootShape::default();
+    let check = |from: &str, import: &str, shape| rules(&d, &PYTHON, shape, from, py(import));
+    assert_eq!(
+        [RuleId::A03],
+        check("ordering/domain/a.py", "ordering.application.place", none).as_slice()
+    );
+    assert_eq!(
+        [RuleId::A04],
+        check("ordering/application/a.py", "payment.domain.money", none).as_slice()
+    );
+    assert_eq!(
+        [RuleId::A05],
+        check("ordering/adapter/inbound/a.py", "ordering.adapter.outbound.db", none).as_slice()
+    );
+    assert_eq!(
+        [RuleId::A06],
+        check("ordering/adapter/outbound/a.py", "ordering.application.place_order", none).as_slice()
+    );
+    assert!(check("ordering/adapter/outbound/a.py", "ordering.application.order_port", none).is_empty());
+    assert_eq!([RuleId::A07], check("core/a.py", "ordering.domain.order", none).as_slice());
+    assert_eq!([RuleId::A07], check("ordering/domain/a.py", "app.main", none).as_slice());
+    assert_eq!([RuleId::A08], check("ordering/domain/a.py", "requests", none).as_slice());
+    assert!(check("ordering/application/a.py", "requests", none).is_empty());
+    assert!(check("ordering/domain/a.py", "dataclasses", none).is_empty());
+    assert!(check("ordering/infrastructure/a.py", "ordering.adapter.outbound.db", none).is_empty());
+    assert!(check("app/a.py", "payment.adapter.outbound.db", none).is_empty());
+    assert_eq!(
+        [RuleId::A03],
+        check("ordering/domain/a.py", "core.platform.disk", with_platform).as_slice()
+    );
+    assert!(
+        check("ordering/domain/a.py", "core.platform.disk", none).is_empty(),
+        "폴더가 없으면 core 의 모듈이다"
+    );
+    assert!(check("ordering/application/a.py", "core.platform.disk", with_platform).is_empty());
+    assert_eq!(
+        [RuleId::A03],
+        check("ordering/domain/a.py", "src.ordering.application.x", none).as_slice(),
+        "루트 이름을 붙인 import"
+    );
+}
+
+#[test]
+fn a_module_removed_from_the_standard_library_is_external_from_that_version_on() {
+    let d = declared(&["ordering"]);
+    let at = |minor: u8| RootLang::Python {
+        version: PythonMinor::new(minor),
+    };
+    let check = |root: &RootLang| rules(&d, root, RootShape::default(), "ordering/domain/a.py", py("imghdr"));
+    assert!(check(&at(12)).is_empty());
+    assert_eq!([RuleId::A08], check(&at(13)).as_slice());
+    assert_eq!([RuleId::A08], check(&PYTHON).as_slice());
+}
+
+#[test]
+fn a_relative_import_is_resolved_from_the_file() {
+    let d = declared(&["ordering"]);
+    let relative = |level, dotted: &[&str]| RawImport::PythonRelative {
+        line: 1,
+        level,
+        dotted: strings(dotted),
+    };
+    let check = |raw| rules(&d, &PYTHON, RootShape::default(), "ordering/domain/model/a.py", raw);
+    assert_eq!([RuleId::A03], check(relative(3, &["application", "place"])).as_slice());
+    assert!(check(relative(1, &["sibling"])).is_empty());
+    assert!(check(relative(9, &["x"])).is_empty(), "루트 위로 나가는 import 는 구조 밖이다");
+}
+
+#[test]
+fn a_typescript_specifier_is_relative_aliased_or_a_package() {
+    let d = declared(&["ordering", "payment"]);
+    let root = RootLang::TypeScript {
+        alias: vec![
+            ("@/payment/".to_owned(), "ordering/domain/".to_owned()),
+            ("@/".to_owned(), String::new()),
+        ],
+    };
+    let check = |from: &str, text: &str| rules(&d, &root, RootShape::default(), from, spec(text));
+    assert_eq!([RuleId::A03], check("ordering/domain/a.ts", "../application/place").as_slice());
+    assert_eq!(
+        [RuleId::A03],
+        check("ordering/domain/a.ts", "@/ordering/adapter/outbound/db").as_slice()
+    );
+    assert!(
+        check("ordering/application/a.ts", "@/payment/money").is_empty(),
+        "긴 접두사가 먼저다"
+    );
+    assert!(
+        check("ordering/domain/a.ts", "../../../outside").is_empty(),
+        "루트 밖은 검사하지 않는다"
+    );
+    assert!(check("ordering/domain/a.ts", "@/../outside").is_empty());
+    assert_eq!([RuleId::A08], check("ordering/domain/a.ts", "@team/pkg/deep").as_slice());
+    assert_eq!([RuleId::A08], check("ordering/domain/a.ts", "zod/v4").as_slice());
+}
+
+#[test]
+fn a_cargo_dependency_is_placed_by_path_first_and_by_name_second() {
+    let d = declared(&["ordering", "payment"]);
+    let dep = |package: &str, path: Option<&str>, dev, remote| RawImport::Crate {
+        line: 5,
+        package: package.to_owned(),
+        path: path.map(segments),
+        dev,
+        remote,
+    };
+    let in_domain = |raw| {
+        let scope = Scope {
+            declared: &d,
+            root: &RootLang::Rust,
+            shape: RootShape::default(),
+            kotlin_prefixes: &[],
+        };
+        let from = segments("ordering/domain/Cargo.toml");
+        let place = Place::Context {
+            name: ContextName::new("ordering").unwrap(),
+            layer: Some(structure_domain::Layer::Domain),
+        };
+        let imports: Vec<Import> = resolve(raw, &from, &scope).into_iter().collect();
+        judge(&place, &imports, &ReportPath::new("f"), &scope)
+            .into_iter()
+            .map(|v| v.rule)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        [RuleId::A03],
+        in_domain(dep("anything", Some("ordering/adapter/outbound"), false, false)).as_slice()
+    );
+    assert_eq!([RuleId::A04], in_domain(dep("payment-domain", None, false, false)).as_slice());
+    assert_eq!(
+        [RuleId::A08],
+        in_domain(dep("payment-domain", None, false, true)).as_slice(),
+        "git 의존은 이름이 같아도 외부다"
+    );
+    assert_eq!(
+        [RuleId::A08],
+        in_domain(dep("reqwest", Some("ordering/.vendor/reqwest"), false, false)).as_slice()
+    );
+    assert_eq!(
+        [RuleId::A08],
+        in_domain(dep("hyper", Some("ordering/libs/hyper"), false, false)).as_slice()
+    );
+    assert!(
+        in_domain(dep("proptest", None, true, false)).is_empty(),
+        "dev 의존의 외부 crate 는 보지 않는다"
+    );
+    assert!(in_domain(dep("thiserror", None, false, false)).is_empty());
+    assert_eq!(
+        [RuleId::A04],
+        in_domain(dep("payment-domain", None, true, false)).as_slice(),
+        "dev 의존이라도 내부 자리는 본다"
+    );
+}
+
+#[test]
+fn a_kotlin_package_must_end_with_the_folder_path() {
+    let package = strings(&["com", "team", "shop", "ordering", "domain"]);
+    assert_eq!(
+        Some(strings(&["com", "team", "shop"])),
+        kotlin_prefix(Some(&package), &strings(&["ordering", "domain"]))
+    );
+    assert_eq!(None, kotlin_prefix(Some(&package), &strings(&["ordering", "application"])));
+    assert_eq!(None, kotlin_prefix(Some(&strings(&["domain"])), &strings(&["ordering", "domain"])));
+    assert_eq!(None, kotlin_prefix(None, &strings(&["ordering", "domain"])));
+}
+
+#[test]
+fn kotlin_and_swift_names_are_placed_by_prefix_and_module_suffix() {
+    let d = declared(&["ordering", "learning_report"]);
+    let kotlin = |name: &str| RawImport::KotlinName {
+        line: 1,
+        dotted: name.split('.').map(str::to_owned).collect(),
+    };
+    let swift = |raw: &str| RawImport::SwiftModule {
+        line: 1,
+        raw: raw.to_owned(),
+    };
+    let k = |from: &str, name: &str| rules(&d, &RootLang::Kotlin, RootShape::default(), from, kotlin(name));
+    assert_eq!(
+        [RuleId::A03],
+        k("ordering/domain/A.kt", "com.team.shop.ordering.application.Place").as_slice()
+    );
+    assert_eq!(
+        [RuleId::A03],
+        k("ordering/domain/A.kt", "other.prefix.ordering.application.Place").as_slice()
+    );
+    assert_eq!([RuleId::A08], k("ordering/domain/A.kt", "retrofit2.Retrofit").as_slice());
+    assert!(k("ordering/domain/A.kt", "kotlin.collections.List").is_empty());
+    let core = RootShape {
+        has_core: true,
+        has_core_platform: true,
+        ..RootShape::default()
+    };
+    let s = |from: &str, raw: &str, shape| rules(&d, &RootLang::Swift, shape, from, swift(raw));
+    assert_eq!([RuleId::A04], s("ordering/domain/A.swift", "LearningReportDomain", core).as_slice());
+    assert_eq!([RuleId::A03], s("ordering/domain/A.swift", "CorePlatform", core).as_slice());
+    assert_eq!(
+        [RuleId::A08],
+        s("ordering/domain/A.swift", "CorePlatform", RootShape::default()).as_slice(),
+        "폴더가 없으면 외부 모듈이다"
+    );
+    assert_eq!(
+        [RuleId::A06],
+        s("ordering/adapter/outbound/A.swift", "OrderingApplication.PlaceOrder", core).as_slice()
+    );
+    assert!(
+        s("ordering/adapter/outbound/A.swift", "OrderingApplication", core).is_empty(),
+        "모듈만 적으면 기호를 알 수 없다"
+    );
+    assert!(s("ordering/domain/A.swift", "Foundation", core).is_empty());
+}
+
+#[test]
+fn the_config_is_rejected_for_what_it_declares() {
+    let head = |raw: &RawConfig| declare_head(raw, "archcheck.toml").map_err(|e| e.0);
+    let base = RawConfig {
+        generated: Some(Vec::new()),
+        ..RawConfig::default()
+    };
+    assert!(head(&base).is_ok());
+    assert!(
+        head(&RawConfig {
+            generated: None,
+            ..base.clone()
+        })
+        .is_err_and(|e| e.contains("generated"))
+    );
+    let unknown = RawConfig {
+        keys: strings(&["contexts", "ignore", "allow"]),
+        ..base.clone()
+    };
+    assert_eq!(
+        Err("archcheck.toml 에 알 수 없는 키가 있다: allow, ignore".to_owned()),
+        head(&unknown)
+    );
+    let bad_names = RawConfig {
+        contexts: strings(&["ordering", "Billing", "core"]),
+        ..base
+    };
+    assert!(head(&bad_names).is_err_and(|e| e.ends_with(": Billing, core")));
+
+    let root = |lang: &str, python: RawPython| RawRoot {
+        keys: strings(&["path", "lang"]),
+        path: Some("src".to_owned()),
+        lang: Some(lang.to_owned()),
+        alias: Vec::new(),
+        python,
+    };
+    let decl = |raw: &RawRoot, presence| declare_root(raw, &presence).map(|r| r.lang).map_err(|e| e.0);
+    let text = |v: &str| RawPython::Text(v.to_owned());
+    assert_eq!(
+        Ok(RootLang::Python {
+            version: PythonMinor::new(10)
+        }),
+        decl(&root("python", text("3.10")), RootPresence::Dir)
+    );
+    assert!(decl(&root("python", RawPython::NotText), RootPresence::Dir).is_err_and(|e| e.contains("python")));
+    assert!(decl(&root("rust", text("3.12")), RootPresence::Dir).is_err_and(|e| e.contains("Python 루트에만")));
+    assert!(decl(&root("python", text("2.7")), RootPresence::Dir).is_err());
+    assert!(
+        decl(&root("python", text("3.5")), RootPresence::Dir).is_err_and(|e| e.contains("3.7 부터 3.15 까지")),
+        "지원하지 않는 버전은 조용히 받지 않는다"
+    );
+    assert!(decl(&root("python", text("3.99")), RootPresence::Dir).is_err_and(|e| e.contains("3.99")));
+    assert!(decl(&root("go", RawPython::Absent), RootPresence::Dir).is_err_and(|e| e.contains("lang 은")));
+    assert!(decl(&root("rust", RawPython::Absent), RootPresence::Missing).is_err_and(|e| e.contains("폴더가 없다")));
+    assert!(decl(&root("rust", RawPython::Absent), RootPresence::Unknown("권한".to_owned())).is_err_and(|e| e.contains("확인할 수 없다")));
+    assert_eq!(
+        Ok(RootLang::Rust),
+        decl(&root("rust", RawPython::Absent), RootPresence::NotRequired)
+    );
+}
