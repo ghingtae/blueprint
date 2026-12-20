@@ -64,6 +64,8 @@ claude plugin install bcode@blueprint --scope project
     claude plugin marketplace add ghingtae/blueprint#v0.2.0
     ```
 
+    레포 설정(프로젝트 범위)에만 등록되어 있던 컴퓨터에서는 첫 줄이 등록이 없다는 오류로 끝납니다. 그 오류는 무시하고 둘째 줄을 실행합니다. 두 명령은 따로 실행하고, `&&` 로 잇지 않습니다.
+
 4. 태그와 상관없이 이 레포에서 플러그인을 설치합니다. 프로젝트 범위 설치는 레포를 받은 폴더마다 따로 해야 합니다.
 
     ```bash
