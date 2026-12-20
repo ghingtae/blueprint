@@ -1,0 +1,9 @@
+contexts = ["ordering", "payment"]
+
+[[root]]
+path = "backend"
+lang = "rust"
+
+[[root]]
+path = "worker"
+lang = "rust"

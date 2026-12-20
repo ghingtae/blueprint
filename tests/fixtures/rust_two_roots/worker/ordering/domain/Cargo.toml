@@ -1,0 +1,5 @@
+[package]
+name = "ordering-domain"
+
+[dependencies]
+pay = { path = "../../../backend/payment/domain" }

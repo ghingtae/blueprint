@@ -139,11 +139,15 @@ def load_config(path: Path) -> Config:
     return load_config_from_text(text, path)
 
 
-def inside(child: Path, parent: Path) -> bool:
-    """child 가 parent 안에 있는가. 대소문자를 구분하지 않는 볼륨에서는 문자열 비교로 알 수 없어 실제 폴더로 비교한다."""
-    if child.is_relative_to(parent):
-        return True
-    return parent.exists() and any(p.exists() and os.path.samefile(p, parent) for p in (child, *child.parents))
+def on_disk(path: Path) -> Path:
+    """경로를 실제 경로로 풀고, 대소문자를 구분하지 않는 볼륨에서도 디스크에 적힌 표기로 바꾼다. 문자열 비교가 실제 폴더 비교와 같아진다."""
+    path = path.resolve()
+    out = Path(path.anchor)
+    for part in path.parts[1:]:
+        if (out / part).exists() and part not in os.listdir(out):
+            part = next(n for n in os.listdir(out) if n.lower() == part.lower() and os.path.samefile(out / n, out / part))
+        out /= part
+    return out
 
 
 def load_config_from_text(text: str, path: Path, require_roots: bool = True) -> Config:
@@ -168,7 +172,7 @@ def load_config_from_text(text: str, path: Path, require_roots: bool = True) -> 
             raise ConfigError(f"[[root]] 에 알 수 없는 키가 있다: {', '.join(sorted(unknown))}")
         if r.get("lang") not in EXTENSIONS:
             raise ConfigError(f"[[root]] lang 은 {', '.join(EXTENSIONS)} 중 하나다: {r.get('lang')}")
-        root_path = (path.parent / r["path"]).resolve()
+        root_path = on_disk(path.parent / r["path"])
         if require_roots and not root_path.is_dir():
             raise ConfigError(f"[[root]] path '{r['path']}' 폴더가 없다. 검사할 파일이 하나도 없으면 검사가 거짓으로 통과한다")
         python = None
@@ -182,9 +186,9 @@ def load_config_from_text(text: str, path: Path, require_roots: bool = True) -> 
         raise ConfigError(f"{path.name} 에 [[root]] 가 없다")
     for a in roots:
         for b in roots:
-            if a is not b and inside(b.path, a.path):
+            if a is not b and b.path.is_relative_to(a.path):
                 raise ConfigError(f"[[root]] 루트 '{os.path.relpath(b.path, path.parent)}' 가 '{os.path.relpath(a.path, path.parent)}' 안에 겹친다. 언어가 달라도 공통 폴더(core, app) 판정이 섞인다")
-    return Config(path.parent, frozenset(contexts), tuple(generated), roots)
+    return Config(on_disk(path.parent), frozenset(contexts), tuple(generated), roots)
 
 
 def glob_match(rel: str, pattern: str) -> bool:
@@ -497,10 +501,9 @@ def parse_cargo(text: str, crate_dir: Path, cfg: Config, root: Root) -> list[Imp
                 base = ws_dir
             package = spec.get("package", key)
             if "path" in spec:
-                dep_dir = (base / spec["path"]).resolve()
+                dep_dir = on_disk(base / spec["path"])
                 owner = next((r for r in cfg.roots if r.lang == "rust" and dep_dir.is_relative_to(r.path)), None)
-                # 폴더 이름은 소문자가 규칙이고(1편 9.3절), 대소문자를 구분하지 않는 볼륨에서는 Platform 도 platform 을 가리킨다.
-                segs = tuple(s.lower() for s in dep_dir.relative_to(owner.path).parts) if owner else ()
+                segs = dep_dir.relative_to(owner.path).parts if owner else ()
                 if owner and not skipped(dep_dir / "Cargo.toml", owner, cfg.contexts) and internal_place(segs, cfg) is not None:
                     out.append(Import(line, package, segs, names_symbol=False))
                     continue
@@ -802,7 +805,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", type=Path)
     a = ap.parse_args(argv)
     rules = load_rules()
-    files = [f.resolve() for f in a.files] or None
+    files = [on_disk(f) for f in a.files] or None
     start = files[0].parent if files else Path.cwd()
     cfg_path = a.config.resolve() if a.config else find_config(start)
     if cfg_path is None:

@@ -132,10 +132,6 @@ def main(argv: list[str] | None = None) -> int:
     }
     if a.with_claude_settings:
         files[".claude/settings.json"] = render_settings(a.org, a.harness_ref)
-    existing = [p for p in files if (a.dir / p).exists()]
-    if existing:
-        print(f"new_service: 이미 있는 파일이 있어 아무것도 만들지 않았다: {', '.join(existing)}", file=sys.stderr)
-        return 1
     try:
         ac.load_config_from_text(files["archcheck.toml"], a.dir / "archcheck.toml", require_roots=False)
     except ac.ConfigError as e:
@@ -146,9 +142,15 @@ def main(argv: list[str] | None = None) -> int:
     except UnicodeEncodeError as e:
         print(f"new_service: 입력에 UTF-8 로 쓸 수 없는 문자가 있어 아무것도 만들지 않았다: {e}", file=sys.stderr)
         return 1
+    # 같은 입력으로 만든 파일은 그대로 두고(다시 돌려도 같은 결과), 내용이 다른 파일이 하나라도 있으면 아무것도 만들지 않는다.
+    same = {rel for rel, data in encoded.items() if (a.dir / rel).is_file() and (a.dir / rel).read_bytes() == data}
+    differ = [rel for rel in encoded if rel not in same and (a.dir / rel).exists()]
+    if differ:
+        print(f"new_service: 내용이 다른 파일이 이미 있어 아무것도 만들지 않았다: {', '.join(differ)}", file=sys.stderr)
+        return 1
     created: list[Path] = []
     try:
-        for rel, data in encoded.items():
+        for rel, data in ((r, d) for r, d in encoded.items() if r not in same):
             path = a.dir / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             with open(path, "xb") as f:

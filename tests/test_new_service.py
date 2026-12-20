@@ -30,6 +30,24 @@ class NewServiceTest(unittest.TestCase):
             data = json.loads((Path(d) / ".claude/settings.json").read_text())
             self.assertEqual("acme/blueprint", data["extraKnownMarketplaces"]["blueprint"]["source"]["repo"])
 
+    def test_rerun_with_claude_settings_adds_only_the_settings_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(0, subprocess.run(SCRIPT + [d] + ARGS, capture_output=True).returncode)
+            r = subprocess.run(SCRIPT + [d] + ARGS + ["--with-claude-settings"], capture_output=True, text=True)
+            self.assertEqual(0, r.returncode, r.stderr)
+            self.assertTrue((Path(d) / ".claude/settings.json").is_file())
+
+    def test_rerun_with_different_inputs_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(0, subprocess.run(SCRIPT + [d] + ARGS, capture_output=True).returncode)
+            before = (Path(d) / "CLAUDE.md").read_text()
+            args = list(ARGS)
+            args[args.index("--summary") + 1] = "다른 설명"
+            r = subprocess.run(SCRIPT + [d] + args + ["--with-claude-settings"], capture_output=True, text=True)
+            self.assertEqual(1, r.returncode)
+            self.assertEqual(before, (Path(d) / "CLAUDE.md").read_text())
+            self.assertFalse((Path(d) / ".claude/settings.json").exists())
+
     def test_rejects_unsafe_inputs_without_writing_anything(self):
         cases = [["--root", "../shared"], ["--root", "/abs/src"], ["--root", "src\\test"], ["--harness-ref", 'v1"x']]
         for extra in cases:

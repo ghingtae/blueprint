@@ -40,6 +40,28 @@ class FixtureTest(unittest.TestCase):
             with self.assertRaises(ac.ConfigError):
                 ac.load_config_from_text(text, Path(d) / "archcheck.toml")
 
+    def test_case_insensitive_volume_reads_path_dependencies_by_their_real_names(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "contexts"
+            for crate in ("core/platform", "core/node_modules/reqwest", "ordering/domain"):
+                (root / crate / "src").mkdir(parents=True)
+                (root / crate / "src" / "lib.rs").write_text("")
+                (root / crate / "Cargo.toml").write_text(f'[package]\nname = "{crate.rsplit("/", 1)[-1]}"\n')
+            if not (Path(d) / "CONTEXTS").exists():
+                self.skipTest("대소문자를 구분하는 파일시스템")
+            (root / "ordering/domain/Cargo.toml").write_text(
+                '[package]\nname = "ordering-domain"\n\n[dependencies]\n'
+                'a = { path = "../../../Contexts/core/platform" }\n'
+                'b = { package = "reqwest", path = "../../core/NODE_MODULES/reqwest" }\n'
+                'c = { path = "../../core/Platform" }\n'
+            )
+            (Path(d) / "archcheck.toml").write_text('contexts = ["ordering"]\n[[root]]\npath = "contexts"\nlang = "rust"\n')
+            cfg = ac.load_config(Path(d) / "archcheck.toml")
+            got = {(v.rule, v.line) for v in ac.run(cfg, ac.load_rules(), None) if v.file.endswith("ordering/domain/Cargo.toml")}
+            self.assertEqual({("A03", 5), ("A08", 6), ("A03", 7)}, got)
+
     def test_every_rule_id_used_in_fixtures_exists(self):
         ids = set(ac.load_rules()["by_id"])
         for fx in FIXTURES:

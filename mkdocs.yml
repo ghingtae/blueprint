@@ -40,6 +40,10 @@ plugins:
 hooks:
   - docs_hooks.py
 
+watch:
+  - rules
+  - docs_hooks.py
+
 markdown_extensions:
   - admonition
   - attr_list
