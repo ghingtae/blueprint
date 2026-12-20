@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -52,15 +53,21 @@ def plan(src: Path) -> dict[str, Path]:
     bad = []
     for p in sorted(walk(docs)):
         rel = p.relative_to(src).as_posix()
-        if p.is_symlink():
+        try:
+            mode = os.lstat(p).st_mode
+        except OSError as e:
+            raise SyncError(f"{rel} 의 종류를 읽지 못해 아무것도 내보내지 않았다: {e.strerror}") from e
+        if stat.S_ISLNK(mode):
             bad.append(f"{rel} (심볼릭 링크)")
         elif any(part.startswith(".") for part in p.relative_to(docs).parts):
             bad.append(f"{rel} (숨김 경로)")
-        elif p.is_file():
+        elif stat.S_ISREG(mode):
             if p.suffix.lower() in DOC_SUFFIXES:
                 out[rel] = p
             else:
                 bad.append(rel)
+        elif not stat.S_ISDIR(mode):
+            bad.append(f"{rel} (일반 파일이 아님)")
     if bad:
         raise SyncError("docs 에 내보낼 수 없는 것이 있어 아무것도 내보내지 않았다: " + ", ".join(bad))
     return out
@@ -126,9 +133,12 @@ def sync(src: Path, dst: Path) -> int:
                 (dst / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(stage / rel, dst / rel)
         except BaseException:
-            for c in dst.iterdir():
-                if c.name not in KEEP:
-                    shutil.rmtree(c) if c.is_dir() and not c.is_symlink() else c.unlink()
+            try:
+                for c in dst.iterdir():
+                    if c.name not in KEEP:
+                        shutil.rmtree(c) if c.is_dir() and not c.is_symlink() else c.unlink()
+            except OSError as e:
+                raise SyncError(f"쓰기와 정리가 모두 실패했다. 이전 내용은 {backup} 에 있다: {e}") from e
             put_back()
             raise
         shutil.rmtree(backup)

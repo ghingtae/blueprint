@@ -207,6 +207,52 @@ class SyncBookEdgeTest(unittest.TestCase):
                 locked.chmod(0o755)
             self.assertEqual({"old.md"}, files(book))
 
+    def test_a_file_whose_type_cannot_be_read_stops_everything(self):
+        sys.path.insert(0, str(HARNESS / "scripts"))
+        import sync_book
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            src, book = make_source(Path(d)), make_book(Path(d))
+            real = sync_book.os.lstat
+
+            def flaky(p, *a, **k):
+                if "Figures" in str(p) and str(p).endswith(".svg"):
+                    raise PermissionError(13, "권한 없음", str(p))
+                return real(p, *a, **k)
+
+            with mock.patch.object(sync_book.os, "lstat", flaky):
+                with self.assertRaises(sync_book.SyncError):
+                    sync_book.sync(src, book)
+            self.assertEqual({"old.md"}, files(book))
+
+    def test_when_cleanup_also_fails_the_error_names_the_backup(self):
+        sys.path.insert(0, str(HARNESS / "scripts"))
+        import sync_book
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            src, book = make_source(Path(d)), make_book(Path(d))
+            real = shutil.copyfile
+            writes = []
+
+            def flaky_copy(a, b, *k, **kw):
+                if Path(b).is_relative_to(book.resolve()):
+                    writes.append(b)
+                    if len(writes) == 2:
+                        raise OSError("디스크 가득 참")
+                return real(a, b, *k, **kw)
+
+            def no_unlink(self_, *a, **k):
+                raise PermissionError("지울 수 없음")
+
+            with mock.patch.object(sync_book.shutil, "copyfile", flaky_copy), mock.patch.object(sync_book.Path, "unlink", no_unlink):
+                with self.assertRaises(sync_book.SyncError) as caught:
+                    sync_book.sync(src, book)
+            self.assertIn("sync-book-", str(caught.exception))
+            backup = next(p for p in (book / ".git").iterdir() if p.name.startswith("sync-book-"))
+            self.assertTrue((backup / "old.md").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

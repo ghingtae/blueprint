@@ -50,4 +50,6 @@ jobs:
           if git diff --cached --quiet; then echo "바뀐 문서 없음"; exit 0; fi
           sha="$(git -C ../src rev-parse --short HEAD)"
           git -c user.name="blueprint-sync" -c user.email="blueprint-sync@users.noreply.github.com" commit -q -m "blueprint ${sha} 의 문서 동기화"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$BOOK_TOKEN" | base64 -w0)" push origin HEAD:main
+          # 토큰이 명령행 인자에 드러나지 않게 환경 변수로 넘긴다(git --config-env).
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$BOOK_TOKEN" | base64 -w0)" \
+            git --config-env=http.https://github.com/.extraheader=AUTH_HEADER push origin HEAD:main
