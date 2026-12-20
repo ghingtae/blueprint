@@ -1,0 +1,5 @@
+# 6절의 deny lint 는 제품 코드에 건다. 테스트는 실패를 패닉으로 알리는 것이 정상이다.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true

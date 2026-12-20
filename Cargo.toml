@@ -20,8 +20,6 @@ members = [
     "crates/scaffold/infrastructure",
     "crates/app",
 ]
-# 파서 후보 비교 시제품. 1단계에서 structure/adapter/outbound 로 옮기고 지운다.
-exclude = ["spike/bcode"]
 
 [workspace.package]
 version = "0.3.0-dev"
@@ -47,6 +45,26 @@ scaffold-application = { path = "crates/scaffold/application" }
 scaffold-inbound = { path = "crates/scaffold/adapter/inbound" }
 scaffold-outbound = { path = "crates/scaffold/adapter/outbound" }
 scaffold-infrastructure = { path = "crates/scaffold/infrastructure" }
+
+# 외부 crate. 파서 둘은 내부 API 라 `=` 로 고정한다. 올릴 때마다 parity/compare.py 를 돌린다.
+toml = "1.2"
+regex = "1.13"
+thiserror = "2"
+unicode-normalization = "0.1"
+caseless = "0.2"
+same-file = "1"
+lexopt = "0.3"
+serde_json = "1"
+tempfile = "3"
+ruff_python_parser = "=0.0.25"
+ruff_python_ast = "=0.0.25"
+ruff_text_size = "=0.0.25"
+oxc_allocator = "=0.163.0"
+oxc_ast = "=0.163.0"
+oxc_ast_visit = "=0.163.0"
+oxc_parser = "=0.163.0"
+oxc_span = "=0.163.0"
+oxc_diagnostics = "=0.163.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
