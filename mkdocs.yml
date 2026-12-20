@@ -63,12 +63,14 @@ markdown_extensions:
 nav:
   - 처음 보는 분께: index.md
   - 개발 방법론:
+      - 0편 들어가며: methodology/00-prologue.md
       - 1편 클린 아키텍처: methodology/01-clean-architecture.md
       - 2편 도메인 주도 설계: methodology/02-ddd.md
       - 3편 명세 주도 개발과 WBS: methodology/03-sdd-wbs.md
       - 4편 디자인 시스템: methodology/04-design-system.md
       - 5편 AI 하네스: methodology/05-ai-harness.md
-  - 규칙을 지키게 하는 도구:
+  - bcode (구조 검사 플러그인):
+      - bcode 설치와 사용: harness/install.md
       - 도구 안내: harness/index.md
       - 규칙 목록: harness/rules.md
   - 고치는 방법: contributing.md
