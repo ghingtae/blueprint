@@ -1,33 +1,51 @@
 name: publish-book
 
-# 문서가 바뀌면 문서 묶음만 공개 레포 ghingtae/blueprint-book 으로 복사한다. 코드는 복사하지 않는다.
+# 문서가 바뀌면 허락된 문서 파일만 공개 레포 ghingtae/blueprint-book 으로 내보낸다. 코드는 내보내지 않는다.
 # BOOK_TOKEN: blueprint-book 에만 Contents·Workflows 쓰기 권한이 있는 fine-grained 토큰.
 on:
   push:
     branches: [main]
-    paths: ["docs/**", "rules/rules.toml", "mkdocs.yml", "docs_hooks.py", "requirements-docs.txt", "book/**", "scripts/sync_book.sh"]
+    paths: ["docs/**", "rules/rules.toml", "mkdocs.yml", "docs_hooks.py", "requirements-docs.txt", "book/**", "scripts/sync_book.py"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# 한 번에 하나만 돌고, 늦게 온 실행이 앞선 실행을 끊지 않는다.
+concurrency:
+  group: publish-book
+  cancel-in-progress: false
+
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements-docs.txt
       - run: mkdocs build --strict
-      - uses: actions/checkout@v4
+      - name: 원본 main 의 최신 커밋일 때만 내보낸다(재실행이 최신 문서를 되돌리지 않게)
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+          if [ "$head" = "$GITHUB_SHA" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "main 이 $head 로 앞서 있어 건너뛴다"; fi
+      - if: steps.latest.outputs.go == 'true'
+        uses: actions/checkout@v4
         with:
           repository: ghingtae/blueprint-book
           token: ${{ secrets.BOOK_TOKEN }}
           path: book-out
-      - run: scripts/sync_book.sh . book-out
-      - name: commit and push
+      - if: steps.latest.outputs.go == 'true'
+        run: python3 scripts/sync_book.py . book-out
+      - if: steps.latest.outputs.go == 'true'
+        name: commit and push
         working-directory: book-out
         run: |
           git add -A

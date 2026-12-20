@@ -1,0 +1,104 @@
+"""비공개 blueprint 에서 공개 전자책 레포(blueprint-book)로 문서만 내보낸다.
+
+사용법: python3 scripts/sync_book.py <blueprint 레포> <blueprint-book 작업 폴더>
+
+허락된 것만 내보낸다. 아래 FILES 와, docs/ 아래의 문서·그림 확장자(DOC_SUFFIXES)뿐이다.
+그 밖의 파일이나 심볼릭 링크가 하나라도 있으면 아무것도 바꾸지 않고 실패한다. 실수로 들어간 코드나 비밀이
+조용히 공개되지 않고 드러나게 하기 위해서다. 검사와 준비를 임시 폴더에서 끝낸 뒤에 책 폴더를 바꾼다.
+"""
+
+from __future__ import annotations
+
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+# 책 레포 안의 경로: 원본 레포 안의 경로
+FILES = {
+    "mkdocs.yml": "mkdocs.yml",
+    "docs_hooks.py": "docs_hooks.py",
+    "requirements-docs.txt": "requirements-docs.txt",
+    "rules/rules.toml": "rules/rules.toml",
+    "README.md": "book/README.md",
+    ".gitignore": "book/gitignore",
+    ".github/workflows/pages.yml": "book/pages.yml",
+}
+DOC_SUFFIXES = {".md", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp"}
+KEEP = {".git"}
+
+
+class SyncError(Exception):
+    pass
+
+
+def plan(src: Path) -> dict[str, Path]:
+    """책 경로 → 원본 파일. 허락되지 않은 것이 있으면 SyncError."""
+    out = {}
+    for dst_rel, src_rel in FILES.items():
+        p = src / src_rel
+        if p.is_symlink() or not p.is_file():
+            raise SyncError(f"{src_rel} 가 일반 파일이 아니다(없거나 심볼릭 링크)")
+        out[dst_rel] = p
+    docs = src / "docs"
+    if docs.is_symlink() or not docs.is_dir():
+        raise SyncError("docs 가 일반 폴더가 아니다")
+    bad = []
+    for p in sorted(docs.rglob("*")):
+        rel = p.relative_to(src).as_posix()
+        if p.is_symlink():
+            bad.append(f"{rel} (심볼릭 링크)")
+        elif p.is_file():
+            if p.suffix.lower() in DOC_SUFFIXES and not p.name.startswith("."):
+                out[rel] = p
+            else:
+                bad.append(rel)
+    if bad:
+        raise SyncError("docs 에 문서·그림이 아닌 것이 있어 아무것도 내보내지 않았다: " + ", ".join(bad))
+    return out
+
+
+def check_destination(src: Path, dst: Path) -> None:
+    if dst == src or src.is_relative_to(dst) or dst.is_relative_to(src):
+        raise SyncError(f"책 폴더 {dst} 가 원본 {src} 와 같거나 서로 안에 있다")
+    if not (dst / ".git").is_dir():
+        raise SyncError(f"책 폴더 {dst} 가 git 레포가 아니다")
+    links = [p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_symlink() and not p.relative_to(dst).parts[0] in KEEP]
+    if links:
+        raise SyncError("책 폴더에 심볼릭 링크가 있어 따라 쓰지 않는다: " + ", ".join(links))
+
+
+def sync(src: Path, dst: Path) -> int:
+    src, dst = src.resolve(), dst.resolve()
+    check_destination(src, dst)
+    files = plan(src)
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp)
+        for rel, p in files.items():
+            (stage / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(p, stage / rel)
+        for child in dst.iterdir():
+            if child.name in KEEP:
+                continue
+            shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
+        for rel in files:
+            (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(stage / rel, dst / rel)
+    return len(files)
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        n = sync(Path(argv[0]), Path(argv[1]))
+    except SyncError as e:
+        print(f"sync_book: {e}", file=sys.stderr)
+        return 1
+    print(f"sync_book: 파일 {n}개를 {argv[1]} 로 내보냈다")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
