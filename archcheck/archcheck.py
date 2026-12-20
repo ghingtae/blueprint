@@ -158,7 +158,11 @@ def on_disk_file(path: Path) -> Path:
 
 def file_ends(path: Path) -> list[Path]:
     """파일 경로의 양 끝. 심볼릭 링크면 놓인 자리와 가리키는 대상이 둘 다 의미가 있다(보호는 둘 중 하나라도, 구조 검사는 둘 다)."""
-    here, there = on_disk_file(path), on_disk(path)
+    here = on_disk_file(path)
+    try:
+        there = on_disk(path)
+    except (OSError, RuntimeError):  # 순환 링크. Python 3.12 이하는 RuntimeError 를 낸다. 가리키는 대상이 없다
+        return [here]
     return [here] if here == there else [here, there]
 
 
@@ -797,6 +801,8 @@ def run(cfg: Config, rules: dict, files: list[Path] | None) -> list[Violation]:
     cfg.tool_error = None
     cfg.typescript_unavailable = set()
     found: list[Violation] = []
+    if files is not None:
+        files = list(dict.fromkeys(files))  # 링크와 원본이 같은 파일로 풀리면 한 번만 검사한다
     if files is None:
         for r in cfg.roots:
             sources = list(iter_sources(r, cfg.contexts))

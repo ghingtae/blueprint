@@ -97,6 +97,17 @@ class SymlinkGuardTest(unittest.TestCase):
             self.assertEqual(2, r.returncode, r.stderr)
             self.assertIn("[A08]", r.stderr)
 
+    def test_a_file_and_a_link_to_it_report_each_violation_once(self):
+        cli = [sys.executable, str(HOOKS.parent / "archcheck" / "archcheck.py")]
+        with tempfile.TemporaryDirectory() as d:
+            svc = self.copy(d, "python")
+            order = svc / "src/ordering/domain/order.py"
+            (svc / "src/ordering/domain/notes.txt").symlink_to("order.py")
+            alone = subprocess.run(cli + [str(order)], capture_output=True, text=True, cwd=svc)
+            both = subprocess.run(cli + [str(order), str(svc / "src/ordering/domain/notes.txt")], capture_output=True, text=True, cwd=svc)
+            self.assertEqual(alone.stderr.count("위반 [A"), both.stderr.count("위반 [A"), both.stderr)
+            self.assertGreater(alone.stderr.count("위반 [A"), 0)
+
     def test_a_broken_config_can_be_fixed_through_its_real_file(self):
         with tempfile.TemporaryDirectory() as d:
             svc = self.copy(d, "config_generated_string")
