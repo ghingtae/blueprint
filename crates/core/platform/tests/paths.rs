@@ -1,0 +1,252 @@
+//! 디스크 표기 경로의 계약. 임시 폴더에 실제 파일과 링크를 만들어 확인한다.
+
+use std::error::Error;
+use std::fs;
+use std::path::Path;
+
+use core_platform::{DiskDir, FsError, LinkEnd, Presence, RawPath, ReadError, Unresolved, read_text};
+
+type Check = Result<(), Box<dyn Error>>;
+
+fn disk(path: &Path) -> Result<DiskDir, FsError> {
+    RawPath::new(path).on_disk()
+}
+
+#[test]
+fn a_missing_tail_is_kept_as_written() -> Check {
+    let tmp = tempfile::tempdir()?;
+    fs::create_dir(tmp.path().join("src"))?;
+    let got = disk(&tmp.path().join("src/new/deeper"))?;
+    assert_eq!(disk(tmp.path())?.as_path().join("src/new/deeper"), got.as_path());
+    Ok(())
+}
+
+#[test]
+fn dot_and_dotdot_are_removed() -> Check {
+    let tmp = tempfile::tempdir()?;
+    fs::create_dir_all(tmp.path().join("a/b"))?;
+    let got = disk(&tmp.path().join("a/./b/../b/../../a"))?;
+    assert_eq!(disk(&tmp.path().join("a"))?, got);
+    Ok(())
+}
+
+#[test]
+fn a_volume_that_ignores_case_gives_the_name_written_on_disk() -> Check {
+    let tmp = tempfile::tempdir()?;
+    fs::create_dir_all(tmp.path().join("crates/Core"))?;
+    if !tmp.path().join("CRATES").exists() {
+        return Ok(()); // 대소문자를 구분하는 파일시스템
+    }
+    let asked = disk(&tmp.path().join("CRATES/core"))?;
+    assert_eq!(disk(tmp.path())?.as_path().join("crates/Core"), asked.as_path());
+    let file = RawPath::new(tmp.path().join("CRATES/CORE/New.rs")).file_ends()?;
+    assert_eq!(
+        asked.as_path().join("New.rs"),
+        file.here.as_path(),
+        "아직 없는 파일 이름은 그대로 둔다"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_volume_that_ignores_normalization_gives_the_name_written_on_disk() -> Check {
+    let tmp = tempfile::tempdir()?;
+    let decomposed = "\u{110c}\u{116e}\u{1106}\u{116e}\u{11ab}"; // "주문" 의 NFD
+    let composed = "\u{c8fc}\u{bb38}"; // "주문" 의 NFC
+    assert_ne!(decomposed, composed);
+    fs::create_dir(tmp.path().join(decomposed))?;
+    if !tmp.path().join(composed).exists() {
+        return Ok(()); // 정규화를 구분하는 파일시스템
+    }
+    let written = fs::read_dir(tmp.path())?.next().ok_or("빈 폴더")??.file_name();
+    assert_eq!(Some(written.as_os_str()), disk(&tmp.path().join(composed))?.as_path().file_name());
+    Ok(())
+}
+
+#[test]
+fn nesting_and_segments_compare_disk_paths() -> Check {
+    let tmp = tempfile::tempdir()?;
+    fs::create_dir_all(tmp.path().join("src/ordering/domain"))?;
+    fs::write(tmp.path().join("src/ordering/domain/order.py"), "")?;
+    let top = disk(tmp.path())?;
+    let root = top.join_raw("src").on_disk()?;
+    let inner = top.join_raw("src/ordering").on_disk()?;
+    let sibling = top.join_raw("src2").on_disk()?;
+    assert!(root.contains_dir(&inner) && root.contains_dir(&root));
+    assert!(!inner.contains_dir(&root) && !root.contains_dir(&sibling));
+    let file = top.join_raw("src/ordering/domain/order.py").file_ends()?.here;
+    let segments = root.segments_of(&file).ok_or("루트 밖")?;
+    assert_eq!(["ordering", "domain", "order.py"], segments.as_slice());
+    assert!(sibling.segments_of(&file).is_none());
+    assert_eq!("src/ordering/domain/order.py", top.report_path(file.as_path()).as_str());
+    assert_eq!(root, file.parent().parent().and_then(|d| d.parent()).ok_or("부모 없음")?);
+    Ok(())
+}
+
+#[test]
+fn presence_tells_file_dir_and_absent_apart() -> Check {
+    let tmp = tempfile::tempdir()?;
+    fs::create_dir(tmp.path().join("core"))?;
+    fs::write(tmp.path().join("core/a.py"), "")?;
+    let top = disk(tmp.path())?;
+    assert_eq!(Presence::Dir, top.presence("core")?);
+    assert_eq!(Presence::File, top.presence("core/a.py")?);
+    assert_eq!(Presence::Absent, top.presence("core/platform")?);
+    assert_eq!(Presence::Absent, top.presence("core/a.py/below-a-file")?);
+    Ok(())
+}
+
+#[test]
+fn the_nearest_config_above_is_found() -> Check {
+    let tmp = tempfile::tempdir()?;
+    fs::create_dir_all(tmp.path().join("svc/src/ordering"))?;
+    fs::create_dir_all(tmp.path().join("archcheck.toml"))?; // 폴더는 설정 파일이 아니다
+    let deep = disk(&tmp.path().join("svc/src/ordering"))?;
+    let outside = deep.find_config_upward()?;
+    assert!(outside.is_none_or(|found| {
+        !found
+            .as_path()
+            .starts_with(disk(tmp.path()).map_or_else(|_| tmp.path().to_path_buf(), |d| d.as_path().to_path_buf()))
+    }));
+    fs::write(tmp.path().join("svc/archcheck.toml"), "")?;
+    let found = deep.find_config_upward()?.ok_or("못 찾음")?;
+    assert_eq!(disk(&tmp.path().join("svc"))?.as_path().join("archcheck.toml"), found.as_path());
+    Ok(())
+}
+
+#[test]
+fn text_is_read_without_the_bom_and_failures_are_named() -> Check {
+    let tmp = tempfile::tempdir()?;
+    fs::write(tmp.path().join("bom.py"), b"\xef\xbb\xbfimport os\n")?;
+    fs::write(tmp.path().join("latin.py"), b"ok\n\xff")?;
+    let top = disk(tmp.path())?;
+    let file = |name: &str| top.join_raw(name).file_ends().map(|ends| ends.here);
+    assert_eq!("import os\n", read_text(&file("bom.py")?)?);
+    assert!(matches!(read_text(&file("latin.py")?), Err(ReadError::NotUtf8 { at: 3 })));
+    assert!(matches!(read_text(&file("none.py")?), Err(ReadError::Absent)));
+    assert!(matches!(read_text(&file("bom.py/x")?), Err(ReadError::Absent)));
+    Ok(())
+}
+
+#[test]
+fn walk_lists_files_in_path_order_and_skips_what_the_caller_prunes() -> Check {
+    let tmp = tempfile::tempdir()?;
+    for file in ["b/x.py", "a/y.py", "a/skip/z.py", "a.py"] {
+        let path = tmp.path().join(file);
+        fs::create_dir_all(path.parent().ok_or("부모 없음")?)?;
+        fs::write(path, "")?;
+    }
+    let top = disk(tmp.path())?;
+    let walk = top.walk(&mut |dirs| dirs.last().is_none_or(|d| d != "skip"));
+    let names: Vec<String> = walk.files.iter().map(|f| top.report_path(f.as_path()).to_string()).collect();
+    assert_eq!(["a/y.py", "a.py", "b/x.py"], names.as_slice());
+    assert!(walk.failed.is_empty());
+    Ok(())
+}
+
+#[cfg(unix)]
+mod links {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    use super::*;
+
+    #[test]
+    fn a_linked_folder_is_resolved_to_the_real_one() -> Check {
+        let tmp = tempfile::tempdir()?;
+        fs::create_dir_all(tmp.path().join("real/sub"))?;
+        symlink("real", tmp.path().join("alias"))?;
+        assert_eq!(disk(&tmp.path().join("real/sub"))?, disk(&tmp.path().join("alias/sub"))?);
+        Ok(())
+    }
+
+    #[test]
+    fn a_plain_file_has_one_end_and_a_link_has_two() -> Check {
+        let tmp = tempfile::tempdir()?;
+        fs::write(tmp.path().join("real.py"), "")?;
+        symlink("real.py", tmp.path().join("link.py"))?;
+        let top = disk(tmp.path())?;
+        let plain = RawPath::new(tmp.path().join("real.py")).file_ends()?;
+        assert_eq!(LinkEnd::Same, plain.there);
+        assert_eq!(1, plain.each().count());
+        let link = RawPath::new(tmp.path().join("link.py")).file_ends()?;
+        assert_eq!(top.as_path().join("link.py"), link.here.as_path());
+        assert_eq!(LinkEnd::Other(plain.here.clone()), link.there);
+        assert_eq!(2, link.each().count());
+        Ok(())
+    }
+
+    /// 대상이 아직 없는 링크에 쓰면 대상이 생긴다. 보호 판정은 그 대상 경로를 알아야 한다.
+    #[test]
+    fn a_link_to_a_file_that_does_not_exist_yet_still_names_its_target() -> Check {
+        let tmp = tempfile::tempdir()?;
+        fs::create_dir(tmp.path().join("secrets"))?;
+        symlink("secrets/.env", tmp.path().join("notes.txt"))?;
+        let ends = RawPath::new(tmp.path().join("notes.txt")).file_ends()?;
+        let top = disk(tmp.path())?;
+        match &ends.there {
+            LinkEnd::Other(target) => assert_eq!(top.as_path().join("secrets/.env"), target.as_path()),
+            other => return Err(format!("대상 경로가 없다: {other:?}").into()),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_link_loop_is_a_named_state_and_not_an_error() -> Check {
+        let tmp = tempfile::tempdir()?;
+        symlink("b", tmp.path().join("a"))?;
+        symlink("a", tmp.path().join("b"))?;
+        let ends = RawPath::new(tmp.path().join("a")).file_ends()?;
+        assert_eq!(LinkEnd::Unresolved(Unresolved::Loop), ends.there);
+        assert_eq!(disk(tmp.path())?.as_path().join("a"), ends.here.as_path());
+        assert!(
+            matches!(disk(&tmp.path().join("a/below")), Err(FsError::Loop { .. })),
+            "폴더 자리의 순환은 풀 수 없는 오류다"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn walk_counts_a_link_to_a_file_and_does_not_enter_a_linked_folder() -> Check {
+        let tmp = tempfile::tempdir()?;
+        fs::create_dir_all(tmp.path().join("root/real"))?;
+        fs::create_dir_all(tmp.path().join("elsewhere"))?;
+        fs::write(tmp.path().join("root/real/a.py"), "")?;
+        fs::write(tmp.path().join("elsewhere/hidden.py"), "")?;
+        symlink("real/a.py", tmp.path().join("root/link.py"))?;
+        symlink("../elsewhere", tmp.path().join("root/linked_dir"))?;
+        symlink("nowhere.py", tmp.path().join("root/dangling.py"))?;
+        symlink("loop.py", tmp.path().join("root/loop.py"))?;
+        let root = disk(&tmp.path().join("root"))?;
+        let walk = root.walk(&mut |_| true);
+        let names: Vec<String> = walk.files.iter().map(|f| root.report_path(f.as_path()).to_string()).collect();
+        assert_eq!(["link.py", "real/a.py"], names.as_slice());
+        assert!(walk.failed.is_empty(), "{:?}", walk.failed);
+        Ok(())
+    }
+
+    /// 지난 리뷰의 결함: 권한 오류를 "없음"으로 바꾸면 검사가 거짓으로 통과한다.
+    #[test]
+    fn a_permission_error_is_an_error_and_not_absence() -> Check {
+        let tmp = tempfile::tempdir()?;
+        let locked = tmp.path().join("locked");
+        fs::create_dir_all(locked.join("inner"))?;
+        fs::write(locked.join("archcheck.toml"), "")?;
+        let top = disk(tmp.path())?;
+        let inner = disk(&locked.join("inner"))?;
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+        let readable_anyway = fs::read_dir(&locked).is_ok(); // root 로 돌면 권한 검사가 없다
+        let presence = top.presence("locked/archcheck.toml");
+        let named = disk(&locked.join("inner"));
+        let found = inner.find_config_upward();
+        let walk = top.walk(&mut |_| true);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
+        if readable_anyway {
+            return Ok(());
+        }
+        assert!(matches!(presence, Err(FsError::Denied { .. })), "{presence:?}");
+        assert!(matches!(named, Err(FsError::Denied { .. })), "{named:?}");
+        assert!(matches!(found, Err(FsError::Denied { .. })), "{found:?}");
+        assert_eq!(1, walk.failed.len(), "읽지 못한 폴더는 조용히 빠지지 않는다");
+        Ok(())
+    }
+}
