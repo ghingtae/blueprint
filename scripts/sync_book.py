@@ -74,12 +74,21 @@ def plan(src: Path) -> dict[str, Path]:
 
 
 def walk(top: Path):
-    """top 아래 모든 경로. rglob 과 달리 읽지 못한 폴더를 건너뛰지 않고 실패한다(빠진 문서가 공개본에서 지워지지 않게)."""
-    def fail(e: OSError):
-        raise SyncError(f"{e.filename} 를 읽지 못해 아무것도 내보내지 않았다: {e.strerror}")
-    for root, dirs, names in os.walk(top, onerror=fail):
-        for n in dirs + names:
-            yield Path(root) / n
+    """top 아래 모든 경로. 폴더 목록과 종류를 직접 읽고, 어떤 읽기 오류든 실패로 끝낸다.
+    rglob 과 os.walk 는 읽지 못한 폴더나 종류를 판별하지 못한 항목을 조용히 건너뛰어, 빠진 문서가 공개본에서 지워질 수 있다."""
+    try:
+        names = sorted(os.listdir(top))
+    except OSError as e:
+        raise SyncError(f"{top} 를 읽지 못해 아무것도 내보내지 않았다: {e.strerror}") from e
+    for name in names:
+        p = top / name
+        yield p
+        try:
+            mode = os.lstat(p).st_mode
+        except OSError as e:
+            raise SyncError(f"{p} 의 종류를 읽지 못해 아무것도 내보내지 않았다: {e.strerror}") from e
+        if stat.S_ISDIR(mode):
+            yield from walk(p)
 
 
 def same_or_inside(a: Path, b: Path) -> bool:
@@ -93,7 +102,8 @@ def check_destination(src: Path, dst: Path) -> None:
     git = dst / ".git"
     if git.is_symlink() or not git.is_dir():
         raise SyncError(f"책 폴더 {dst} 의 .git 이 일반 폴더가 아니다")
-    links = [p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_symlink() and p.relative_to(dst).parts[0] not in KEEP]
+    tops = [dst / n for n in sorted(os.listdir(dst)) if n not in KEEP]
+    links = [p.relative_to(dst).as_posix() for t in tops for p in (t, *(walk(t) if t.is_dir() and not t.is_symlink() else ())) if p.is_symlink()]
     if links:
         raise SyncError("책 폴더에 심볼릭 링크가 있어 따라 쓰지 않는다: " + ", ".join(links))
 
