@@ -150,17 +150,24 @@ def on_disk(path: Path) -> Path:
     return out
 
 
+def on_disk_file(path: Path) -> Path:
+    """파일 경로용 on_disk. 폴더 부분만 실제 경로로 풀고, 파일 이름은 심볼릭 링크를 풀지 않고 표기만 맞춘다. 링크는 놓인 자리로 검사한다."""
+    parent = on_disk(path.parent)
+    return parent / disk_name(parent, path.name)
+
+
 def disk_name(parent: Path, part: str) -> str:
+    """parent 안에서 part 의 디스크 표기. 확인하다 파일시스템 오류(없는 경로, 권한, 순환 링크, 경합)가 나면 part 를 그대로 쓴다."""
     try:
-        if not (parent / part).exists():
+        if not os.path.lexists(parent / part):
             return part
         names = os.listdir(parent)
+        if part in names:
+            return part
+        key = unicodedata.normalize("NFC", part).casefold()
+        return next((n for n in names if unicodedata.normalize("NFC", n).casefold() == key and os.path.samefile(parent / n, parent / part)), part)
     except OSError:
         return part
-    if part in names:
-        return part
-    key = unicodedata.normalize("NFC", part).casefold()
-    return next((n for n in names if unicodedata.normalize("NFC", n).casefold() == key and os.path.samefile(parent / n, parent / part)), part)
 
 
 def load_config_from_text(text: str, path: Path, require_roots: bool = True) -> Config:
@@ -818,7 +825,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", type=Path)
     a = ap.parse_args(argv)
     rules = load_rules()
-    files = [on_disk(f) for f in a.files] or None
+    files = [on_disk_file(f) for f in a.files] or None
     start = files[0].parent if files else Path.cwd()
     cfg_path = a.config.resolve() if a.config else find_config(start)
     if cfg_path is None:

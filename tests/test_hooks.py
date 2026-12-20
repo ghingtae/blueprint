@@ -132,6 +132,26 @@ class PostBashTest(unittest.TestCase):
             self.assertIn("[A08]", r.stderr)
 
 
+    def test_shell_symlink_is_checked_where_it_sits_and_a_loop_does_not_stop_the_check(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / "svc"
+            shutil.copytree(FX / "clean", repo)
+            git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, check=True)
+            git("init", "-q")
+            git("add", "-A")
+            git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init")
+            infra = repo / "src/ordering/infrastructure"
+            infra.mkdir(exist_ok=True)
+            (infra / "mongo.py").write_text("import pymongo\n")
+            (repo / "src/ordering/domain/db.py").symlink_to("../infrastructure/mongo.py")
+            (repo / "src/ordering/domain/loop.py").symlink_to("loop.py")
+            event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": str(repo), "tool_input": {"command": "ln -s"}}
+            r = subprocess.run([sys.executable, str(HOOKS / "post_bash.py")], input=json.dumps(event), capture_output=True, text=True)
+            self.assertEqual(2, r.returncode, r.stderr)
+            self.assertIn("domain/db.py", r.stderr)
+            self.assertIn("[A08]", r.stderr)
+
+
 class PostBashWithoutCommitTest(unittest.TestCase):
     def test_new_repo_without_commits_still_gets_checked(self):
         with tempfile.TemporaryDirectory() as d:

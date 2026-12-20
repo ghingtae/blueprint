@@ -29,4 +29,4 @@ def target_path(event: dict) -> Path | None:
     p = Path(fp)
     if not p.is_absolute():
         p = Path(event.get("cwd") or ".") / p
-    return archcheck.on_disk(p)
+    return archcheck.on_disk_file(p)
