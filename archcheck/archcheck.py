@@ -499,8 +499,9 @@ def parse_cargo(text: str, crate_dir: Path, cfg: Config, root: Root) -> list[Imp
             if "path" in spec:
                 dep_dir = (base / spec["path"]).resolve()
                 owner = next((r for r in cfg.roots if r.lang == "rust" and dep_dir.is_relative_to(r.path)), None)
-                segs = dep_dir.relative_to(owner.path).parts if owner else ()
-                if internal_place(segs, cfg) is not None:
+                # 폴더 이름은 소문자가 규칙이고(1편 9.3절), 대소문자를 구분하지 않는 볼륨에서는 Platform 도 platform 을 가리킨다.
+                segs = tuple(s.lower() for s in dep_dir.relative_to(owner.path).parts) if owner else ()
+                if owner and not skipped(dep_dir / "Cargo.toml", owner, cfg.contexts) and internal_place(segs, cfg) is not None:
                     out.append(Import(line, package, segs, names_symbol=False))
                     continue
             target = None if ("git" in spec or "registry" in spec) else rust_crate_target(package, cfg)
