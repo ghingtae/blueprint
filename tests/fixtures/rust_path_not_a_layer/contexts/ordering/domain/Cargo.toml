@@ -5,3 +5,4 @@ name = "ordering-domain"
 reqwest = { path = "../../.vendor/reqwest" }
 http_client = { package = "reqwest", path = "../.vendor/reqwest" }
 http_core = { package = "reqwest", path = "../../core/.vendor/reqwest" }
+hyper = { path = "../libs/hyper" }

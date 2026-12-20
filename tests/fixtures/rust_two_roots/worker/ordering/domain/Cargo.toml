@@ -2,4 +2,4 @@
 name = "ordering-domain"
 
 [dependencies]
-pay = { path = "../../../backend/payment/domain" }
+payment-domain = { path = "../../../backend/payment/domain" }

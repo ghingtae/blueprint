@@ -71,6 +71,28 @@ class PostEditTest(unittest.TestCase):
         self.assertIn("[A08]", r.stderr)
         self.assertIn("fix-violation", r.stderr)
 
+    def test_reports_violation_when_the_path_is_typed_in_other_case(self):
+        p = FX / "python/src/ordering/application/place_order.py"
+        upper = Path(str(p).replace("/tests/fixtures/", "/TESTS/fixtures/"))
+        if not upper.exists():
+            self.skipTest("대소문자를 구분하는 파일시스템")
+        r = hook("PostToolUse", "Edit", upper)
+        self.assertEqual(2, r.returncode, r.stderr)
+        self.assertIn("[A04]", r.stderr)
+
+    def test_unicode_normalization_of_the_path_does_not_crash(self):
+        import unicodedata
+
+        with tempfile.TemporaryDirectory() as d:
+            nfc = Path(d) / unicodedata.normalize("NFC", "새서비스")
+            shutil.copytree(FX / "python", nfc)
+            nfd = Path(d) / unicodedata.normalize("NFD", "새서비스")
+            if not nfd.exists():
+                self.skipTest("유니코드 정규화를 구분하는 파일시스템")
+            r = hook("PostToolUse", "Edit", nfd / "src/ordering/application/place_order.py", cwd=nfd)
+            self.assertEqual(2, r.returncode, r.stderr)
+            self.assertIn("[A04]", r.stderr)
+
     def test_reports_typescript_violation_through_the_compiler(self):
         r = hook("PostToolUse", "Edit", FX / "typescript/src/ordering/domain/order.ts")
         self.assertEqual(2, r.returncode, r.stderr)

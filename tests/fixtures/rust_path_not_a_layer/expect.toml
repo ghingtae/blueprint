@@ -2,4 +2,6 @@ violations = [
   ["A08", "contexts/ordering/domain/Cargo.toml", 5],
   ["A08", "contexts/ordering/domain/Cargo.toml", 6],
   ["A08", "contexts/ordering/domain/Cargo.toml", 7],
+  ["A08", "contexts/ordering/domain/Cargo.toml", 8],
+  ["A01", "contexts/ordering/libs/hyper/src/lib.rs", 0],
 ]

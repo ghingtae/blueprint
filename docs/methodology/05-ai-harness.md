@@ -222,8 +222,8 @@ blueprint/                      팀 공통 레포
 | 이벤트 | 대상 | 하는 일 |
 |---|---|---|
 | PreToolUse | Edit, Write | 생성된 계약 코드와 보호 경로면 거부 |
-| PostToolUse | Edit, Write | 고친 파일 하나에 archcheck와 언어 검사(`cargo check`, Ruff, ESLint 등)를 돌리고 위반을 돌려준다 |
-| SessionStart | 세션 시작 | 플러그인 버전과 레포의 archcheck 설정이 맞는지 확인 |
+| PostToolUse | Edit, Write | 고친 파일 하나에 archcheck를 돌리고 위반을 돌려준다. 언어별 빌드와 린트(`cargo check`, Ruff, ESLint)는 CI가 맡는다 |
+| SessionStart | 세션 시작 | 레포에 archcheck 설정이 있으면 팀 공통 구조를 쓴다는 안내와 arch 스킬을 읽으라는 지시를 넣는다 |
 
 PreToolUse 훅이 종료 코드 2로 끝나면 도구 호출이 막히고, 표준 오류 출력이 거부 이유로 Claude에게 간다. PostToolUse 훅은 도구가 이미 실행된 뒤라 막지는 못한다. 대신 종료 코드 2의 표준 오류 출력이 Claude에게 가서 다음 편집을 바꾼다(Claude Code 공식 문서). 5.1절의 세 줄 메시지는 이 표준 오류 출력으로 내보낸다.
 

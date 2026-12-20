@@ -7,7 +7,7 @@ from _load import archcheck as ac, read_event
 
 
 def main() -> int:
-    cwd = Path(read_event().get("cwd") or ".").resolve()
+    cwd = ac.on_disk(Path(read_event().get("cwd") or "."))
     if ac.find_config(cwd) is None:
         return 0
     print(

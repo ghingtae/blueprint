@@ -143,7 +143,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"new_service: 입력에 UTF-8 로 쓸 수 없는 문자가 있어 아무것도 만들지 않았다: {e}", file=sys.stderr)
         return 1
     # 같은 입력으로 만든 파일은 그대로 두고(다시 돌려도 같은 결과), 내용이 다른 파일이 하나라도 있으면 아무것도 만들지 않는다.
-    same = {rel for rel, data in encoded.items() if (a.dir / rel).is_file() and (a.dir / rel).read_bytes() == data}
+    try:
+        same = {rel for rel, data in encoded.items() if (a.dir / rel).is_file() and (a.dir / rel).read_bytes() == data}
+    except OSError as e:
+        print(f"new_service: 이미 있는 파일을 읽지 못해 아무것도 만들지 않았다: {e}", file=sys.stderr)
+        return 1
     differ = [rel for rel in encoded if rel not in same and (a.dir / rel).exists()]
     if differ:
         print(f"new_service: 내용이 다른 파일이 이미 있어 아무것도 만들지 않았다: {', '.join(differ)}", file=sys.stderr)

@@ -42,7 +42,6 @@ hooks:
 
 watch:
   - rules
-  - docs_hooks.py
 
 markdown_extensions:
   - admonition

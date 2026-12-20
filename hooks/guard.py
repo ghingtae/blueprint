@@ -50,7 +50,7 @@ def main() -> int:
             hits.append(ac.Violation("A10", rel, 0, "보호된 파일이다"))
         elif cfg_path and event.get("tool_name") in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
             patterns = generated_patterns(cfg_path)
-            if patterns is None and path != cfg_path.resolve():
+            if patterns is None and path != ac.on_disk(cfg_path):
                 hits.append(ac.Violation("A09", rel, 0, "archcheck.toml 을 읽을 수 없어 생성 파일인지 판정할 수 없다. archcheck.toml 을 먼저 고친다"))
             elif patterns and any(ac.glob_match(rel, p) for p in patterns):
                 hits.append(ac.Violation("A09", rel, 0, "스키마에서 생성한 파일이다"))

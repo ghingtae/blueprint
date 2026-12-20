@@ -24,7 +24,7 @@ def changed_files(repo: Path) -> list[Path] | None:
 
 
 def main() -> int:
-    cwd = Path(read_event().get("cwd") or ".").resolve()
+    cwd = ac.on_disk(Path(read_event().get("cwd") or "."))
     cfg_path = ac.find_config(cwd)
     if cfg_path is None:
         return 0

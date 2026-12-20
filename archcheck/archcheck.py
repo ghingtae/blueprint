@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import tomllib
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -140,14 +141,26 @@ def load_config(path: Path) -> Config:
 
 
 def on_disk(path: Path) -> Path:
-    """경로를 실제 경로로 풀고, 대소문자를 구분하지 않는 볼륨에서도 디스크에 적힌 표기로 바꾼다. 문자열 비교가 실제 폴더 비교와 같아진다."""
+    """경로를 실제 경로로 풀고, 대소문자나 유니코드 정규화를 구분하지 않는 볼륨에서도 디스크에 적힌 표기로 바꾼다.
+    문자열 비교가 실제 폴더 비교와 같아진다. 표기를 알 수 없는 요소(없는 경로, 목록을 볼 수 없는 폴더)는 그대로 둔다."""
     path = path.resolve()
     out = Path(path.anchor)
     for part in path.parts[1:]:
-        if (out / part).exists() and part not in os.listdir(out):
-            part = next(n for n in os.listdir(out) if n.lower() == part.lower() and os.path.samefile(out / n, out / part))
-        out /= part
+        out /= disk_name(out, part)
     return out
+
+
+def disk_name(parent: Path, part: str) -> str:
+    if not (parent / part).exists():
+        return part
+    try:
+        names = os.listdir(parent)
+    except OSError:
+        return part
+    if part in names:
+        return part
+    key = unicodedata.normalize("NFC", part).casefold()
+    return next((n for n in names if unicodedata.normalize("NFC", n).casefold() == key and os.path.samefile(parent / n, parent / part)), part)
 
 
 def load_config_from_text(text: str, path: Path, require_roots: bool = True) -> Config:
