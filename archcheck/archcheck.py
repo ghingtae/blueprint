@@ -151,9 +151,9 @@ def on_disk(path: Path) -> Path:
 
 
 def disk_name(parent: Path, part: str) -> str:
-    if not (parent / part).exists():
-        return part
     try:
+        if not (parent / part).exists():
+            return part
         names = os.listdir(parent)
     except OSError:
         return part

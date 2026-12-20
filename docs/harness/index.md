@@ -45,7 +45,7 @@ python3 -m unittest discover -s tests -v
 
 - Python 은 `ast`, TypeScript 는 TypeScript 컴파일러의 구문 트리, Rust 는 각 crate 의 `Cargo.toml` 의존 목록, Kotlin·Swift 는 줄 처음의 `import` 문으로 의존을 읽는다. 동적 import 와 문자열 경로는 잡지 못한다. `fix-violation` 스킬이 이런 우회를 금지한다.
 - Kotlin, Swift 의 import 는 줄 처음에서 시작할 때만 인정한다. 줄 중간에서 시작한 블록 주석 안에 import 줄이 있으면 실제 import 로 보고 막는다. `import /* 주석 */ X` 처럼 import 문 안에 주석을 넣으면 읽지 못한다.
-- TypeScript 검사에는 Node.js 와 `typescript` 패키지가 필요하다. 서비스 레포의 `node_modules` 를 먼저 쓰고, 없으면 blueprint 의 것을 쓴다(`npm ci`). 둘 다 없으면 검사가 실패를 알린다.
+- TypeScript 검사에는 Node.js 와 `typescript` 패키지가 필요하다. blueprint 의 것(`npm ci`)을 먼저 쓰고, 없으면 서비스 레포의 `node_modules` 를 쓴다. 그래서 새 문법을 읽으려면 blueprint 의 `typescript` 버전을 올린다. 둘 다 없으면 검사가 실패를 알린다.
 - A06(outbound 는 포트만 import)은 이름 단위 import 에서만 판정한다. Rust crate 의존과 Swift 모듈 import 는 application 전체를 가져오므로 판정하지 않는다.
 - inbound 의 파일이 포트를 구현하는 오용(1편 3.3절)은 아직 검사하지 않는다.
 - TypeScript 에서 `core/platform.ts` 파일과 `core/platform/` 폴더가 함께 있으면 `core/platform` import 를 폴더(공통 절차)로 본다. 둘을 함께 두지 않는다.
@@ -55,3 +55,4 @@ python3 -m unittest discover -s tests -v
 - Kotlin 의 중첩 블록 주석(`/* ( /* */ ) */`)이 `@file:` 어노테이션 줄에 있으면 package 선언을 잘못 읽을 수 있다.
 - 셸 명령은 문자열을 완전히 해석할 수 없다. 보호 파일 이름이 명령에 그대로 나올 때만 막고, 파일 내용 변경은 명령이 끝난 뒤 git 변경 목록으로 검사한다. git 정보를 얻지 못하면 레포 전체를 검사한다.
 - 로컬 훅은 끌 수 있으므로 최종 관문은 CI 다. CI 를 머지 필수 조건으로 건다.
+- 대소문자를 구분하지 않는 볼륨(macOS 기본)에서 `archcheck.toml` 의 `generated` 패턴을 실제 폴더와 다른 대소문자로 적으면(`Sources` 를 `sources` 로) 생성 코드 보호(A09)가 그 패턴에 걸리지 않는다. 패턴은 실제 폴더 표기 그대로 적는다. CI(Linux)는 대소문자를 구분하므로 같은 오타가 CI 에서도 드러나지 않는다는 점에 주의한다.
