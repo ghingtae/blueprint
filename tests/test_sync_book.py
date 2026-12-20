@@ -169,6 +169,44 @@ class SyncBookEdgeTest(unittest.TestCase):
             self.assertEqual({"old.md"}, files(book))
             self.assertEqual([".git", "old.md"], sorted(p.name for p in book.iterdir()))
 
+    def test_a_failed_backup_move_puts_the_old_book_back(self):
+        sys.path.insert(0, str(HARNESS / "scripts"))
+        import sync_book
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            src, book = make_source(Path(d)), make_book(Path(d))
+            (book / "second.md").write_text("둘째\n")
+            real = Path.rename
+            moves = []
+
+            def flaky(self_, target):
+                moves.append(self_)
+                if len(moves) == 2:
+                    raise OSError("권한 없음")
+                return real(self_, target)
+
+            with mock.patch.object(sync_book.Path, "rename", flaky):
+                with self.assertRaises(OSError):
+                    sync_book.sync(src, book)
+            self.assertEqual({"old.md", "second.md"}, files(book))
+            self.assertEqual([], [p for p in (book / ".git").iterdir() if p.name.startswith("sync-book-")])
+
+    def test_an_unreadable_docs_folder_stops_everything(self):
+        sys.path.insert(0, str(HARNESS / "scripts"))
+        import sync_book
+
+        with tempfile.TemporaryDirectory() as d:
+            src, book = make_source(Path(d)), make_book(Path(d))
+            locked = src / "docs" / "methodology"
+            locked.chmod(0)
+            try:
+                with self.assertRaises((sync_book.SyncError, OSError)):
+                    sync_book.sync(src, book)
+            finally:
+                locked.chmod(0o755)
+            self.assertEqual({"old.md"}, files(book))
+
 
 if __name__ == "__main__":
     unittest.main()

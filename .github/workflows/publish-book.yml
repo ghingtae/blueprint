@@ -28,23 +28,26 @@ jobs:
           ref: main
           path: src
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: ghingtae/blueprint-book
-          token: ${{ secrets.BOOK_TOKEN }}
-          path: book-out
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r src/requirements-docs.txt
       - run: mkdocs build --strict
         working-directory: src
+      # 책 레포는 공개라 토큰 없이 받는다. 쓰기 토큰은 마지막 push 단계에만 넘긴다.
+      - uses: actions/checkout@v4
+        with:
+          repository: ghingtae/blueprint-book
+          path: book-out
+          persist-credentials: false
       - run: python3 src/scripts/sync_book.py src book-out
       - name: commit and push
         working-directory: book-out
+        env:
+          BOOK_TOKEN: ${{ secrets.BOOK_TOKEN }}
         run: |
           git add -A
           if git diff --cached --quiet; then echo "바뀐 문서 없음"; exit 0; fi
           sha="$(git -C ../src rev-parse --short HEAD)"
           git -c user.name="blueprint-sync" -c user.email="blueprint-sync@users.noreply.github.com" commit -q -m "blueprint ${sha} 의 문서 동기화"
-          git push
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$BOOK_TOKEN" | base64 -w0)" push origin HEAD:main

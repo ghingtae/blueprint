@@ -50,7 +50,7 @@ def plan(src: Path) -> dict[str, Path]:
     if not (plain(docs, src) and docs.is_dir()):
         raise SyncError("docs 가 일반 폴더가 아니다")
     bad = []
-    for p in sorted(docs.rglob("*")):
+    for p in sorted(walk(docs)):
         rel = p.relative_to(src).as_posix()
         if p.is_symlink():
             bad.append(f"{rel} (심볼릭 링크)")
@@ -64,6 +64,15 @@ def plan(src: Path) -> dict[str, Path]:
     if bad:
         raise SyncError("docs 에 내보낼 수 없는 것이 있어 아무것도 내보내지 않았다: " + ", ".join(bad))
     return out
+
+
+def walk(top: Path):
+    """top 아래 모든 경로. rglob 과 달리 읽지 못한 폴더를 건너뛰지 않고 실패한다(빠진 문서가 공개본에서 지워지지 않게)."""
+    def fail(e: OSError):
+        raise SyncError(f"{e.filename} 를 읽지 못해 아무것도 내보내지 않았다: {e.strerror}")
+    for root, dirs, names in os.walk(top, onerror=fail):
+        for n in dirs + names:
+            yield Path(root) / n
 
 
 def same_or_inside(a: Path, b: Path) -> bool:
@@ -91,26 +100,36 @@ def sync(src: Path, dst: Path) -> int:
         for rel, p in files.items():
             (stage / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(p, stage / rel)
-        # 기존 내용은 같은 볼륨의 .git 안으로 옮겨 두었다가, 쓰기가 실패하면 되돌린다.
+        # 기존 내용은 같은 볼륨의 .git 안으로 옮겨 두었다가, 옮기기나 쓰기가 실패하면 되돌린다.
         # 되돌리기마저 실패하면 백업을 지우지 않고 위치를 알린다.
         backup = Path(tempfile.mkdtemp(prefix="sync-book-", dir=dst / ".git"))
-        old = [c for c in dst.iterdir() if c.name not in KEEP]
-        for c in old:
-            c.rename(backup / c.name)
+        moved: list[Path] = []
+
+        def put_back() -> None:
+            try:
+                for c in moved:
+                    (backup / c.name).rename(c)
+            except OSError as e:
+                raise SyncError(f"되돌리기가 실패했다. 이전 내용은 {backup} 에 있다: {e}") from e
+            backup.rmdir()
+
+        try:
+            for c in [c for c in dst.iterdir() if c.name not in KEEP]:
+                c.rename(backup / c.name)
+                moved.append(c)
+        except BaseException:
+            put_back()
+            raise
+        # 여기부터 책 폴더에는 .git 만 있다. 쓰다가 실패하면 새로 쓴 것을 지우고 되돌린다.
         try:
             for rel in files:
                 (dst / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(stage / rel, dst / rel)
         except BaseException:
-            try:
-                for c in dst.iterdir():
-                    if c.name not in KEEP:
-                        shutil.rmtree(c) if c.is_dir() and not c.is_symlink() else c.unlink()
-                for c in old:
-                    (backup / c.name).rename(c)
-            except OSError as e:
-                raise SyncError(f"쓰기와 되돌리기가 모두 실패했다. 이전 내용은 {backup} 에 있다: {e}") from e
-            backup.rmdir()
+            for c in dst.iterdir():
+                if c.name not in KEEP:
+                    shutil.rmtree(c) if c.is_dir() and not c.is_symlink() else c.unlink()
+            put_back()
             raise
         shutil.rmtree(backup)
     return len(files)
