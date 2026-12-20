@@ -34,7 +34,7 @@ claude plugin install bcode@blueprint
 
 ## 서비스 레포에 적용하기
 
-서비스 레포에 설정을 두면 그 레포에서 일하는 모든 사람이 같은 버전의 bcode 를 씁니다. 구조 검사는 레포 최상위의 `archcheck.toml` 을 보고 합니다. 이 파일이 없으면 저장 직후와 셸 명령 뒤의 구조 검사 훅은 아무것도 검사하지 않고 끝납니다. 보호 파일 차단은 이 파일과 상관없이 늘 동작합니다.
+서비스 레포에 설정을 두면 그 레포에서 일하는 모든 사람이 같은 버전의 bcode 를 씁니다. 구조 검사는 레포 최상위의 `archcheck.toml` 을 보고 합니다. 이 파일이 없으면 저장 직후와 셸 명령 뒤의 구조 검사 훅은 아무것도 검사하지 않고 끝납니다. 생성 코드 보호(A09)도 생성 코드 위치를 이 파일에서 읽으므로 동작하지 않습니다. `.env` 같은 비밀 파일과 Claude Code 설정 보호(A10)만 이 파일과 상관없이 늘 동작합니다.
 
 **새 레포.** `scripts/new_service.py` 에 `--with-claude-settings` 를 붙여 실행합니다. `archcheck.toml`, `CLAUDE.md`, CI 워크플로, `.claude/settings.json` 이 함께 만들어집니다. 인자와 순서는 `new-service` 스킬에 있습니다.
 
@@ -44,16 +44,28 @@ claude plugin install bcode@blueprint
 2. `templates/settings.json` 을 `.claude/settings.json` 으로 복사하고 `<조직>` 을 GitHub 조직 이름으로 바꿉니다.
 3. 레포 최상위에서 `python3 <blueprint>/archcheck/archcheck.py` 를 돌려 설정이 읽히는지 확인합니다.
 
-**팀원마다 한 번.** 레포에 설정을 커밋해도 팀원 컴퓨터에 플러그인이 저절로 내려받아지지는 않습니다(Claude Code 2.1.349 이후 동작). 처음 쓰는 컴퓨터에는 `blueprint` 마켓플레이스도 등록되어 있지 않습니다. 각 팀원은 레포를 받은 뒤 레포 폴더에서 한 번 실행합니다.
+**팀원마다 한 번.** 레포에 설정을 커밋해도 팀원 컴퓨터에 플러그인이 저절로 내려받아지지는 않습니다(Claude Code 2.1.349 이후 동작). 처음 쓰는 컴퓨터에는 `blueprint` 마켓플레이스도 등록되어 있지 않습니다. 각 팀원은 레포를 받은 뒤 레포 폴더에서 한 번 실행합니다. 마켓플레이스는 레포의 `.claude/settings.json` 에 적힌 `ref` 와 같은 태그로 고정해 등록해야 모두가 같은 버전을 씁니다.
 
 ```bash
-claude plugin marketplace add ghingtae/blueprint
+claude plugin marketplace add ghingtae/blueprint#v0.2.0
 claude plugin install bcode@blueprint --scope project
 ```
 
 이 설정은 마켓플레이스 `blueprint` 를 등록하고, `bcode@blueprint` 를 켜고, 비밀 파일을 읽지 못하게 하는 deny 규칙을 함께 넣습니다. `.claude/settings.json` 은 보호 파일이라 AI가 아니라 사람이 만듭니다.
 
-**예전 이름으로 켜 둔 레포.** v0.1.0 시절 설정은 `blueprint@blueprint` 를 켜고 `ref` 가 `v0.1.0` 입니다. 그 태그의 마켓플레이스에는 새 이름이 없으므로, 먼저 `.claude/settings.json` 의 `ref` 를 `v0.2.0` 으로 올리고 마켓플레이스를 갱신합니다(`claude plugin marketplace update blueprint`). 그러면 마켓플레이스의 `renames` 설정이 `blueprint@blueprint` 를 `bcode@blueprint` 로 옮깁니다.
+**예전 이름으로 켜 둔 레포.** v0.1.0 시절 설정은 `blueprint@blueprint` 를 켜고 `ref` 가 `v0.1.0` 입니다. 그 태그의 마켓플레이스에는 새 이름이 없고, 이미 등록된 마켓플레이스는 설정 파일의 `ref` 를 바꿔도 등록할 때의 태그를 계속 씁니다. 그래서 등록 자체를 새 태그로 바꿉니다.
+
+1. 레포의 `.claude/settings.json` 에서 `ref` 를 `v0.2.0` 으로, `enabledPlugins` 의 `blueprint@blueprint` 를 `bcode@blueprint` 로 바꿉니다.
+2. 각자 컴퓨터에서 등록된 태그를 확인합니다. `claude plugin marketplace list --json` 에서 `blueprint` 의 `ref` 를 봅니다.
+3. `ref` 가 `v0.2.0` 이 아니면 다시 등록하고 설치합니다.
+
+```bash
+claude plugin marketplace remove blueprint
+claude plugin marketplace add ghingtae/blueprint#v0.2.0
+claude plugin install bcode@blueprint --scope project
+```
+
+마켓플레이스에는 `renames` 로 `blueprint` 를 `bcode` 로 잇는 설정도 들어 있어, v0.2.0 이후 태그를 쓰는 동안 예전 이름이 남아 있으면 새 이름으로 옮겨집니다.
 
 ## 켜지면 일어나는 일
 
