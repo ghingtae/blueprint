@@ -1,0 +1,36 @@
+name: publish-book
+
+# 문서가 바뀌면 문서 묶음만 공개 레포 ghingtae/blueprint-book 으로 복사한다. 코드는 복사하지 않는다.
+# BOOK_TOKEN: blueprint-book 에만 Contents·Workflows 쓰기 권한이 있는 fine-grained 토큰.
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "rules/rules.toml", "mkdocs.yml", "docs_hooks.py", "requirements-docs.txt", "book/**", "scripts/sync_book.sh"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-docs.txt
+      - run: mkdocs build --strict
+      - uses: actions/checkout@v4
+        with:
+          repository: ghingtae/blueprint-book
+          token: ${{ secrets.BOOK_TOKEN }}
+          path: book-out
+      - run: scripts/sync_book.sh . book-out
+      - name: commit and push
+        working-directory: book-out
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo "바뀐 문서 없음"; exit 0; fi
+          git -c user.name="blueprint-sync" -c user.email="blueprint-sync@users.noreply.github.com" commit -q -m "blueprint ${GITHUB_SHA::7} 의 문서 동기화"
+          git push

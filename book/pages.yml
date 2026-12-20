@@ -1,9 +1,8 @@
-name: docs
+name: pages
 
 on:
   push:
     branches: [main]
-    paths: ["docs/**", "rules/rules.toml", "mkdocs.yml", "docs_hooks.py", "requirements-docs.txt", ".github/workflows/docs.yml"]
   workflow_dispatch:
 
 permissions:

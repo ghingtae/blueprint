@@ -2,7 +2,9 @@
 
 팀의 모든 서비스(AI, 프론트, 백엔드, 앱)가 같은 구조와 개발 규칙으로 지어지게 하는 레포입니다.
 
-**문서 사이트: <https://ghingtae.github.io/blueprint/>**
+**전자책 사이트(공개): <https://ghingtae.github.io/blueprint-book/>**
+
+이 레포는 비공개다. 코드는 여기에만 두고, 문서 묶음(`docs/`, `mkdocs.yml`, `docs_hooks.py`, `rules/rules.toml`)만 공개 레포 `ghingtae/blueprint-book` 으로 복사해 사이트로 배포한다. 문서는 여기서 고친다.
 
 | 들어 있는 것 | 위치 |
 |---|---|
@@ -11,7 +13,7 @@
 | 구조 검사기, Claude Code 훅·스킬·에이전트, 재사용 CI 워크플로 | `archcheck/`, `hooks/`, `skills/`, `agents/`, `.github/workflows/arch.yml` |
 | 새 서비스 시작 스크립트와 템플릿 | `scripts/new_service.py`, `templates/` |
 
-도구 사용법과 알려진 한계는 사이트의 [도구 안내](https://ghingtae.github.io/blueprint/harness/), 문서를 고치는 방법은 [고치는 방법](https://ghingtae.github.io/blueprint/contributing/)에 있습니다.
+도구 사용법과 알려진 한계는 사이트의 [도구 안내](https://ghingtae.github.io/blueprint-book/harness/), 문서를 고치는 방법은 [고치는 방법](https://ghingtae.github.io/blueprint-book/contributing/)에 있습니다.
 
 ```bash
 python3 -m unittest discover -s tests -v   # 검사기 테스트
