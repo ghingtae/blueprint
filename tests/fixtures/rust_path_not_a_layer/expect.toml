@@ -1,0 +1,3 @@
+violations = [
+  ["A08", "contexts/ordering/domain/Cargo.toml", 5],
+]

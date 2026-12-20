@@ -1,0 +1,9 @@
+contexts = ["ordering"]
+
+[[root]]
+path = "Sources"
+lang = "swift"
+
+[[root]]
+path = "Sources/core/rust"
+lang = "rust"

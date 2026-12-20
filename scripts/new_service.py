@@ -152,7 +152,6 @@ def main(argv: list[str] | None = None) -> int:
             with open(path, "xb") as f:
                 created.append(path)
                 f.write(data)
-            print(f"만듦 {path}")
     except OSError as e:
         left = []
         for path in reversed(created):
@@ -164,6 +163,8 @@ def main(argv: list[str] | None = None) -> int:
         if left:
             print(f"new_service: 지우지 못해 남은 파일: {', '.join(left)}", file=sys.stderr)
         return 1
+    for path in created:
+        print(f"만듦 {path}")
     if not a.with_claude_settings:
         print("남은 일: .claude/settings.json 은 보호 파일이라 사람이 만든다. 이 스크립트를 --with-claude-settings 로 다시 돌리거나 templates/settings.json 을 복사한다.")
     return ac.main(["--config", str(a.dir / "archcheck.toml")])

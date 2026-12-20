@@ -175,8 +175,8 @@ def load_config_from_text(text: str, path: Path, require_roots: bool = True) -> 
         raise ConfigError(f"{path.name} 에 [[root]] 가 없다")
     for a in roots:
         for b in roots:
-            if a is not b and a.lang == b.lang and b.path.is_relative_to(a.path):
-                raise ConfigError(f"[[root]] {a.lang} 루트 '{os.path.relpath(b.path, path.parent)}' 가 '{os.path.relpath(a.path, path.parent)}' 안에 겹친다. 파일이 어느 루트 소속인지 설정 순서로 갈리게 된다")
+            if a is not b and b.path.is_relative_to(a.path):
+                raise ConfigError(f"[[root]] 루트 '{os.path.relpath(b.path, path.parent)}' 가 '{os.path.relpath(a.path, path.parent)}' 안에 겹친다. 언어가 달라도 공통 폴더(core, app) 판정이 섞인다")
     return Config(path.parent, frozenset(contexts), tuple(generated), roots)
 
 
@@ -492,8 +492,9 @@ def parse_cargo(text: str, crate_dir: Path, cfg: Config, root: Root) -> list[Imp
             if "path" in spec:
                 dep_dir = (base / spec["path"]).resolve()
                 owner = next((r for r in cfg.roots if r.lang == "rust" and dep_dir.is_relative_to(r.path)), None)
-                if owner:
-                    out.append(Import(line, package, dep_dir.relative_to(owner.path).parts, names_symbol=False))
+                segs = dep_dir.relative_to(owner.path).parts if owner else ()
+                if locate_target(segs, cfg) is not None:
+                    out.append(Import(line, package, segs, names_symbol=False))
                     continue
             target = None if ("git" in spec or "registry" in spec) else rust_crate_target(package, cfg)
             if target:
