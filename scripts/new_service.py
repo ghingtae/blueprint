@@ -139,19 +139,30 @@ def main(argv: list[str] | None = None) -> int:
     except ac.ConfigError as e:
         print(f"new_service: 설정이 규칙에 맞지 않는다: {e}", file=sys.stderr)
         return 1
+    try:
+        encoded = {rel: text.encode("utf-8") for rel, text in files.items()}
+    except UnicodeEncodeError as e:
+        print(f"new_service: 입력에 UTF-8 로 쓸 수 없는 문자가 있어 아무것도 만들지 않았다: {e}", file=sys.stderr)
+        return 1
     created: list[Path] = []
     try:
-        for rel, text in files.items():
+        for rel, data in encoded.items():
             path = a.dir / rel
             path.parent.mkdir(parents=True, exist_ok=True)
-            with open(path, "x", encoding="utf-8") as f:
+            with open(path, "xb") as f:
                 created.append(path)
-                f.write(text)
+                f.write(data)
             print(f"만듦 {path}")
     except OSError as e:
+        left = []
         for path in reversed(created):
-            path.unlink(missing_ok=True)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                left.append(str(path))
         print(f"new_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: {e}", file=sys.stderr)
+        if left:
+            print(f"new_service: 지우지 못해 남은 파일: {', '.join(left)}", file=sys.stderr)
         return 1
     if not a.with_claude_settings:
         print("남은 일: .claude/settings.json 은 보호 파일이라 사람이 만든다. 이 스크립트를 --with-claude-settings 로 다시 돌리거나 templates/settings.json 을 복사한다.")

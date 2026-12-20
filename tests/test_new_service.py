@@ -44,6 +44,14 @@ class NewServiceTest(unittest.TestCase):
                 self.assertEqual(1, r.returncode, r.stdout)
                 self.assertEqual([], list(Path(d).iterdir()))
 
+    def test_text_that_cannot_be_utf8_leaves_nothing_behind(self):
+        with tempfile.TemporaryDirectory() as d:
+            args = list(ARGS)
+            args[args.index("--summary") + 1] = b"\xff"
+            r = subprocess.run(SCRIPT + [d] + args, capture_output=True)
+            self.assertEqual(1, r.returncode, r.stderr)
+            self.assertEqual([], list(Path(d).iterdir()))
+
     def test_requires_the_github_org(self):
         with tempfile.TemporaryDirectory() as d:
             args = ARGS[: ARGS.index("--org")]

@@ -13,6 +13,7 @@ import argparse
 import ast
 import fnmatch
 import json
+import os
 import re
 import subprocess
 import sys
@@ -172,6 +173,10 @@ def load_config_from_text(text: str, path: Path, require_roots: bool = True) -> 
         roots.append(Root(root_path, r["lang"], dict(r.get("alias", {})), python))
     if not roots:
         raise ConfigError(f"{path.name} 에 [[root]] 가 없다")
+    for a in roots:
+        for b in roots:
+            if a is not b and a.lang == b.lang and b.path.is_relative_to(a.path):
+                raise ConfigError(f"[[root]] {a.lang} 루트 '{os.path.relpath(b.path, path.parent)}' 가 '{os.path.relpath(a.path, path.parent)}' 안에 겹친다. 파일이 어느 루트 소속인지 설정 순서로 갈리게 된다")
     return Config(path.parent, frozenset(contexts), tuple(generated), roots)
 
 
