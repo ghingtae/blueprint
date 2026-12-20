@@ -21,12 +21,12 @@ def read_event() -> dict:
     return json.load(sys.stdin)
 
 
-def target_path(event: dict) -> Path | None:
+def target_paths(event: dict) -> list[Path]:
     ti = event.get("tool_input") or {}
     fp = ti.get("file_path") or ti.get("notebook_path") or ti.get("path")
     if not fp:
-        return None
+        return []
     p = Path(fp)
     if not p.is_absolute():
         p = Path(event.get("cwd") or ".") / p
-    return archcheck.on_disk_file(p)
+    return archcheck.file_ends(p)

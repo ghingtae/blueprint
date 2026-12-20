@@ -156,6 +156,12 @@ def on_disk_file(path: Path) -> Path:
     return parent / disk_name(parent, path.name)
 
 
+def file_ends(path: Path) -> list[Path]:
+    """파일 경로의 양 끝. 심볼릭 링크면 놓인 자리와 가리키는 대상이 둘 다 의미가 있다(보호는 둘 중 하나라도, 구조 검사는 둘 다)."""
+    here, there = on_disk_file(path), on_disk(path)
+    return [here] if here == there else [here, there]
+
+
 def disk_name(parent: Path, part: str) -> str:
     """parent 안에서 part 의 디스크 표기. 확인하다 파일시스템 오류(없는 경로, 권한, 순환 링크, 경합)가 나면 part 를 그대로 쓴다."""
     try:
@@ -825,7 +831,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", type=Path)
     a = ap.parse_args(argv)
     rules = load_rules()
-    files = [on_disk_file(f) for f in a.files] or None
+    files = [e for f in a.files for e in file_ends(f)] or None
     start = files[0].parent if files else Path.cwd()
     cfg_path = a.config.resolve() if a.config else find_config(start)
     if cfg_path is None:

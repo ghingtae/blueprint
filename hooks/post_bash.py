@@ -20,7 +20,7 @@ def changed_files(repo: Path) -> list[Path] | None:
     untracked = git("ls-files", "--others", "--exclude-standard")
     if not top or tracked is None or untracked is None:
         return None
-    return [ac.on_disk_file(Path(top[0]) / n) for n in sorted(set(tracked) | set(untracked))]
+    return [e for n in sorted(set(tracked) | set(untracked)) for e in ac.file_ends(Path(top[0]) / n)]
 
 
 def main() -> int:

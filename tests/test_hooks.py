@@ -64,6 +64,48 @@ class BashGuardTest(unittest.TestCase):
                 self.assertEqual(0, self.bash(command).returncode)
 
 
+class SymlinkGuardTest(unittest.TestCase):
+    """심볼릭 링크는 놓인 자리와 가리키는 대상을 모두 검사한다."""
+
+    def copy(self, d, name):
+        dst = Path(d) / name
+        shutil.copytree(FX / name, dst, symlinks=True)
+        return dst
+
+    def test_a_link_to_a_secret_file_is_blocked(self):
+        with tempfile.TemporaryDirectory() as d:
+            svc = self.copy(d, "python")
+            (svc / ".env").write_text("X=1\n")
+            (svc / "notes.txt").symlink_to(".env")
+            r = hook("PreToolUse", "Read", svc / "notes.txt", cwd=svc)
+            self.assertEqual(2, r.returncode, r.stderr)
+            self.assertIn("[A10]", r.stderr)
+
+    def test_editing_generated_code_through_a_link_is_blocked(self):
+        with tempfile.TemporaryDirectory() as d:
+            svc = self.copy(d, "typescript")
+            (svc / "src/ordering/adapter/outbound/model.ts").symlink_to("generated/types.ts")
+            r = hook("PreToolUse", "Edit", svc / "src/ordering/adapter/outbound/model.ts", cwd=svc)
+            self.assertEqual(2, r.returncode, r.stderr)
+            self.assertIn("[A09]", r.stderr)
+
+    def test_editing_through_a_link_checks_the_file_it_points_to(self):
+        with tempfile.TemporaryDirectory() as d:
+            svc = self.copy(d, "python")
+            (svc / "src/ordering/infrastructure/db.py").symlink_to("../domain/order.py")
+            r = hook("PostToolUse", "Edit", svc / "src/ordering/infrastructure/db.py", cwd=svc)
+            self.assertEqual(2, r.returncode, r.stderr)
+            self.assertIn("[A08]", r.stderr)
+
+    def test_a_broken_config_can_be_fixed_through_its_real_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            svc = self.copy(d, "config_generated_string")
+            (svc / "archcheck.toml").rename(svc / "service.toml")
+            (svc / "archcheck.toml").symlink_to("service.toml")
+            r = hook("PreToolUse", "Edit", svc / "service.toml", cwd=svc)
+            self.assertEqual(0, r.returncode, r.stderr)
+
+
 class PostEditTest(unittest.TestCase):
     def test_reports_violation_back_to_claude(self):
         r = hook("PostToolUse", "Edit", FX / "python/src/ordering/domain/order.py")
