@@ -22,6 +22,7 @@ FILES = {
     "docs_hooks.py": "docs_hooks.py",
     "requirements-docs.txt": "requirements-docs.txt",
     "rules/rules.toml": "rules/rules.toml",
+    "LICENSE": "LICENSE",
     "README.md": "book/README.md",
     ".gitignore": "book/gitignore",
     ".github/workflows/pages.yml": "book/pages.yml",

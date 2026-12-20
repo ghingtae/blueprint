@@ -91,12 +91,12 @@ class NewServiceTest(unittest.TestCase):
             self.assertEqual(1, new_service.main([d] + ARGS))
             self.assertEqual([], [p for p in Path(d).rglob("*") if p.is_file()])
 
-    def test_requires_the_github_org(self):
+    def test_without_org_points_at_the_public_blueprint(self):
         with tempfile.TemporaryDirectory() as d:
             args = ARGS[: ARGS.index("--org")]
             r = subprocess.run(SCRIPT + [d] + args, capture_output=True, text=True)
-            self.assertNotEqual(0, r.returncode)
-            self.assertEqual([], list(Path(d).iterdir()))
+            self.assertEqual(0, r.returncode, r.stderr)
+            self.assertIn("uses: ghingtae/blueprint/", (Path(d) / ".github/workflows/arch.yml").read_text())
 
     def test_never_overwrites_an_existing_repo(self):
         with tempfile.TemporaryDirectory() as d:

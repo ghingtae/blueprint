@@ -7,14 +7,14 @@ from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent
 SYNC = [sys.executable, str(HARNESS / "scripts" / "sync_book.py")]
-PUBLISHED = {"README.md", ".gitignore", ".github/workflows/pages.yml", "mkdocs.yml", "docs_hooks.py", "requirements-docs.txt", "rules/rules.toml"}
+PUBLISHED = {"README.md", ".gitignore", ".github/workflows/pages.yml", "mkdocs.yml", "docs_hooks.py", "requirements-docs.txt", "rules/rules.toml", "LICENSE"}
 
 
 def make_source(d: Path) -> Path:
     src = d / "src"
     for rel in ("docs", "book", "rules"):
         shutil.copytree(HARNESS / rel, src / rel)
-    for rel in ("mkdocs.yml", "docs_hooks.py", "requirements-docs.txt"):
+    for rel in ("mkdocs.yml", "docs_hooks.py", "requirements-docs.txt", "LICENSE"):
         shutil.copy(HARNESS / rel, src / rel)
     (src / "archcheck").mkdir()
     (src / "archcheck" / "archcheck.py").write_text("SECRET_CODE = 1\n")
