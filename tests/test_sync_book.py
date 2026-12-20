@@ -47,6 +47,10 @@ class SyncBookTest(unittest.TestCase):
             self.assertEqual(set(), {f for f in got - PUBLISHED if not f.startswith("docs/")})
             self.assertNotIn("old.md", got)
             self.assertFalse(any("archcheck" in f for f in got))
+            docs = {p.relative_to(src).as_posix() for p in (src / "docs").rglob("*") if p.is_file()}
+            self.assertTrue(docs and docs <= got, docs - got)
+            for f in docs:
+                self.assertEqual((src / f).read_bytes(), (book / f).read_bytes(), f)
             snapshot = {f: (book / f).read_bytes() for f in got}
             self.assertEqual(0, self.run_sync(src, book).returncode)
             self.assertEqual(snapshot, {f: (book / f).read_bytes() for f in files(book)})
@@ -98,6 +102,72 @@ class SyncBookTest(unittest.TestCase):
             r = self.run_sync(src, book)
             self.assertNotEqual(0, r.returncode)
             self.assertEqual(before, config.read_bytes())
+
+
+class SyncBookEdgeTest(unittest.TestCase):
+    def run_sync(self, src, book):
+        return subprocess.run(SYNC + [str(src), str(book)], capture_output=True, text=True)
+
+    def test_a_hidden_folder_inside_docs_stops_everything(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, book = make_source(Path(d)), make_book(Path(d))
+            (src / "docs" / ".private").mkdir()
+            (src / "docs" / ".private" / "memo.md").write_text("비공개 메모\n")
+            r = self.run_sync(src, book)
+            self.assertNotEqual(0, r.returncode)
+            self.assertIn(".private", r.stderr)
+            self.assertEqual({"old.md"}, files(book))
+
+    def test_a_linked_parent_folder_stops_everything(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, book = make_source(Path(d)), make_book(Path(d))
+            elsewhere = Path(d) / "elsewhere"
+            shutil.move(str(src / "book"), elsewhere)
+            (src / "book").symlink_to(elsewhere)
+            r = self.run_sync(src, book)
+            self.assertNotEqual(0, r.returncode)
+            self.assertEqual({"old.md"}, files(book))
+
+    def test_the_same_folder_in_other_case_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = make_source(Path(d))
+            subprocess.run(["git", "init", "-q", str(src)], check=True)
+            other = Path(d) / "SRC"
+            if not other.exists():
+                self.skipTest("대소문자를 구분하는 파일시스템")
+            self.assertNotEqual(0, self.run_sync(src, other).returncode)
+            self.assertTrue((src / "archcheck" / "archcheck.py").is_file())
+
+    def test_a_linked_git_folder_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, book = make_source(Path(d)), make_book(Path(d))
+            (book / ".git").rename(book / "metadata")
+            (book / ".git").symlink_to("metadata")
+            self.assertNotEqual(0, self.run_sync(src, book).returncode)
+            self.assertTrue((book / "metadata").is_dir())
+
+    def test_a_failed_write_puts_the_old_book_back(self):
+        sys.path.insert(0, str(HARNESS / "scripts"))
+        import sync_book
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            src, book = make_source(Path(d)), make_book(Path(d))
+            real = shutil.copyfile
+            writes = []
+
+            def flaky(a, b, *k, **kw):
+                if Path(b).is_relative_to(book.resolve()):
+                    writes.append(b)
+                    if len(writes) == 2:
+                        raise OSError("디스크 가득 참")
+                return real(a, b, *k, **kw)
+
+            with mock.patch.object(sync_book.shutil, "copyfile", flaky):
+                with self.assertRaises(OSError):
+                    sync_book.sync(src, book)
+            self.assertEqual({"old.md"}, files(book))
+            self.assertEqual([".git", "old.md"], sorted(p.name for p in book.iterdir()))
 
 
 if __name__ == "__main__":

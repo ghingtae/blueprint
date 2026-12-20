@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
@@ -32,38 +33,51 @@ class SyncError(Exception):
     pass
 
 
+def plain(p: Path, src: Path) -> bool:
+    """p 가 원본 안의 일반 경로인가. 실제 경로가 적힌 경로와 같으면 어느 단계에도 심볼릭 링크가 없다."""
+    return p.resolve() == p and p.is_relative_to(src)
+
+
 def plan(src: Path) -> dict[str, Path]:
-    """책 경로 → 원본 파일. 허락되지 않은 것이 있으면 SyncError."""
+    """책 경로 → 원본 파일. 허락되지 않은 것이 있으면 SyncError. src 는 resolve 된 경로다."""
     out = {}
     for dst_rel, src_rel in FILES.items():
         p = src / src_rel
-        if p.is_symlink() or not p.is_file():
-            raise SyncError(f"{src_rel} 가 일반 파일이 아니다(없거나 심볼릭 링크)")
+        if not (plain(p, src) and p.is_file()):
+            raise SyncError(f"{src_rel} 가 일반 파일이 아니다(없거나, 그 경로 어딘가가 심볼릭 링크)")
         out[dst_rel] = p
     docs = src / "docs"
-    if docs.is_symlink() or not docs.is_dir():
+    if not (plain(docs, src) and docs.is_dir()):
         raise SyncError("docs 가 일반 폴더가 아니다")
     bad = []
     for p in sorted(docs.rglob("*")):
         rel = p.relative_to(src).as_posix()
         if p.is_symlink():
             bad.append(f"{rel} (심볼릭 링크)")
+        elif any(part.startswith(".") for part in p.relative_to(docs).parts):
+            bad.append(f"{rel} (숨김 경로)")
         elif p.is_file():
-            if p.suffix.lower() in DOC_SUFFIXES and not p.name.startswith("."):
+            if p.suffix.lower() in DOC_SUFFIXES:
                 out[rel] = p
             else:
                 bad.append(rel)
     if bad:
-        raise SyncError("docs 에 문서·그림이 아닌 것이 있어 아무것도 내보내지 않았다: " + ", ".join(bad))
+        raise SyncError("docs 에 내보낼 수 없는 것이 있어 아무것도 내보내지 않았다: " + ", ".join(bad))
     return out
 
 
+def same_or_inside(a: Path, b: Path) -> bool:
+    """a 가 b 와 같은 폴더이거나 b 안에 있는가. 대소문자를 구분하지 않는 볼륨에서도 실제 폴더로 비교한다."""
+    return any(x.exists() and os.path.samefile(x, b) for x in (a, *a.parents))
+
+
 def check_destination(src: Path, dst: Path) -> None:
-    if dst == src or src.is_relative_to(dst) or dst.is_relative_to(src):
+    if same_or_inside(dst, src) or same_or_inside(src, dst):
         raise SyncError(f"책 폴더 {dst} 가 원본 {src} 와 같거나 서로 안에 있다")
-    if not (dst / ".git").is_dir():
-        raise SyncError(f"책 폴더 {dst} 가 git 레포가 아니다")
-    links = [p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_symlink() and not p.relative_to(dst).parts[0] in KEEP]
+    git = dst / ".git"
+    if git.is_symlink() or not git.is_dir():
+        raise SyncError(f"책 폴더 {dst} 의 .git 이 일반 폴더가 아니다")
+    links = [p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_symlink() and p.relative_to(dst).parts[0] not in KEEP]
     if links:
         raise SyncError("책 폴더에 심볼릭 링크가 있어 따라 쓰지 않는다: " + ", ".join(links))
 
@@ -77,13 +91,28 @@ def sync(src: Path, dst: Path) -> int:
         for rel, p in files.items():
             (stage / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(p, stage / rel)
-        for child in dst.iterdir():
-            if child.name in KEEP:
-                continue
-            shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
-        for rel in files:
-            (dst / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(stage / rel, dst / rel)
+        # 기존 내용은 같은 볼륨의 .git 안으로 옮겨 두었다가, 쓰기가 실패하면 되돌린다.
+        # 되돌리기마저 실패하면 백업을 지우지 않고 위치를 알린다.
+        backup = Path(tempfile.mkdtemp(prefix="sync-book-", dir=dst / ".git"))
+        old = [c for c in dst.iterdir() if c.name not in KEEP]
+        for c in old:
+            c.rename(backup / c.name)
+        try:
+            for rel in files:
+                (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(stage / rel, dst / rel)
+        except BaseException:
+            try:
+                for c in dst.iterdir():
+                    if c.name not in KEEP:
+                        shutil.rmtree(c) if c.is_dir() and not c.is_symlink() else c.unlink()
+                for c in old:
+                    (backup / c.name).rename(c)
+            except OSError as e:
+                raise SyncError(f"쓰기와 되돌리기가 모두 실패했다. 이전 내용은 {backup} 에 있다: {e}") from e
+            backup.rmdir()
+            raise
+        shutil.rmtree(backup)
     return len(files)
 
 
