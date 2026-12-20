@@ -12,5 +12,3 @@ jobs:
       harness_repo: <조직>/blueprint
       harness_ref: v0.2.0
       contract_generate: ""
-    secrets:
-      harness_token: ${{ secrets.BLUEPRINT_TOKEN }}

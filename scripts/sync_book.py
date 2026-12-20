@@ -1,4 +1,4 @@
-"""비공개 blueprint 에서 공개 전자책 레포(blueprint-book)로 문서만 내보낸다.
+"""blueprint 에서 전자책 레포(blueprint-book)로 문서만 내보낸다.
 
 사용법: python3 scripts/sync_book.py <blueprint 레포> <blueprint-book 작업 폴더>
 

@@ -1,10 +1,10 @@
 # 고치는 방법
 
-이 전자책의 원본은 비공개 레포 `ghingtae/blueprint`의 `docs/` 폴더에 있습니다. 코드는 공개하지 않고 문서만 공개 레포 [`ghingtae/blueprint-book`](https://github.com/ghingtae/blueprint-book)으로 복사해 사이트로 만듭니다. 원본의 `main`에 변경이 들어가면 몇 분 뒤 이 사이트에 반영됩니다.
+이 전자책의 원본은 레포 [`ghingtae/blueprint`](https://github.com/ghingtae/blueprint)의 `docs/` 폴더에 있습니다. 문서만 레포 [`ghingtae/blueprint-book`](https://github.com/ghingtae/blueprint-book)으로 복사해 사이트로 만듭니다. 원본의 `main`에 변경이 들어가면 몇 분 뒤 이 사이트에 반영됩니다.
 
-## 바로 고치기 (원본 레포 권한이 있는 사람)
+## 바로 고치기
 
-1. 고칠 페이지에서 제목 오른쪽의 연필 버튼을 누릅니다. 비공개 레포의 편집 화면이 열립니다.
+1. 고칠 페이지에서 제목 오른쪽의 연필 버튼을 누릅니다. 원본 레포의 편집 화면이 열립니다. 권한이 없으면 GitHub 가 내 계정으로 복사본(fork)을 만들고 수정 제안(Pull Request)을 보내게 해 줍니다.
 2. 고치고 **Commit changes**를 누릅니다.
 3. 몇 분 뒤 사이트를 새로 고치면 반영돼 있습니다.
 

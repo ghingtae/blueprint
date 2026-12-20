@@ -4,8 +4,7 @@ bcode 는 blueprint 의 구조를 AI가 지키게 하는 Claude Code 플러그�
 
 ## 전제
 
-- 비공개 레포 `ghingtae/blueprint` 에 읽기 권한이 있어야 합니다.
-- 터미널에서 `gh auth login` 으로 GitHub 에 로그인해 둡니다. Claude Code 가 이 git 자격 증명으로 비공개 레포를 내려받습니다.
+- 레포 `ghingtae/blueprint` 는 공개 레포라 따로 권한이나 로그인이 필요 없습니다.
 - 검사기를 돌리려면 Python 3.11 이상이 필요합니다. TypeScript 서비스는 Node.js 도 필요합니다.
 
 ## 설치

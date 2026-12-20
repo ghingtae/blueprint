@@ -8,7 +8,7 @@
 
 **전자책 사이트(공개): <https://ghingtae.github.io/blueprint-book/>**
 
-이 레포는 비공개다. 코드는 여기에만 두고, 문서 묶음(`docs/`, `mkdocs.yml`, `docs_hooks.py`, `rules/rules.toml`)만 공개 레포 `ghingtae/blueprint-book` 으로 복사해 사이트로 배포한다. 문서는 여기서 고친다.
+문서 원본은 이 레포의 `docs/` 에 있고, 문서 묶음(`docs/`, `mkdocs.yml`, `docs_hooks.py`, `rules/rules.toml`)을 레포 `ghingtae/blueprint-book` 으로 복사해 사이트로 배포한다. 문서는 여기서 고친다. 라이선스는 MIT 다.
 
 | 들어 있는 것 | 위치 |
 |---|---|

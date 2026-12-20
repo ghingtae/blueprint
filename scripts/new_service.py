@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """새 서비스 레포를 팀 공통 구조로 시작한다.
 
-    new_service.py DIR --name slc-web --summary "학원 콘솔" --lang typescript --root src \
+    new_service.py DIR --name shop-web --summary "온라인 상점 웹" --lang typescript --root src \
         --context academy=학원과 소속 --context report=리포트 [--alias @/=] [--python 3.12] \
         [--generated "src/*/adapter/outbound/generated/**"] --org <GitHub 조직> [--harness-ref v0.2.0] \
         [--with-claude-settings]
