@@ -51,12 +51,8 @@ def plan(src: Path) -> dict[str, Path]:
     if not (plain(docs, src) and docs.is_dir()):
         raise SyncError("docs 가 일반 폴더가 아니다")
     bad = []
-    for p in sorted(walk(docs)):
+    for p, mode in walk(docs):
         rel = p.relative_to(src).as_posix()
-        try:
-            mode = os.lstat(p).st_mode
-        except OSError as e:
-            raise SyncError(f"{rel} 의 종류를 읽지 못해 아무것도 내보내지 않았다: {e.strerror}") from e
         if stat.S_ISLNK(mode):
             bad.append(f"{rel} (심볼릭 링크)")
         elif any(part.startswith(".") for part in p.relative_to(docs).parts):
@@ -73,20 +69,21 @@ def plan(src: Path) -> dict[str, Path]:
     return out
 
 
-def walk(top: Path):
-    """top 아래 모든 경로. 폴더 목록과 종류를 직접 읽고, 어떤 읽기 오류든 실패로 끝낸다.
+def walk(top: Path, skip: frozenset[str] = frozenset()):
+    """top 아래 모든 (경로, lstat 모드). 폴더 목록과 종류를 직접 한 번만 읽고, 어떤 읽기 오류든 실패로 끝낸다.
+    호출자는 이 모드를 그대로 쓴다. 다시 조회하면 그 사이의 오류가 판정을 바꿀 수 있다.
     rglob 과 os.walk 는 읽지 못한 폴더나 종류를 판별하지 못한 항목을 조용히 건너뛰어, 빠진 문서가 공개본에서 지워질 수 있다."""
     try:
-        names = sorted(os.listdir(top))
+        names = sorted(n for n in os.listdir(top) if n not in skip)
     except OSError as e:
         raise SyncError(f"{top} 를 읽지 못해 아무것도 내보내지 않았다: {e.strerror}") from e
     for name in names:
         p = top / name
-        yield p
         try:
             mode = os.lstat(p).st_mode
         except OSError as e:
             raise SyncError(f"{p} 의 종류를 읽지 못해 아무것도 내보내지 않았다: {e.strerror}") from e
+        yield p, mode
         if stat.S_ISDIR(mode):
             yield from walk(p)
 
@@ -102,8 +99,7 @@ def check_destination(src: Path, dst: Path) -> None:
     git = dst / ".git"
     if git.is_symlink() or not git.is_dir():
         raise SyncError(f"책 폴더 {dst} 의 .git 이 일반 폴더가 아니다")
-    tops = [dst / n for n in sorted(os.listdir(dst)) if n not in KEEP]
-    links = [p.relative_to(dst).as_posix() for t in tops for p in (t, *(walk(t) if t.is_dir() and not t.is_symlink() else ())) if p.is_symlink()]
+    links = [p.relative_to(dst).as_posix() for p, mode in walk(dst, skip=frozenset(KEEP)) if stat.S_ISLNK(mode)]
     if links:
         raise SyncError("책 폴더에 심볼릭 링크가 있어 따라 쓰지 않는다: " + ", ".join(links))
 
