@@ -41,7 +41,7 @@ claude plugin install bcode@blueprint
 
 1. `templates/archcheck.toml` 을 레포 최상위에 복사하고, 소스 루트(`[[root]]`)와 컨텍스트 목록(`contexts`)을 그 레포에 맞게 적습니다. 기존 코드를 구조에 맞게 옮기는 일은 `rebuild-service` 스킬이 안내합니다.
 2. `templates/settings.json` 을 `.claude/settings.json` 으로 복사하고 `<조직>` 을 `ghingtae` 로 바꿉니다.
-3. `templates/arch.yml` 을 `.github/workflows/arch.yml` 로 복사하고 `<조직>` 을 `ghingtae` 로 바꿉니다. CI 가 같은 검사기로 머지를 막습니다.
+3. `templates/arch.yml` 을 `.github/workflows/arch.yml` 로 복사하고 `<조직>` 을 `ghingtae` 로 바꿉니다. 이것만으로는 검사가 돌기만 하고 머지를 막지는 않습니다. GitHub 레포 설정의 브랜치 보호 규칙(또는 ruleset)에서 `main`(과 `develop`)에 이 워크플로의 검사를 필수 상태 검사로 지정해야, 검사에 실패한 PR 을 머지할 수 없습니다.
 4. 레포 최상위에서 `python3 <blueprint>/archcheck/archcheck.py` 를 돌려 설정이 읽히는지 확인합니다.
 
 **blueprint 를 포크해 쓰는 경우.** 네 곳을 모두 포크의 계정과 태그로 맞춥니다. 하나라도 원본을 가리키면 CI 와 각자의 Claude Code 가 서로 다른 검사기를 씁니다.
