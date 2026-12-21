@@ -29,7 +29,7 @@ sys.path.insert(0, str(HARNESS / "archcheck"))
 import archcheck as ac  # noqa: E402
 
 # tsc 의 isWhiteSpaceSingleLine 이 공백으로 보는 글자 전부.
-SPACES = [" ", "\t", "\v", "\f", "\u0085", " ", " ", *(chr(c) for c in range(0x2000, 0x200C)), " ", " ", "　", "﻿"]
+SPACES = [" ", "\t", "\v", "\f", "\u0085", "\xa0", "\u1680", *(chr(c) for c in range(0x2000, 0x200C)), "\u202f", "\u205f", "\u3000", "\ufeff"]
 KINDS = {
     "낱말": ["import", "export", "require", "from", "as", "type", "defer", "typeof", "default", "X", "a", "x.", "T", "imports", "ximport", "9import", "0ximport", "1nimport"],
     "호출": ["import(", "import('m1')", 'import("m2")', "import(`m3`)", "require(", "require('m5')", "import.meta", "import.defer('m10')", "new require('m11')"],
@@ -43,7 +43,7 @@ KINDS = {
     "따옴표": ["'", '"', "`", "${", "'m6'", '"m7"', "`m8`", "it's"],
     "괄호": ["(", ")", "{", "}", "[", "]"],
     "공백": [" ", " ", " ", " ", *SPACES],
-    "줄 끝": ["\n * ", "\n * ", "\n", "\r * ", "\r\n * ", "  * ", " ", "  * ", "*"],
+    "줄 끝": ["\n * ", "\n * ", "\n", "\r * ", "\r\n * ", "\u2028 * ", "\u2029", "  * ", "*"],
     "주석과 정규식": ["//", "// it's", "/", "/'/", "\n=======\n", "\n>>>>>>> x\n", "\n<<<<<<< x\n", "\n||||||| x\n"],
     "이스케이프": ["\\", "\\\n", "\\u0069mport", "\\u{69}mport", "\\u0072equire", "ex\\u0070ort", "fr\\u006fm", "\\u{6d}", "\\x6d", "\\0", "\\u00", "\\u{D83D}", "\\uDE00", "\\uD83D", "\\u{DE00}", "\\u{1F600}", "\\u{000061}"],
     "연산자": [".", "|", "=", "=>", ":", "?", "-", "+", "<div>", "</div>"],
