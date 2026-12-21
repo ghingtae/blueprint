@@ -283,6 +283,7 @@ impl<'c, 'p> Run<'c, 'p> {
         let read = match kind {
             SourceFile::Text(kind) => self.checker.syntax.facts(kind, &text),
             SourceFile::Script => {
+                // 글은 컴파일러가 파일에서 직접 읽는다. 위에서 읽은 것은 UTF-8 이 아닌 파일을 Python 판처럼 A12 로 알리는 데만 쓴다.
                 // 전체 검사와 파일 지정 검사는 루트의 파일을 먼저 한 번에 읽어 둔다. 그때 실행이 실패했으면 이 파일만 다시 묻는다.
                 self.read_scripts(index, std::slice::from_ref(file));
                 match self.scripts.get(file) {
