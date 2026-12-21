@@ -172,14 +172,14 @@ class TypeScriptCompilerTest(unittest.TestCase):
         self.assertIn("불러오지 못해", error)
         self.assertIn("boom", error)
 
-    def load_failure(self, index: str | None, main: str = "index.js", below: str = "") -> str:
+    def load_failure(self, index: str | None, manifest: dict | None = None, below: str = "") -> str:
         """typescript 패키지가 이렇게 깨진 자리를 blueprint 로 두고 돌린 도구 오류. below 는 찾기 시작할 하위 폴더다."""
         import tempfile
 
         with tempfile.TemporaryDirectory() as d:
             package = Path(d) / "node_modules" / "typescript"
             package.mkdir(parents=True)
-            (package / "package.json").write_text(json.dumps({"name": "typescript", "main": main}))
+            (package / "package.json").write_text(json.dumps({"name": "typescript", **(manifest or {"main": "index.js"})}))
             if index is not None:
                 (package / "index.js").write_text(index)
             harness = Path(d) / below
@@ -199,10 +199,14 @@ class TypeScriptCompilerTest(unittest.TestCase):
         error = self.load_failure("throw Object.create(null);\n")
         self.assertTrue(error.startswith("typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: <package>/index.js: "), error)
 
-    def test_a_package_that_fails_to_resolve_is_reported_at_the_package(self):
-        """16차 리뷰 4번. 찾기 시작한 폴더(두 판이 다르다)가 아니라 패키지의 자리를 알린다."""
-        error = self.load_failure(None, "./missing_entry.js", "below")
-        self.assertTrue(error.startswith("typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: <package>: Cannot find module"), error)
+    def test_a_package_that_fails_to_resolve_is_reported_the_same_from_any_base(self):
+        """16차 리뷰 4번, 17차 리뷰 5번. 찾기 시작한 폴더(두 판이 다르다)나 짐작한 자리가 아니라 고정 표기를 붙인다. 패키지의 자리는 node 의 말에 있다."""
+        for manifest in ({"main": "./missing_entry.js"}, {"exports": "./missing.js"}, {"exports": {"./other": "./other.js"}}):
+            with self.subTest(manifest=manifest):
+                error = self.load_failure(None, manifest=manifest, below="below")
+                self.assertTrue(error.startswith("typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: require.resolve('typescript'): "), error)
+                self.assertIn("<package>/", error)
+                self.assertNotIn("below", error)
 
     GARBLED = "TypeScript 컴파일러의 출력이 약속한 꼴이 아니다"
     OK = '{"imports":[[1,"pg"]],"diagnostics":[],"emptyCatches":[2]}'

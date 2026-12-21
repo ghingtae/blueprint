@@ -487,17 +487,29 @@ mod tests {
         assert!(why.contains("불러오지 못해"), "{why}");
     }
 
-    /// 16차 리뷰 4번. 찾다가 실패하면 찾기 시작한 폴더가 아니라 패키지의 자리를 알린다. 두 판은 첫 폴더가 다르다.
+    /// 16차 리뷰 4번, 17차 리뷰 5번. 찾다가 실패하면 node 의 말 앞에 고정 표기를 붙인다. 찾기 시작한 폴더(두 판이 다르다)나
+    /// `e.path` 로 짐작한 자리를 적지 않는다. 패키지의 자리는 node 의 말에 있다.
     #[test]
-    fn a_package_that_fails_to_resolve_is_reported_at_the_package() {
-        let broken = a_package_whose_index_is("");
-        let package = broken.path().join("node_modules").join("typescript");
-        std::fs::write(package.join("package.json"), r#"{"name":"typescript","main":"./missing_entry.js"}"#).unwrap();
-        std::fs::remove_file(package.join("index.js")).unwrap();
-        let below = broken.path().join("below");
-        std::fs::create_dir(&below).unwrap();
-        let why = load_failure(broken.path(), &below);
-        assert!(why.contains(&format!("{}: ", package.display())), "{why}");
+    fn a_package_that_fails_to_resolve_is_reported_the_same_from_any_base() {
+        for manifest in [
+            r#"{"name":"typescript","main":"./missing_entry.js"}"#,
+            r#"{"name":"typescript","exports":"./missing.js"}"#,
+            r#"{"name":"typescript","exports":{"./other":"./other.js"}}"#,
+        ] {
+            let broken = a_package_whose_index_is("");
+            let package = broken.path().join("node_modules").join("typescript");
+            std::fs::write(package.join("package.json"), manifest).unwrap();
+            std::fs::remove_file(package.join("index.js")).unwrap();
+            let below = broken.path().join("below");
+            std::fs::create_dir(&below).unwrap();
+            let why = load_failure(broken.path(), &below);
+            assert!(
+                why.starts_with("typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: require.resolve('typescript'): ")
+                    && why.contains(&package.display().to_string())
+                    && !why.contains(&below.display().to_string()),
+                "{manifest}: {why}"
+            );
+        }
     }
 
     const OK: &str = r#"{"imports":[[1,"pg"]],"diagnostics":[],"emptyCatches":[2]}"#;

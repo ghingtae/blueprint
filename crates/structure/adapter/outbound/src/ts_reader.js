@@ -10,7 +10,6 @@
 // 짝 없는 서로게이트(Rust 판의 문자열이 담지 못한다)는 message 에 없다. version 에 있으면 꼴이 아니다.
 // 파일 결과의 글에 있으면, 응답 전체가 꼴에 맞을 때에 한해 그 파일만 읽지 못한 것(A12)이다.
 const fs = require("fs");
-const path = require("path");
 const bases = process.argv.slice(1);
 // 던진 값의 첫 줄. 문자열로 바꾸지 못하는 값도 있다. 짝 없는 서로게이트는 Rust 판이 담지 못해 U+FFFD 로 바꾼다.
 const firstLine = e => {
@@ -27,8 +26,8 @@ for (const base of bases) {
     found = require.resolve("typescript", { paths: [base] });
   } catch (e) {
     if (e.code === "MODULE_NOT_FOUND" && firstLine(e) === "Cannot find module 'typescript'") continue;
-    // 패키지를 찾았지만 그 package.json 이 가리키는 파일이 없으면 e.path 가 그 package.json 이다. 두 판은 첫 base 가 달라 패키지의 자리를 알린다.
-    broken = `${typeof e.path === "string" ? path.dirname(e.path) : base}: ${firstLine(e)}`;
+    // 패키지를 찾았지만 진입점을 정하지 못했다. 자리는 node 의 말에 있다. base(두 판이 다르다)나 e.path(경우마다 다르다)로 적지 않는다.
+    broken = `require.resolve('typescript'): ${firstLine(e)}`;
     break;
   }
   try {
