@@ -15,8 +15,6 @@ use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 
-use crate::js_depth;
-
 /// 이보다 깊은 괄호 중첩은 타입 파서에 넘기지 않는다. 소스 본문의 한도와 같다.
 const MAX_TYPE_DEPTH: usize = 1000;
 
@@ -73,10 +71,10 @@ pub(crate) fn read(content: &str, base: usize) -> JsDoc {
     reader.found
 }
 
-/// 줄 처음의 공백과 `*` 하나를 같은 길이의 공백으로 바꾼다. 위치가 원본과 그대로 맞는다.
+/// 줄 처음의 공백과 `*` 하나를 같은 길이의 공백으로 바꾼다. 위치가 원본과 그대로 맞는다. 줄은 ECMAScript 의 줄 끝 글자 넷에서 갈린다.
 fn blank_line_prefixes(content: &str) -> String {
     let mut out = String::with_capacity(content.len());
-    for (i, line) in content.split_inclusive('\n').enumerate() {
+    for (i, line) in content.split_inclusive(['\n', '\r', '\u{2028}', '\u{2029}']).enumerate() {
         let rest = line.trim_start_matches([' ', '\t']);
         let indent = line.len() - rest.len();
         let star = usize::from(rest.starts_with('*') && (i > 0 || indent == 0));
@@ -253,16 +251,17 @@ impl<'t> Reader<'t> {
             if NAME_FIRST_TAGS.contains(&name) {
                 let name_end = self.name_end(first, end);
                 if self.byte(first) == Some(b'[') {
-                    // `[이름 = 기본값]` 의 기본값은 식이다. 괄호 짝만 본다.
-                    match name_end.and_then(|close| unbalanced(self.slice(first + 1, close - 1))) {
+                    // `[이름 = 기본값]` 의 기본값은 식이다. 괄호 짝만 본다. `<` 와 `>` 는 비교 연산자라 세지 않는다.
+                    match name_end.and_then(|close| unbalanced(self.slice(first + 1, close - 1), Angles::Operators)) {
                         Some((at, message)) => self.error(first + 1 + at, message),
                         None if name_end.is_none() => self.error(first, "JSDoc 매개변수 이름의 `[` 가 닫히지 않았다"),
                         None => {}
                     }
                 }
+                // 타입은 이름 다음 줄에서 시작해도 된다. `{@link ...}` 는 타입이 아니다.
                 checked_brace = name_end
                     .map(|after_name| self.skip_space(after_name))
-                    .filter(|at| *at < end && self.byte(*at) == Some(b'{'));
+                    .filter(|at| self.byte(*at) == Some(b'{') && self.byte(*at + 1) != Some(b'@'));
             }
         }
         while let Some(byte) = self.byte(i) {
@@ -293,7 +292,9 @@ impl<'t> Reader<'t> {
     /// `from..end` 에서 매개변수 이름이 끝나는 위치. `[이름 = 기본값]` 은 닫는 `]` 까지가 이름이다.
     fn name_end(&self, from: usize, end: usize) -> Option<usize> {
         if self.byte(from) != Some(b'[') {
-            return (from..end).find(|at| self.space_at(*at).is_some() || self.byte(*at) == Some(b'{'));
+            // 이름이 줄 끝까지면 거기서 끝난다. 이름이 없으면(`from == end`) 뒤의 `{` 를 타입으로 보지 않는다.
+            let stop = (from..end).find(|at| self.space_at(*at).is_some() || self.byte(*at) == Some(b'{'));
+            return stop.or((from < end).then_some(end));
         }
         let mut depth = 0usize;
         let mut i = from;
@@ -358,10 +359,16 @@ impl<'t> Reader<'t> {
                     None => return self.line_end(i),
                 },
                 b'@' if self.tag_at(i).is_some() => return i,
-                // 괄호 밖의 `,` 와 조건부 타입 밖의 `:` 는 타입을 끝낸다(`@type Foo: 설명`). 뒤에 공백이 오는 `.` 도 그렇다.
+                // 괄호 밖의 `,` 와 조건부 타입 밖의 `:` 는 타입을 끝낸다(`@type Foo: 설명`).
                 b',' if depth == 0 => return i,
                 b':' if depth == 0 && !self.in_conditional(start, i) => return i,
-                b'.' if depth == 0 && self.space_at(i + 1).is_some() => return i,
+                // 뒤에 공백이 오는 `.` 은 다음 낱말이 이름이면 산문의 마침표로 본다(tsc 는 `Foo.설명` 으로 읽어 오류를 내지 않는다).
+                // 이름이 오지 않으면 tsc 가 Identifier expected 로 거절하므로 점까지 타입에 넣어 파서가 거절하게 한다.
+                b'.' if depth == 0 && self.space_at(i + 1).is_some() => {
+                    let next = self.byte(self.skip_space(i + 1));
+                    let name_follows = next.is_some_and(|b| b.is_ascii_alphabetic() || matches!(b, b'_' | b'$') || b >= 0x80);
+                    return if name_follows { i } else { i + 1 };
+                }
                 b'(' | b'[' | b'{' | b'<' => depth += 1,
                 b'>' if i.checked_sub(1).and_then(|p| self.byte(p)) == Some(b'=') => {}
                 b')' | b']' | b'}' | b'>' => depth = depth.saturating_sub(1),
@@ -411,11 +418,11 @@ fn type_error(expr: &str) -> Option<(usize, String)> {
     if expr.trim().is_empty() {
         return Some((0, "JSDoc 타입 식이 비었다".into()));
     }
-    if let Some(error) = unbalanced(expr) {
+    if let Some(error) = unbalanced(expr, Angles::Brackets) {
         return Some(error);
     }
     // 템플릿 리터럴 타입의 `${...}` 안은 `unbalanced` 가 문자열로 보고 세지 않는다.
-    if let Some(at) = js_depth::too_deep(expr, MAX_TYPE_DEPTH) {
+    if let Some(at) = too_deep(expr) {
         return Some((at, too_deep_message()));
     }
     let jsdoc_only = expr.contains(['?', '!', '*'])
@@ -440,8 +447,88 @@ fn too_deep_message() -> String {
     format!("JSDoc 타입 식의 괄호가 {MAX_TYPE_DEPTH}겹 넘게 중첩돼 해석하지 않는다")
 }
 
-/// 괄호 짝이 맞지 않는 자리. 한도보다 깊은 중첩도 여기서 거절한다(`<` 까지 센다).
-fn unbalanced(expr: &str) -> Option<(usize, String)> {
+/// 템플릿 리터럴 타입의 `${...}` 안까지 센 괄호 중첩이 한도를 넘는 첫 위치. `(`, `[`, `{`, `<`, `${` 를 센다.
+/// 닫는 괄호는 짝이 맞을 때만 한 겹을 내린다. 짝이 맞지 않는 닫는 괄호로 깊이를 얕게 보이게 할 수 없다.
+fn too_deep(expr: &str) -> Option<usize> {
+    let bytes = expr.as_bytes();
+    // 열린 것들. `$` 는 템플릿의 `${` 다. 닫히면 템플릿 글로 돌아간다.
+    let mut open: Vec<u8> = Vec::new();
+    let template_text = |from: usize, open: &mut Vec<u8>| {
+        let mut i = from;
+        while let Some(&byte) = bytes.get(i) {
+            match byte {
+                b'\\' => i += 1,
+                b'`' => return i + 1,
+                b'$' if bytes.get(i + 1) == Some(&b'{') => {
+                    open.push(b'$');
+                    return i + 2;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        i
+    };
+    let mut i = 0;
+    while let Some(&byte) = bytes.get(i) {
+        match byte {
+            b'"' | b'\'' => {
+                i += 1;
+                while let Some(&inner) = bytes.get(i).filter(|inner| **inner != byte) {
+                    i += if inner == b'\\' { 2 } else { 1 };
+                }
+            }
+            b'`' => {
+                i = template_text(i + 1, &mut open);
+                if open.len() > MAX_TYPE_DEPTH {
+                    return Some(i.saturating_sub(1));
+                }
+                continue;
+            }
+            b'(' | b'[' | b'{' | b'<' => open.push(byte),
+            b'>' if i.checked_sub(1).and_then(|before| bytes.get(before)) == Some(&b'=') => {}
+            b')' | b']' | b'>' => {
+                let want = match byte {
+                    b')' => b'(',
+                    b']' => b'[',
+                    _ => b'<',
+                };
+                if open.last() == Some(&want) {
+                    open.pop();
+                }
+            }
+            b'}' => match open.last() {
+                Some(b'$') => {
+                    open.pop();
+                    i = template_text(i + 1, &mut open);
+                    continue;
+                }
+                Some(b'{') => {
+                    open.pop();
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        if open.len() > MAX_TYPE_DEPTH {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// `<` 와 `>` 를 무엇으로 볼 것인가.
+#[derive(Clone, Copy, PartialEq)]
+enum Angles {
+    /// 타입 식. 짝이 맞아야 하는 괄호다.
+    Brackets,
+    /// 식. 비교 연산자다.
+    Operators,
+}
+
+/// 괄호 짝이 맞지 않는 자리. 한도보다 깊은 중첩도 여기서 거절한다.
+fn unbalanced(expr: &str, angles: Angles) -> Option<(usize, String)> {
     let bytes = expr.as_bytes();
     let mut open: Vec<u8> = Vec::new();
     let mut quote: Option<u8> = None;
@@ -462,6 +549,7 @@ fn unbalanced(expr: &str) -> Option<(usize, String)> {
         }
         match byte {
             _ if is_quote(byte) => quote = Some(byte),
+            b'<' | b'>' if angles == Angles::Operators => {}
             b'(' | b'[' | b'{' | b'<' => {
                 open.push(byte);
                 if open.len() > MAX_TYPE_DEPTH {
@@ -592,5 +680,57 @@ mod tests {
             assert!(found.errors.iter().any(|(_, message)| message.contains("1000겹")), "{open}");
         }
         assert!(has_error(&nested("(", ")", 200_000)));
+    }
+
+    /// 5차 리뷰 4번. 줄 처음의 `*` 는 CR, U+2028, U+2029 뒤에도 온다. 남은 `*` 가 JSDoc 전용 표기로 읽혀 문법 검사를 건너뛰었다.
+    #[test]
+    fn a_line_prefix_after_any_line_terminator_is_blanked() {
+        for newline in ["\n", "\r", "\r\n", "\u{2028}", "\u{2029}"] {
+            assert!(has_error(&format!(" @type {{number |{newline} * }} ")), "{newline:?}");
+            assert!(!has_error(&format!(" @type {{number |{newline} * string}} ")), "{newline:?}");
+        }
+    }
+
+    /// 5차 리뷰 6번. 뒤에 이름이 오지 않는 마지막 점은 tsc 가 Identifier expected 로 거절한다.
+    #[test]
+    fn a_bare_type_ending_in_a_dot_is_an_error_unless_a_name_follows() {
+        assert!(has_error(" @type Foo. "));
+        assert!(has_error(" @type Foo. (see) "));
+        assert!(has_error(" @type Foo. @param {string} a "));
+        assert!(!has_error(" @type string. 설명 "));
+        assert!(!has_error(" @type Foo.\n * bar "));
+    }
+
+    /// 5차 리뷰 7번. 이름 다음 줄에서 시작하는 타입도 tsc 는 타입으로 읽는다. `{@link}` 는 타입이 아니다.
+    #[test]
+    fn a_type_on_the_line_after_the_parameter_name_is_checked() {
+        assert!(has_error(" @param [a = 1]\n * {number | } "));
+        assert!(has_error(" @param a\n * {number | } "));
+        assert!(has_error(" @param a\n *\n * {number | } "));
+        assert!(!has_error(" @param a\n * {number} 설명 "));
+        assert!(!has_error(" @param a\n * {@link Foo} 설명 "));
+        assert!(!has_error(" @param a {@link Foo} 설명 "));
+        assert!(!has_error(" @param a 설명\n * {number | } "));
+    }
+
+    /// 5차 리뷰 8번. 기본값은 식이다. `<` 와 `>` 는 비교 연산자이지 타입 괄호가 아니다.
+    #[test]
+    fn a_comparison_in_a_default_value_is_not_a_type_bracket() {
+        assert!(!has_error(" @param [a = 1 < 2] {boolean} "));
+        assert!(!has_error(" @param [a = 3 > 0] {boolean} "));
+        assert!(has_error(" @param [a = (1] {boolean} "));
+    }
+
+    /// 5차 리뷰 9번. 템플릿 리터럴 타입의 `${...}` 안에서도 `<` 를 센다.
+    #[test]
+    fn generic_nesting_inside_a_template_interpolation_counts_toward_the_limit() {
+        let inside = |n: usize| format!(" @type {{`${{{}string{}}}`}} ", "Array<".repeat(n), ">".repeat(n));
+        assert!(!has_error(&inside(50)));
+        for n in [1001, 200_000] {
+            let found = read(&inside(n), 0);
+            assert!(found.errors.iter().any(|(_, message)| message.contains("1000겹")), "{n}");
+        }
+        let flat = format!(" @type {{{}string}} ", "Array<string> | ".repeat(2000));
+        assert!(!has_error(&flat), "깊이가 아니라 개수가 많은 타입은 받는다");
     }
 }
