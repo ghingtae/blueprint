@@ -38,6 +38,7 @@ dependencies = [
  "guard-infrastructure",
  "scaffold-application",
  "scaffold-infrastructure",
+ "serde_json",
  "structure-application",
  "structure-infrastructure",
  "tempfile",
@@ -264,6 +265,7 @@ dependencies = [
  "core-types",
  "guard-application",
  "guard-domain",
+ "serde_json",
 ]
 
 [[package]]
@@ -286,6 +288,7 @@ dependencies = [
  "core-types",
  "guard-application",
  "guard-domain",
+ "toml",
 ]
 
 [[package]]
@@ -1157,6 +1160,7 @@ dependencies = [
  "core-platform",
  "core-types",
  "lexopt",
+ "serde_json",
  "structure-application",
  "structure-domain",
 ]

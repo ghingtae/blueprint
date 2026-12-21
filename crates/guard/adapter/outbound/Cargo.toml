@@ -10,6 +10,7 @@ core-types.workspace = true
 core-platform.workspace = true
 guard-domain.workspace = true
 guard-application.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true

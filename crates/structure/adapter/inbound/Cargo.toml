@@ -11,6 +11,7 @@ core-platform.workspace = true
 structure-domain.workspace = true
 structure-application.workspace = true
 lexopt.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

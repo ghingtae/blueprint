@@ -3,6 +3,7 @@
 
 mod cargo;
 mod config;
+mod git;
 mod js_depth;
 mod jsdoc;
 mod line_based;
@@ -13,7 +14,7 @@ mod text;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use core_platform::{DiskDir, DiskFile};
-use structure_application::port::{ConfigPort, ManifestPort, SyntaxPort};
+use structure_application::port::{Changed, ChangedFilesPort, ConfigPort, ManifestPort, SyntaxPort};
 use structure_domain::{RawConfig, RawImport, SourceFacts, SourceKind, Unparseable};
 
 /// archcheck.toml 을 `toml` crate 로 읽는다.
@@ -62,5 +63,14 @@ pub struct CargoManifests;
 impl ManifestPort for CargoManifests {
     fn dependencies(&self, manifest: &DiskFile, rust_roots: &[DiskDir]) -> Result<Vec<RawImport>, String> {
         cargo::dependencies(manifest, rust_roots)
+    }
+}
+
+/// 바뀐 파일을 git 에 묻는다.
+pub struct GitChanges;
+
+impl ChangedFilesPort for GitChanges {
+    fn changed(&self, repo: &DiskDir) -> Changed {
+        git::changed(repo)
     }
 }

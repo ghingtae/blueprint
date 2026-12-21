@@ -1,5 +1,7 @@
 //! structure 의 adapter/inbound. 바깥이 먼저 부르는 쪽이다. 명령줄의 글자를 유스케이스 입력으로 옮기고, 결과를 stdout, stderr, 종료 코드로 옮긴다.
 
+mod hook;
+
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -7,6 +9,8 @@ use std::path::PathBuf;
 use core_platform::RawPath;
 use core_types::{CONFIG_NAME, ReportPath, RuleId, Violation};
 use structure_application::{CheckError, CheckRequest, Checker};
+
+pub use hook::{Hook, HookPorts, QUIET, REPORTED, hook};
 
 /// `bcode check` 의 종료 코드.
 pub const PASSED: u8 = 0;
