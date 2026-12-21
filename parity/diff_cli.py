@@ -11,16 +11,19 @@
     diff_cli.py --suggest                   예외에 없는 차이를 expected_diffs.toml 에 붙일 수 있는 꼴로 찍는다
     diff_cli.py --unapproved                두 판을 돌리지 않고 expected_diffs.toml 의 미승인 예외만 센다. 하나라도 있으면 1 로 끝난다
 
-시나리오 하나는 두 판을 같은 입력으로 한 번씩 돌린 것이다. stderr 는 기록으로 쪼갠다. 위반 하나(머리 줄부터 고치는 법 줄까지)가 기록 하나이고,
+시나리오 하나는 두 판을 같은 입력으로 한 번씩 돌린 것이다. stderr 는 기록으로 쪼갠다. 위반 하나(세 줄)가 기록 하나이고,
 그 밖의 줄(맺음 줄, 안내 줄)도 줄마다 기록 하나다. 기록을 가리는 열쇠는 (규칙, 파일, 줄, 상세)이고 같은 열쇠는 개수까지 맞춘다.
 
-정규화는 셋뿐이고 전부 여기 규칙으로 고정돼 있다. 파일마다 예외를 두지 않는다.
+정규화는 넷뿐이고 전부 여기 규칙으로 고정돼 있다. 파일마다 예외를 두지 않는다.
   1. 훅 시나리오는 기록의 순서를 보지 않는다. CLI 시나리오는 순서까지 본다.
   2. 다른 도구가 지은 문장이 붙는 꼬리(TAILS)는 앞부분의 한국어 문구까지만 비교한다. tomllib, ast 대신 toml, ruff 의 문장이,
      운영체제의 오류 문장 대신 Rust 의 문장이 붙는다. TypeScript, JavaScript 파일의 "구문을 해석하지 못했다"는 자르지 않는다. 두 판이 같은 스크립트로
      같은 컴파일러를 돌려 그 문장을 옮기므로 글자까지 같아야 한다. "일부 파일을 검사하지 못했다" 줄도 자르지 않는다. 이유와 사용자에게 알리라는 말이 그 뒤에 있다.
   3. new-service 시나리오는 판마다 다른 임시 폴더에 만들므로 출력 속의 그 폴더 경로를 <DIR> 로 바꾼다. 만든 파일은 내용까지,
      폴더와 링크는 있는지까지 비교한다. 여러 번 돌리는 시나리오는 실행마다의 종료 코드를 기록으로 남겨 비교한다.
+  4. node 가 죽으며 남긴 글은 실행마다 다르다. 그 글을 내는 시나리오(cli:file-that-crashes-the-compiler 하나)만 정의에 고정 접두사를 적고,
+     그 시나리오에서만 그 접두사로 시작하는 줄을 접두사까지 비교한다. 출력에서 그 글을 찾아 빼는 공통 정규화는 두지 않는다.
+     모듈 이름이 출력에 그대로 찍혀 무엇이든 흉내 낼 수 있다(18차 리뷰 2~4번).
 
 이 밖의 차이는 expected_diffs.toml 의 [[diff]] 하나가 기록 하나와 정확히 맞아야 인정한다. 종료 코드나 stdout 이 다르면
 그 시나리오의 [[exit]] 가 양쪽 값을 그대로 적어야 하고, 그 시나리오에 [[diff]] 가 있어야 한다.
@@ -110,24 +113,7 @@ class Scenario:
     results: dict[str, Result] = field(default_factory=dict)
 
 
-# 비정상 종료한 node 의 stderr. 컴파일러가 스택을 다 써서 죽으면 넘친 자리가 node 를 띄운 argv 와 환경의 크기에 따라
-# 달라진다. 두 판은 첫 base 가 달라(blueprint 폴더, 실행 파일 폴더) 같은 자리에서 넘친다는 보장이 없다. 그 글만 비교하지 않는다.
-# 두 판은 그 글의 앞 300자를 줄바꿈을 " | " 로 접어 한 줄로 낸다. 그래서 뺄 곳은 위반 기록 밖의 줄 가운데 이 말로 시작하는 줄의
-# 이 말 뒤, 그 줄 끝까지(훅이면 사용자에게 알리라는 말 앞까지)다. 줄바꿈을 넘지 않고, 그런 줄이 몇 개든 모두 뺀다.
-NODE_SAID = re.compile(r"(?:archcheck|bcode): 일부 파일을 검사하지 못했다\. TypeScript import 를 읽지 못했다: ")
-TELL_THE_USER = ". 이 사실을 사용자에게 알린다."
-
-
-def without_node_dump(line: str) -> str:
-    m = NODE_SAID.match(line)
-    if not m:
-        return line
-    end = len(line) - len(TELL_THE_USER) if line.endswith(TELL_THE_USER) else len(line)
-    return line[: m.end()] + "<node 의 stderr>" + line[end:]
-
-
 def records_of(stderr: str) -> tuple[list[Record], dict[Record, set[str]]]:
-    """위반 하나는 머리 줄부터 규칙, 고치는 법 줄까지다. 상세(모듈 이름 등)에 줄바꿈이 있으면 그 줄들도 상세다."""
     lines = stderr.split("\n")
     out: list[Record] = []
     wording: dict[Record, set[str]] = {}
@@ -137,23 +123,19 @@ def records_of(stderr: str) -> tuple[list[Record], dict[Record, set[str]]]:
         m = re.match(r"^위반 \[(\w+)\] ", line)
         title = f"{RULES[m[1]]['title']}: " if m and m[1] in RULES else None
         rest = line[m.end():] if m else ""
-        end = None
-        if title and rest.startswith(title):
-            end = next((j for j in range(i + 1, len(lines) - 1) if lines[j].startswith("  규칙: ") and lines[j + 1].startswith("  고치는 법: ")), None)
-        if end is not None:
+        if title and rest.startswith(title) and i + 2 < len(lines) and lines[i + 1].startswith("  규칙: ") and lines[i + 2].startswith("  고치는 법: "):
             where, _, detail = rest[len(title):].partition(" ")
-            detail = "\n".join([detail, *lines[i + 1 : end]])
             at = re.fullmatch(r"(.*):(\d+)", where)
             file, number = (at[1], int(at[2])) if at else (where, 0)
             if m[1] in ("A11", "A12") and not (file.endswith(SCRIPT_SUFFIXES) and detail.startswith(COMPILER_SAID)):
                 detail = next((p for p in VIOLATION_TAILS if detail.startswith(p)), detail)
             record = Record(m[1], file, number, detail)
-            wording.setdefault(record, set()).add(lines[end] + "\n" + lines[end + 1])
+            wording.setdefault(record, set()).add(lines[i + 1] + "\n" + lines[i + 2])
             out.append(record)
-            i = end + 2
+            i += 3
             continue
         if line:
-            out.append(Record("line", "", 0, next((p for p in LINE_TAILS if line.startswith(p)), without_node_dump(line))))
+            out.append(Record("line", "", 0, next((p for p in LINE_TAILS if line.startswith(p)), line)))
         i += 1
     return out, wording
 
@@ -187,8 +169,16 @@ class Sides:
         return [sys.executable, str(HARNESS / "scripts" / "new_service.py"), *args] if side == "python" else [self.bcode, "new-service", *args]
 
 
-def check_scenario(sides: Sides, name: str, cwd: Path, args: list[str], env: dict | None = None) -> Scenario:
-    return Scenario(name, True, lambda side: result(*execute(sides.check(side, args), cwd, env=env)))
+def check_scenario(sides: Sides, name: str, cwd: Path, args: list[str], env: dict | None = None, cut_after: str | None = None) -> Scenario:
+    """cut_after 를 적은 시나리오는 그 접두사로 시작하는 stderr 줄을 접두사까지만 비교한다. 입력이 고정된 시나리오에만 쓴다."""
+
+    def run(side: str) -> Result:
+        code, out, err = execute(sides.check(side, args), cwd, env=env)
+        if cut_after:
+            err = "\n".join(line[: len(cut_after)] if line.startswith(cut_after) else line for line in err.split("\n"))
+        return result(code, out, err)
+
+    return Scenario(name, True, run)
 
 
 def hook_scenario(sides: Sides, name: str, hook: str, event: dict, env: dict | None = None) -> Scenario:
@@ -434,9 +424,11 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     (svc / "src/ordering/domain/long_comment.js").write_text("/**\n" + " * @param {string} a 설명\n" * 1400 + " */\nexport const a = 1;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:jsdoc-comment-past-the-limit", svc, ["src/ordering/domain/long_comment.js"]))
     # 컴파일러가 스택을 다 써서 죽는 파일. 실행이 실패하면 두 판 모두 파일마다 다시 물어, 죽는 파일만 검사하지 못한 것으로 남긴다.
+    # node 가 남긴 글은 넘친 자리에 따라 실행마다 다르다(같은 판을 두 번 돌려도 다르다). 그 줄만 node 의 글 앞까지 비교한다.
     svc = copy(sandbox, "typescript", "cli-compiler-crash")
     (svc / "src/ordering/domain/deep.ts").write_text("x = " + "(" * 200_000 + "1" + ")" * 200_000 + ";\n", encoding="utf-8")
-    out.append(check_scenario(sides, "cli:file-that-crashes-the-compiler", svc, []))
+    crashed = "archcheck: 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: "
+    out.append(check_scenario(sides, "cli:file-that-crashes-the-compiler", svc, [], cut_after=crashed))
     # 짝 없는 서로게이트가 든 모듈 이름. Rust 의 문자열은 그 값을 담지 못한다. 두 판 모두 그 파일만 A12 로 알린다.
     svc = copy(sandbox, "typescript", "cli-unpaired-surrogate")
     (svc / "src/ordering/domain/surrogate.ts").write_text("/** @type {import('pg/\\uD800/x')} */\nexport const a = 1;\n", encoding="utf-8")
