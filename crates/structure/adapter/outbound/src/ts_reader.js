@@ -1,31 +1,32 @@
+// TypeScript 컴파일러로 파일을 읽는다. 인자는 typescript 패키지를 찾을 폴더(앞의 것부터), stdin 은 읽을 파일 경로의 JSON 배열이다.
+// Python 판(archcheck.py)과 Rust 판(tsc.rs)이 같은 이 파일을 돌리고, stdout 을 아래 꼴과 똑같은지 검사한다. 다르면 도구 오류다.
+//   {"error":"missing"}                     어느 폴더에서도 typescript 를 찾지 못했다
+//   {"error":"load","message":글}           찾은 typescript 를 불러오지 못했다
+//   {"version":글,"files":{경로:결과,...}}  경로는 stdin 의 경로와 같은 집합이다
+//   결과 = {"error":글}                     파일을 읽지 못했다
+//        | {"imports":[[줄,글],...],"diagnostics":[[줄,글],...],"emptyCatches":[줄,...]}
+// 줄은 0 이상 2^32 미만의 정수다. 적힌 키 말고 다른 키는 없고, null 이 들어갈 자리는 없다.
 const fs = require("fs");
-const path = require("path");
 const bases = process.argv.slice(1);
 const firstLine = e => String((e && e.message) || e).split(/\r?\n/)[0];
-// node 가 base 에서 위로 올라가며 보는 node_modules/typescript 가운데 있는 첫 자리. 있는지 모르면 그 이유를 돌려준다.
-const present = base => {
-  for (let dir = path.resolve(base); ; dir = path.dirname(dir)) {
-    const candidate = path.join(dir, "node_modules", "typescript");
-    try { fs.statSync(candidate); return candidate; } catch (e) {
-      if (e.code !== "ENOENT" && e.code !== "ENOTDIR") return `${candidate}: ${firstLine(e)}`;
-    }
-    if (path.dirname(dir) === dir) return null;
-  }
-};
 let ts = null;
 let broken = null;
+// 찾는 일은 node 의 require.resolve 에 맡긴다. 그 폴더에서 typescript 자체를 찾지 못했을 때만 다음 폴더로 간다.
 for (const base of bases) {
   let found;
   try {
     found = require.resolve("typescript", { paths: [base] });
   } catch (e) {
-    // 그 자리에 패키지가 없을 때만 다음 자리로 넘어간다. node 는 읽지 못한 package.json 도 없는 것으로 보므로 폴더를 직접 본다.
-    const there = present(base);
-    if (e.code === "MODULE_NOT_FOUND" && firstLine(e) === "Cannot find module 'typescript'" && there === null) continue;
-    broken = there === null ? `${base}: ${firstLine(e)}` : `${there}: ${firstLine(e)}`;
+    if (e.code === "MODULE_NOT_FOUND" && firstLine(e) === "Cannot find module 'typescript'") continue;
+    broken = `${base}: ${firstLine(e)}`;
     break;
   }
-  try { ts = require(found); } catch (e) { broken = `${found}: ${firstLine(e)}`; }
+  try {
+    ts = require(found);
+    if (ts === null || typeof ts !== "object") broken = `${found}: 내보낸 값이 객체가 아니다`;
+  } catch (e) {
+    broken = `${found}: ${firstLine(e)}`;
+  }
   break;
 }
 if (broken) {

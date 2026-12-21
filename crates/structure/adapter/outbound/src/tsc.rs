@@ -283,6 +283,39 @@ mod tests {
         );
     }
 
+    /// 15차 리뷰 5번. node 가 보지 않는 node_modules/node_modules 를 읽지 못해도 다음 자리에서 찾는다.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_node_does_not_search_does_not_block_the_next_place() {
+        use std::os::unix::fs::PermissionsExt;
+        let plugin = tempfile::tempdir().unwrap();
+        let base = plugin.path().join("node_modules").join("tool").join("bin");
+        let nested = plugin.path().join("node_modules").join("node_modules");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::create_dir_all(nested.join("typescript")).unwrap();
+        std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let file = a_ts_file(plugin.path());
+        let got = read(&[base.as_path(), &harness()], std::slice::from_ref(&file));
+        std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(&got, Ok(read) if read.len() == 1 && read[0].is_ok()), "{got:?}");
+    }
+
+    /// 15차 리뷰 10번. 찾은 패키지가 객체가 아닌 값을 내보내면 없는 것이 아니라 불러오지 못한 것이다.
+    #[test]
+    fn a_package_that_exports_no_object_is_reported_as_a_load_failure() {
+        let broken = tempfile::tempdir().unwrap();
+        let package = broken.path().join("node_modules").join("typescript");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join("package.json"), r#"{"name":"typescript","main":"index.js"}"#).unwrap();
+        std::fs::write(package.join("index.js"), "module.exports = null;\n").unwrap();
+        let file = a_ts_file(broken.path());
+        let got = read(&[broken.path(), &harness()], std::slice::from_ref(&file));
+        assert!(
+            matches!(&got, Err(ScriptToolError::Unavailable(why)) if why.contains("불러오지 못해")),
+            "{got:?}"
+        );
+    }
+
     /// 패키지가 없는 자리는 건너뛰고 다음 자리에서 찾는다.
     #[test]
     fn a_place_without_the_package_is_skipped() {
