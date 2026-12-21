@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tomllib
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -171,21 +172,73 @@ class TypeScriptCompilerTest(unittest.TestCase):
         self.assertIn("불러오지 못해", error)
         self.assertIn("boom", error)
 
-    def test_a_file_result_of_another_shape_is_a_tool_error(self):
-        """14차 리뷰 4번. 한 파일의 결과가 약속한 꼴이 아니면 그 파일의 문법 오류가 아니라 컴파일러 출력의 오류다."""
-        from unittest import mock
+    GARBLED = "TypeScript 컴파일러의 출력이 약속한 꼴이 아니다"
+    OK = '{"imports":[[1,"pg"]],"diagnostics":[],"emptyCatches":[2]}'
 
+    def fixture_file(self):
         cfg = ac.load_config(HERE / "fixtures" / "typescript" / "archcheck.toml")
         root = cfg.roots[0]
-        f = next(ac.iter_sources(root, cfg.contexts))
-        for result in ('{"imports":[],"diagnostics":[]}', '{"imports":[["1","pg"]],"diagnostics":[],"emptyCatches":[]}', '{"error":3}'):
-            with self.subTest(result=result):
-                output = json.dumps({"version": "6.0.3", "files": {str(f): json.loads(result)}})
-                done = subprocess.CompletedProcess([], 0, stdout=output, stderr="")
-                with mock.patch.object(ac.subprocess, "run", return_value=done):
-                    with self.assertRaises(ac.ToolError) as caught:
-                        ac.load_typescript_imports([f], cfg, root)
-                self.assertIn("출력을 읽지 못했다", str(caught.exception))
+        return cfg, root, next(ac.iter_sources(root, cfg.contexts))
+
+    def tool_error_from(self, stdout: bytes, stderr: bytes = b"", code: int = 0):
+        """node 가 이 출력을 내면 load_typescript_imports 가 내는 ToolError 와 그 뒤의 캐시."""
+        import os
+        import tempfile
+
+        cfg, root, f = self.fixture_file()
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "out").write_bytes(stdout)
+            (Path(d) / "err").write_bytes(stderr)
+            node = Path(d) / "node"
+            node.write_text(f'#!/bin/sh\ncat >/dev/null\ncat "{d}/out"\ncat "{d}/err" >&2\nexit {code}\n')
+            node.chmod(0o755)
+            with unittest.mock.patch.dict(os.environ, {"PATH": f"{d}:{os.environ['PATH']}"}):
+                with self.assertRaises(ac.ToolError) as caught:
+                    ac.load_typescript_imports([f], cfg, root)
+        return str(caught.exception), cfg
+
+    def test_any_reply_of_another_shape_is_one_tool_error(self):
+        """15차 리뷰 2, 3, 4, 7, 8, 9번. 응답 전체가 약속한 꼴이어야 한다. 아니면 어느 경우든 Rust 판과 같은 말의 도구 오류다."""
+        _, _, f = self.fixture_file()
+        name, other = json.dumps(str(f)), json.dumps(str(f.with_name("other.ts")))
+
+        def files(inner: str) -> str:
+            return f'{{"version":"6.0.3","files":{{{inner}}}}}'
+
+        replies = [
+            files(f'{name}:{{"imports":[],"diagnostics":[[2,"x"],false],"emptyCatches":[]}}'),
+            files(f'{name}:{{"diagnostics":[[2,"x"]]}}'),
+            files(f'{name}:{{"imports":{{}},"diagnostics":[],"emptyCatches":[]}}'),
+            files(f'{name}:{{"imports":[],"diagnostics":"","emptyCatches":[]}}'),
+            files(f'{name}:{{"imports":[],"diagnostics":[],"emptyCatches":[true]}}'),
+            files(f'{name}:{{"imports":[[1,"pg",3]],"diagnostics":[],"emptyCatches":[]}}'),
+            files(f'{name}:{{"imports":[],"diagnostics":[],"emptyCatches":[],"more":[]}}'),
+            files(f'{name}:{{"error":"x","imports":[]}}'),
+            files(f'{name}:{{"error":null}}'),
+            files(f"{name}:{self.OK},{other}:{self.OK}"),
+            files(""),
+            f'{{"version":"6.0.3","files":{{{name}:{self.OK}}},"more":1}}',
+            f'{{"version":null,"files":{{{name}:{self.OK}}}}}',
+            '{"error":"missing","message":null}',
+            '{"error":"missing","message":"x"}',
+            '{"error":"load"}',
+            '{"error":"other"}',
+            "[]",
+            "",
+        ]
+        cases = [r.encode() for r in replies]
+        cases.append(f'{{"version":"6.0.3\xff","files":{{{name}:{self.OK}}}}}'.encode("latin-1"))
+        cases.append(f'{{"version":"6.0.3","files":{{{name}:'.encode() + b"\xff}}")
+        for stdout in cases:
+            with self.subTest(stdout=stdout):
+                error, cfg = self.tool_error_from(stdout)
+                self.assertEqual(self.GARBLED, error)
+                self.assertEqual({}, cfg.ts_imports)
+
+    def test_node_stderr_that_is_not_utf8_is_still_a_tool_error(self):
+        """15차 리뷰 7번. 비정상 종료한 node 의 stderr 를 UTF-8 로 읽지 못해도 검사 실패로 알린다."""
+        error, _ = self.tool_error_from(b"", b"bad \xff byte\r\n", 1)
+        self.assertEqual("TypeScript import 를 읽지 못했다: bad � byte", error)
 
 
 if __name__ == "__main__":

@@ -56,6 +56,8 @@ same-file = "1"
 winapi-util = "0.1"
 libc = "0.2"
 lexopt = "0.3"
+# derive: TypeScript 컴파일러의 출력을 약속한 꼴로만 읽는다.
+serde = { version = "1", features = ["derive"] }
 # preserve_order: 템플릿 settings.json 의 키 순서를 지킨다. raw_value: TypeScript 컴파일러의 결과를 파일마다 따로 읽는다.
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 tempfile = "3"

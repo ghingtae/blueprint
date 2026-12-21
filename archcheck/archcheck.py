@@ -375,16 +375,27 @@ def ts_reader() -> str:
     return _ts_reader
 
 
-def line_of(value: object) -> int:
-    if type(value) is not int or not 0 <= value < 2**32:
-        raise ValueError("한 파일의 결과가 약속한 꼴이 아니다")
-    return value
+# ts_reader.js 의 출력 꼴. 꼴은 그 스크립트 머리 주석에 적었고, Rust 판(tsc.rs)도 같은 꼴로 검사한다.
+# str 은 글, int 는 0 이상 2^32 미만의 정수(bool 은 아니다), [x] 는 x 의 배열, (a, b) 는 그 길이의 배열,
+# dict 는 키가 똑같은 객체, 그 밖의 값은 그 값 자체다.
+TS_PAIRS = [(int, str)]
+TS_READ = {"imports": TS_PAIRS, "diagnostics": TS_PAIRS, "emptyCatches": [int]}
+TS_UNREADABLE = {"error": str}
+TS_GARBLED = "TypeScript 컴파일러의 출력이 약속한 꼴이 아니다"
 
 
-def text_of(value: object) -> str:
-    if not isinstance(value, str):
-        raise ValueError("한 파일의 결과가 약속한 꼴이 아니다")
-    return value
+def fits(value: object, shape: object) -> bool:
+    if shape is str:
+        return type(value) is str
+    if shape is int:
+        return type(value) is int and 0 <= value < 2**32
+    if type(shape) is list:
+        return type(value) is list and all(fits(v, shape[0]) for v in value)
+    if type(shape) is tuple:
+        return type(value) is list and len(value) == len(shape) and all(fits(v, s) for v, s in zip(value, shape))
+    if type(shape) is dict:
+        return type(value) is dict and value.keys() == shape.keys() and all(fits(value[k], s) for k, s in shape.items())
+    return type(value) is type(shape) and value == shape
 
 
 def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
@@ -399,40 +410,40 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
     except ToolError:
         cfg.typescript_unavailable.add(root.path)
         raise
+    sent = {str(p) for p in todo}
     try:
-        r = subprocess.run(["node", "-e", reader, *bases], input=json.dumps([str(p) for p in todo]), capture_output=True, text=True)
+        r = subprocess.run(["node", "-e", reader, *bases], input=json.dumps(sorted(sent)).encode(), capture_output=True)
     except OSError:
         cfg.typescript_unavailable.add(root.path)
         raise ToolError("node 를 찾지 못해 TypeScript 파일을 검사할 수 없다. Node.js 를 설치한다")
     if r.returncode != 0:
-        raise ToolError(f"TypeScript import 를 읽지 못했다: {r.stderr.strip()[:300]}")
+        stderr = r.stderr.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+        raise ToolError(f"TypeScript import 를 읽지 못했다: {stderr.strip()[:300]}")
     try:
-        data = json.loads(r.stdout)
-        if "error" in data:
-            error, message = data["error"], data.get("message")
-            if error == "missing" and message is None:
-                reason = "typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다"
-            elif error == "load" and isinstance(message, str):
-                reason = f"typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: {message}"
-            else:
-                raise ValueError("error 의 꼴이 약속과 다르다")
-            cfg.typescript_unavailable.add(root.path)
-            raise ToolError(reason)
-        version = text_of(data["version"])
-        imports, empty_catches = {}, {}
-        for f, result in data["files"].items():
-            if "error" in result:
-                imports[Path(f)] = ([], [(0, f"파일을 읽을 수 없다: {text_of(result['error'])}")])
-                continue
-            diagnostics = [(line_of(line), f"{text_of(msg)} (TypeScript {version})") for line, msg in result["diagnostics"]]
-            imports[Path(f)] = ([(line_of(line), text_of(spec)) for line, spec in result["imports"]], diagnostics)
-            empty_catches[Path(f)] = [line_of(line) for line in result["emptyCatches"]]
-        if any(p not in imports for p in todo):
-            raise ValueError("넘긴 파일의 결과가 없다")
-    except (ValueError, KeyError, TypeError, AttributeError) as e:
-        raise ToolError(f"TypeScript 컴파일러의 출력을 읽지 못했다: {e}")
-    cfg.ts_imports.update(imports)
-    cfg.ts_empty_catches.update(empty_catches)
+        data = json.loads(r.stdout.decode("utf-8"))
+    except ValueError:
+        raise ToolError(TS_GARBLED)
+    if fits(data, {"error": "missing"}) or fits(data, {"error": "load", "message": str}):
+        cfg.typescript_unavailable.add(root.path)
+        if data["error"] == "missing":
+            raise ToolError("typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다")
+        raise ToolError(f"typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: {data['message']}")
+    if not (
+        type(data) is dict
+        and data.keys() == {"version", "files"}
+        and fits(data["version"], str)
+        and type(data["files"]) is dict
+        and data["files"].keys() == sent
+        and all(fits(result, TS_READ) or fits(result, TS_UNREADABLE) for result in data["files"].values())
+    ):
+        raise ToolError(TS_GARBLED)
+    for f, result in data["files"].items():
+        if "error" in result:
+            cfg.ts_imports[Path(f)] = ([], [(0, f"파일을 읽을 수 없다: {result['error']}")])
+            continue
+        diagnostics = [(line, f"{msg} (TypeScript {data['version']})") for line, msg in result["diagnostics"]]
+        cfg.ts_imports[Path(f)] = ([(line, spec) for line, spec in result["imports"]], diagnostics)
+        cfg.ts_empty_catches[Path(f)] = result["emptyCatches"]
 
 
 def normalize(parts: list[str], spec_parts: tuple[str, ...]) -> tuple[str, ...] | None:
