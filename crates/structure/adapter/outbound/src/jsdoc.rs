@@ -71,11 +71,11 @@ pub(crate) fn read(content: &str, base: usize) -> JsDoc {
     reader.found
 }
 
-/// 줄 처음의 공백과 `*` 하나를 같은 길이의 공백으로 바꾼다. 위치가 원본과 그대로 맞는다. 줄은 ECMAScript 의 줄 끝 글자 넷에서 갈린다.
+/// 줄 처음의 공백과 `*` 하나를 같은 길이의 공백으로 바꾼다. 공백은 tsc 가 공백으로 보는 글자 모두다(U+00A0, U+3000 들). 위치가 원본과 그대로 맞는다. 줄은 ECMAScript 의 줄 끝 글자 넷에서 갈린다.
 fn blank_line_prefixes(content: &str) -> String {
     let mut out = String::with_capacity(content.len());
     for (i, line) in content.split_inclusive(['\n', '\r', '\u{2028}', '\u{2029}']).enumerate() {
-        let rest = line.trim_start_matches([' ', '\t']);
+        let rest = line.trim_start_matches(|c| is_space(c) && !is_line_end(c));
         let indent = line.len() - rest.len();
         let star = usize::from(rest.starts_with('*') && (i > 0 || indent == 0));
         out.extend(std::iter::repeat_n(' ', indent + star));
@@ -92,13 +92,18 @@ fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$'
 }
 
-/// ECMAScript 의 WhiteSpace 와 LineTerminator.
+fn is_line_end(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+}
+
+/// tsc 의 `isWhiteSpaceLike`. ECMAScript 의 공백과 줄 끝에 U+0085, U+200B 를 더한 것이다.
 fn is_space(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
-    )
+    is_line_end(c)
+        || matches!(
+            c,
+            '\t' | '\u{b}' | '\u{c}' | ' ' | '\u{85}' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+                ..='\u{200b}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
+        )
 }
 
 struct Reader<'t> {
@@ -125,6 +130,13 @@ impl<'t> Reader<'t> {
         }
         let name_len = self.bytes.get(at + 1..)?.iter().take_while(|b| b.is_ascii_alphanumeric()).count();
         (name_len > 0).then_some(at + 1 + name_len)
+    }
+
+    /// `at` 의 `{` 가 `{@link`, `{@linkcode`, `{@linkplain` 의 시작인가. tsc 의 `isJSDocLinkTag` 가 아는 이름은 이 셋이다.
+    fn link_at(&self, at: usize) -> bool {
+        self.tag_at(at + 1).is_some_and(|name_end| {
+            matches!(self.slice(at + 2, name_end), "link" | "linkcode" | "linkplain") && !self.byte(name_end).is_some_and(is_word)
+        })
     }
 
     /// `from` 부터 다음 태그. (`@` 위치, 이름이 끝나는 위치). `skip_strings` 면 문자열 속 `@` 를 건너뛴다.
@@ -261,7 +273,7 @@ impl<'t> Reader<'t> {
                 // 타입은 이름 다음 줄에서 시작해도 된다. `{@link ...}` 는 타입이 아니다.
                 checked_brace = name_end
                     .map(|after_name| self.skip_space(after_name))
-                    .filter(|at| self.byte(*at) == Some(b'{') && self.byte(*at + 1) != Some(b'@'));
+                    .filter(|at| self.byte(*at) == Some(b'{') && !self.link_at(*at));
             }
         }
         while let Some(byte) = self.byte(i) {
@@ -362,12 +374,25 @@ impl<'t> Reader<'t> {
                 // 괄호 밖의 `,` 와 조건부 타입 밖의 `:` 는 타입을 끝낸다(`@type Foo: 설명`).
                 b',' if depth == 0 => return i,
                 b':' if depth == 0 && !self.in_conditional(start, i) => return i,
-                // 뒤에 공백이 오는 `.` 은 다음 낱말이 이름이면 산문의 마침표로 본다(tsc 는 `Foo.설명` 으로 읽어 오류를 내지 않는다).
-                // 이름이 오지 않으면 tsc 가 Identifier expected 로 거절하므로 점까지 타입에 넣어 파서가 거절하게 한다.
+                // tsc 는 `.` 뒤의 공백을 넘어 이름을 잇는다(`Foo. Bar` 는 `Foo.Bar` 다). 이름이 오지 않으면 Identifier expected 로 거절하므로
+                // 점까지 타입에 넣어 파서가 거절하게 한다. 이은 이름 뒤에서 타입이 계속되면(`Foo. Bar.`, `Foo. Bar<`) 끝까지 읽어 문법을 본다.
+                // 이름에서 끝나면 점 앞에서 끊는다. tsc 는 `string. 설명` 을 받는데 TypeScript 문법으로는 `string.설명` 이 타입이 아니다.
                 b'.' if depth == 0 && self.space_at(i + 1).is_some() => {
-                    let next = self.byte(self.skip_space(i + 1));
-                    let name_follows = next.is_some_and(|b| b.is_ascii_alphabetic() || matches!(b, b'_' | b'$') || b >= 0x80);
-                    return if name_follows { i } else { i + 1 };
+                    let name_at = self.skip_space(i + 1);
+                    let rest = self.text.get(name_at..).unwrap_or_default();
+                    let name_len = rest.len()
+                        - rest
+                            .trim_start_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$'))
+                            .len();
+                    let after_name = self.text.get(name_at + name_len..).and_then(|rest| rest.chars().next());
+                    if name_len == 0 || rest.starts_with(|c: char| c.is_ascii_digit()) {
+                        return i + 1;
+                    }
+                    if after_name.is_none_or(is_space) {
+                        return i;
+                    }
+                    i = name_at;
+                    continue;
                 }
                 b'(' | b'[' | b'{' | b'<' => depth += 1,
                 b'>' if i.checked_sub(1).and_then(|p| self.byte(p)) == Some(b'=') => {}
@@ -732,5 +757,56 @@ mod tests {
         }
         let flat = format!(" @type {{{}string}} ", "Array<string> | ".repeat(2000));
         assert!(!has_error(&flat), "깊이가 아니라 개수가 많은 타입은 받는다");
+    }
+
+    /// 6차 리뷰 14번. 타입 자리의 `{@...}` 가운데 타입이 아닌 것은 `{@link}`, `{@linkcode}`, `{@linkplain}` 뿐이다.
+    #[test]
+    fn only_the_three_link_tags_are_not_a_type_after_the_name() {
+        assert!(has_error(" @param [a=1]\n {@code foo} "));
+        assert!(has_error(" @param x {@oops} "));
+        assert!(has_error(" @param x {@linkx Foo} "));
+        assert!(has_error(" @param x {@ link Foo} "));
+        for link in ["link", "linkcode", "linkplain"] {
+            assert!(!has_error(&format!(" @param x {{@{link} Foo}} ")), "{link}");
+        }
+    }
+
+    /// 6차 리뷰 15번. tsc 는 점 뒤의 공백을 넘어 이름을 잇는다. 이은 이름 뒤가 깨졌으면 오류다.
+    #[test]
+    fn a_name_continued_after_a_dot_and_a_space_is_checked_to_its_end() {
+        assert!(has_error(" @type Foo. Bar. "));
+        assert!(has_error(" @type Foo. Bar< "));
+        assert!(has_error(" @type Foo. \u{2026} "));
+        assert!(has_error(" @type Foo. 1 "));
+        for fine in [
+            " @type Foo. Bar ",
+            " @type string. 설명 ",
+            " @type Foo. Bar baz ",
+            " @type Foo. bar. baz qux ",
+        ] {
+            assert!(!has_error(fine), "{fine}");
+        }
+    }
+
+    /// 6차 리뷰 16번. 줄 머리의 `*` 앞에는 tsc 가 공백으로 보는 글자가 모두 올 수 있다.
+    #[test]
+    fn a_line_prefix_indented_with_any_whitespace_is_still_a_prefix() {
+        for (newline, indent) in [
+            ("\n", "\u{a0}"),
+            ("\u{2028}", "\u{3000}"),
+            ("\r", "\u{3000}"),
+            ("\n", "\u{200b} "),
+            ("\n", "\u{85}"),
+            ("\r\n", "\u{feff}\t"),
+        ] {
+            assert!(
+                has_error(&format!(" @type {{number |{newline}{indent}* }} ")),
+                "{newline:?} {indent:?}"
+            );
+            assert!(
+                !has_error(&format!(" @type {{number |{newline}{indent}* string}} ")),
+                "{newline:?} {indent:?}"
+            );
+        }
     }
 }
