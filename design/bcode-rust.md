@@ -1585,3 +1585,23 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 - 짝 없는 서로게이트가 든 파일의 결과는 Rust 판이 그 파일만 A12 로 둔다(`surrogate-refused`). 그 파일의 결과가 다른 자리에서도 꼴이 틀리면 Rust 판은 A12, Python 판은 꼴 오류다. `ts_reader.js` 는 그런 출력을 내지 않는다.
 - `cli:file-that-crashes-the-compiler`. 스크립트가 커지자 두 판의 node 가 다른 자리에서 스택이 넘쳐 덤프가 달라졌다. 같은 판도 실행 조건마다 넘치는 자리가 다르다(실측 12196, 14570, 36076, 36159 줄). `diff_cli.py` 는 "TypeScript import 를 읽지 못했다: " 뒤를 비교하지 않는다. 그 뒤의 글이 어긋나도 diff_cli 는 잡지 못한다. stderr 를 자르는 규칙은 `tsc.rs` `stderr_is_cut_after_line_endings_become_lf` 가 본다.
 - 같은 키가 두 번 나오는 객체. Rust 판의 구조체는 오류로 보고, `files` 맵과 Python 판은 뒤의 값을 쓴다. `JSON.stringify` 는 그런 출력을 내지 않는다.
+
+## 부록 P. 16차 독립 리뷰 지적 8건 처리
+
+대상은 68236eb 다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 여덟 건 모두 재현했고 전부 고쳤다. 기각한 것은 없다. 각 건은 재현 테스트를 먼저 넣어 실패를 본 뒤 고쳤다(8번은 고치기 전 테스트가 통과하던 변이를 새 테스트가 잡는 것으로 확인했다). 커밋은 2be7cc6(1, 3~8번)과 aabbdbb(2번)다.
+
+| # | 지적 | 처리 | 확인 |
+|---|---|---|---|
+| 1 | Rust 판이 최상위 JSON 배열을 정상 응답이나 패키지 오류로 받는다 | 고침. serde 는 struct 를 배열로도 받는다. 응답과 파일 결과의 첫 글자가 `{` 일 때만 읽는다. Python 판은 원래 객체만 받았다 | `tsc.rs` `any_reply_of_another_shape_is_one_tool_failure`, `test_archcheck.py` `test_any_reply_of_another_shape_is_one_tool_error` 에 `["6.0.3",{...}]`, `["missing"]`, `["load","boom"]`, 배열인 파일 결과 둘을 더했다. 고치기 전 Rust 는 첫 것을 정상으로 읽었다 |
+| 2 | diff_cli 의 덤프 제외가 일반 위반과 훅의 후속 안내까지 지운다 | 고침. "일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: " 로 시작하는 줄의 그 말 바로 뒤, 300자 안이고 ". 이 사실을 사용자에게 알린다." 앞까지만 뺀다 | `test_diff_cli.py` `NodeDump`. 리뷰의 재현(import 이름에 그 말, 위반 1건과 2건)과 후속 안내가 빠진 훅 출력이 이제 다르다. 덤프만 다른 출력은 여전히 같다 |
+| 3 | Python 판이 깊이 중첩된 JSON 에서 RecursionError traceback 으로 끝난다 | 고침. 꼴 오류로 알린다. 약속한 꼴의 깊이는 다섯 겹이라 두 판의 한도(serde_json 128, Python 재귀 한도) 밖은 어느 쪽이든 꼴 오류다 | 위 두 꼴 테스트의 20만 겹 배열. Python 3.15 는 1만 6천 겹을 읽으므로 20만 겹으로 재현했다 |
+| 4 | 같은 resolve 실패를 두 판이 다른 경로로 보고한다 | 고침. node 의 오류에 `e.path`(찾은 패키지의 package.json)가 있으면 첫 base 대신 그 폴더를 적는다 | `tsc.rs` `a_package_that_fails_to_resolve_is_reported_at_the_package`, `test_archcheck.py` 의 같은 이름. 찾기를 하위 폴더에서 시작한다. 고치기 전에는 그 하위 폴더를 적었다 |
+| 5 | 패키지 오류 메시지의 짝 없는 서로게이트로 Rust 판이 원인을 잃고 재시도한다 | 고침. `ts_reader.js` 가 던진 값의 짝 없는 서로게이트를 U+FFFD 로 바꾼다. 스크립트가 아닌 출력에 대비해 Python 판도 `version` 과 `message` 의 짝 없는 서로게이트를 꼴 오류로 본다(Rust 판과 같은 집합) | `a_load_error_with_an_unpaired_surrogate_keeps_its_cause` 두 판. 위 꼴 테스트의 `oops\ud800` 과 `6.0.3\udc00` |
+| 6 | 패키지가 문자열로 못 바꾸는 값을 던지면 보고 코드가 다시 실패한다 | 고침. 바꾸지 못하면 "문자열로 바꿀 수 없는 값을 던졌다" 로 load 오류다 | `a_thrown_value_that_cannot_become_text_is_still_a_load_failure` 두 판. 고치기 전에는 `TypeError` 로 node 가 죽었다 |
+| 7 | 줄 번호 `-0` 을 Python 판만 받는다 | 고침. Python 판도 `-0` 을 정수로 읽지 않아 꼴 오류다 | 위 두 꼴 테스트의 `[[-0,"pg"]]` |
+| 8 | 잘못된 UTF-8 테스트가 문자열 안의 실제 바이트를 보지 않는다 | 고침. 0xFF 를 `version` 과 모듈 이름의 JSON 문자열 안에 둔다 | 응답을 손실 디코딩하는 변이를 넣으면 새 테스트가 실패했다. 고치기 전 입력으로는 통과했다 |
+
+**남은 위험.**
+
+- 4번은 node 의 오류에 `e.path` 가 있을 때만 고쳐진다. `e.path` 없이 첫 base 에서 찾기가 실패하면(예: `exports` 가 막은 경우, 실측하지 않았다) 두 판은 여전히 각자의 첫 base 를 적는다. 판정은 같고 문구만 다르다.
+- 2번의 끝 찾기는 node 의 stderr 안에 ". 이 사실을 사용자에게 알린다." 가 들어 있으면 그 자리에서 끝난다. check 출력은 끝 표시가 없어 300자 안의 뒤 글(두 판 모두 없음)을 함께 뺀다.
