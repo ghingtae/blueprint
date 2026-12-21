@@ -2,6 +2,10 @@
 # 소스 태그 src-v* 의 커밋에서만 빌드한다. 리뷰가 끝난 main 의 커밋에 사람이 그 태그를 붙인다.
 # 아직 없는 것: launcher/bcode.sh(선택 스크립트), launcher/windows-selector(32비트 x86 선택기 crate), scripts/verify_release.sh.
 # 셋 다 3단계에서 만든다. 없으면 아래 "3단계 준비물" 단계가 이유를 쓰고 실패한다. 반쯤 된 배포를 내지 않는다.
+#
+# 공개하는 순서(설계 8.4절). 배포 트리를 러너 안에서 커밋으로 만든다 → verify_release.sh --local 이 그 커밋과 bin/ 을 소스 태그와 대조한다
+# → 통과한 뒤에만 배포 태그를 밀고 Release 를 만든다 → 공개된 것을 verify_release.sh 로 한 번 더 본다.
+# verify_release.sh 가 받는 인자: `--local <버전>` 은 이 작업 폴더의 태그 <버전> 과 bin/ 을 보고, `<버전>` 만 주면 원격의 태그와 Release 를 본다.
 name: release
 
 on:
@@ -30,6 +34,14 @@ jobs:
         run: |
           git fetch --quiet origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      # 같은 버전을 두 번 내지 않는다. 빌드와 증명을 만든 뒤에 태그가 겹쳐 실패하면 반쯤 된 배포가 남는다.
+      - name: 이 버전의 배포 태그가 아직 없는가
+        run: |
+          version="${GITHUB_REF_NAME#src-}"
+          if git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null; then
+            echo "배포 태그 $version 이 이미 있다. 같은 버전을 다시 내지 않는다. 새 소스 태그로 새 버전을 낸다" >&2
+            exit 1
+          fi
 
   build:
     needs: preflight
@@ -132,12 +144,11 @@ jobs:
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: bin/*
-      - name: 배포 트리(부모 없는 커밋)와 배포 태그
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # SHA256SUMS 는 Release 에만 올린다. 배포 트리에 넣으면 bin/ 밖에 소스 태그에 없는 파일이 생긴다(설계 8.4절).
+      - name: 배포 트리를 부모 없는 커밋으로 만든다(아직 올리지 않는다)
         run: |
           version="${GITHUB_REF_NAME#src-}"
-          (cd bin && sha256sum * > ../SHA256SUMS)
+          (cd bin && sha256sum * > "$RUNNER_TEMP/SHA256SUMS")
           # 배포 트리의 마켓플레이스는 자기 자신("./")을 가리킨다. 소스 태그와 다른 값은 이 하나뿐이고 검증이 그것을 확인한다.
           python3 - <<'PY'
           import json, pathlib
@@ -154,9 +165,18 @@ jobs:
           git add --all
           git commit --quiet --message "bcode $version (소스 $GITHUB_REF_NAME, $GITHUB_SHA)"
           git tag "$version"
-          git push origin "$version"
-          gh release create "$version" bin/* SHA256SUMS --title "bcode $version" --notes "소스 태그 $GITHUB_REF_NAME ($GITHUB_SHA) 에서 빌드했다."
-      - name: 바이너리와 리뷰한 소스의 대응을 확인한다
+      - name: 올리기 전에 배포 트리와 리뷰한 소스의 대응을 확인한다
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/verify_release.sh --local "${GITHUB_REF_NAME#src-}"
+      - name: 검증을 통과한 배포 태그와 Release 를 공개한다
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#src-}"
+          git push origin "refs/tags/$version"
+          gh release create "$version" bin/* "$RUNNER_TEMP/SHA256SUMS" --title "bcode $version" --notes "소스 태그 $GITHUB_REF_NAME ($GITHUB_SHA) 에서 빌드했다."
+      - name: 공개된 태그와 Release 를 받아 한 번 더 확인한다
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/verify_release.sh "${GITHUB_REF_NAME#src-}"
