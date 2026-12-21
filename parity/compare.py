@@ -15,6 +15,8 @@
 기준은 Python 판이다. Python 은 archcheck.parse_python 이 쓰는 ast 순회를, TypeScript 는 archcheck.TS_READER 를 그대로 쓴다.
 비교하는 것은 구조 검사가 쓰는 값이다. Python 의 import 한 줄은 (줄, 상대 단계, 점으로 이은 이름)이다.
 종료 코드: 0 모두 같음(또는 --expect 의 표와 같음), 1 다른 파일이 있음, 2 비교하지 못함(말뭉치가 없거나 비었거나 폴더를 읽지 못함).
+TypeScript 의 JSDoc 은 Rust 판이 일부러 더 읽는다(설계 7.4절). Python 판이 읽은 것을 Rust 판이 모두 읽고 더 읽기만 한 파일은 따로 세어 찍고 실패로 치지 않는다.
+Python 판이 읽은 것을 하나라도 놓치면 실패다.
 양쪽이 모두 읽지 못한 파일(UTF-8 이 아닌 파일 등)은 '같다'에 넣지 않고 따로 센다. 구문 해석을 비교한 것이 아니기 때문이다.
 
 --expect 의 표는 파일 수가 아니라 다르게 판정된 파일의 상대 경로와 판정이다. 같은 CPython 버전이라도 설치마다 말뭉치의 파일 수가 다르다
@@ -45,6 +47,9 @@ def stop(message: str) -> None:
 
 
 SAME = "같다"
+# TypeScript 의 JSDoc 에서만 나온다. Rust 판은 주석의 문자열이 어느 문법 자리에 있는지 따지지 않아 tsc 보다 더 읽는다(설계 7.4절).
+# Python 판이 읽은 import 와 빈 catch 를 Rust 판이 모두 읽었으면 실패가 아니다. 수는 찍는다.
+SUPERSET = "Rust 가 더 읽는다(Python 이 읽은 것은 모두 있다)"
 BOTH_UNREADABLE = "둘 다 읽지 못함(비교에서 뺌)"
 
 
@@ -125,14 +130,30 @@ def rust(binary: Path, jobs: list) -> dict[str, dict]:
     return out
 
 
+def lost(want: list, got: list) -> list:
+    """want 에 있는데 got 에 그만큼 없는 것."""
+    have = Counter(json.dumps(item) for item in got)
+    out = []
+    for item in want:
+        key = json.dumps(item)
+        if have[key] > 0:
+            have[key] -= 1
+        else:
+            out.append(item)
+    return out
+
+
 def verdict(want: dict, got: dict) -> str:
     if "crash" in want:
         return "Python 판이 예외로 죽는다"
     if "unreadable" in want or "unreadable" in got:
         return BOTH_UNREADABLE if ("unreadable" in want) == ("unreadable" in got) else "읽기 여부가 다르다"
     if want["error"] is None and got["error"] is None:
-        same = want["imports"] == got["imports"] and (want.get("emptyCatches") or []) == (got.get("emptyCatches") or [])
-        return "같다" if same else "import 목록이 다르다"
+        catches = (want.get("emptyCatches") or [], got.get("emptyCatches") or [])
+        if want["imports"] == got["imports"] and catches[0] == catches[1]:
+            return SAME
+        typescript = "emptyCatches" in want
+        return SUPERSET if typescript and not lost(want["imports"], got["imports"]) and not lost(*catches) else "import 목록이 다르다"
     if want["error"] is not None and got["error"] is not None:
         return "같다" if want["error"] == got["error"] else "둘 다 오류, 줄 번호가 다르다"
     return "Python 판만 오류" if got["error"] is None else "Rust 판만 오류"
@@ -172,7 +193,7 @@ def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], ba
         print(f"- {name}: {n}")
     shown = 0
     for f, v in sorted(verdicts.items()):
-        if v in (SAME, BOTH_UNREADABLE) or shown >= show:
+        if v in (SAME, BOTH_UNREADABLE, SUPERSET) or shown >= show:
             continue
         shown += 1
         w, g = want[f], got[f]
@@ -206,7 +227,7 @@ def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], ba
                 for side, r in (("Python", want[f]), ("Rust", got[f])):
                     print(f"    {side}: {r.get('error')} {r.get('message') or r.get('crash') or r.get('unreadable') or ''}"[:300])
         return not problems
-    return counts.keys() <= {SAME, BOTH_UNREADABLE}
+    return counts.keys() <= {SAME, BOTH_UNREADABLE, SUPERSET}
 
 
 # fixture 에서 비교하는 파일 수의 하한. fixture 를 더하면 올린다. 한 언어의 자료가 통째로 사라지면 여기서 걸린다.

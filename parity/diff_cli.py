@@ -350,6 +350,11 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     svc = copy(sandbox, "typescript", "cli-jsdoc-prose")
     (svc / "src/ordering/domain/prose.ts").write_text('/**\n * @returns 저장은 import("../infrastructure/db") 가 맡는다.\n * @example\n * const pg = await import("pg");\n */\nexport const a = 1;\n', encoding="utf-8")
     out.append(check_scenario(sides, "cli:jsdoc-import-outside-a-type", svc, ["src/ordering/domain/prose.ts"]))
+    # 문자열이 어느 문법 자리에 있는지 따지지 않는다. tsc 가 모듈로 읽지 않는 내보내는 이름과, 템플릿 타입을 닫는 백틱 뒤의 글도 의존이다.
+    svc = copy(sandbox, "typescript", "cli-jsdoc-strings")
+    strings = "/** @import { 'a-b' as A } from './order.js' */\nlet a;\n/** @type {`id-${import(\"../infrastructure/template.js\").ID}`} */\nlet b;\n/** @type {`${`}` | import('../infrastructure/nested.js').T}`} */\nlet c;\nexport { a, b, c };\n"
+    (svc / "src/ordering/domain/strings.ts").write_text(strings, encoding="utf-8")
+    out.append(check_scenario(sides, "cli:jsdoc-string-that-is-not-a-module", svc, ["src/ordering/domain/strings.ts"]))
     out.append(check_scenario(sides, "cli:config-from-another-folder", HARNESS / "tests", ["--config", str(FX / "python" / "archcheck.toml")]))
     out.append(check_scenario(sides, "cli:no-config", sandbox / "lone", []))
     out.append(check_scenario(sides, "cli:self-check", HARNESS, []))

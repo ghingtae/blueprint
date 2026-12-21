@@ -9,7 +9,8 @@
 #   shell-operator    셸 낱말은 따옴표 밖의 연산자(; | & ( ) < >)에서 끝난다. shlex 는 공백에서만 갈라 연산자 뒤에 붙은 보호 경로를 놓쳤다. Rust 만 A10.
 #   guard-path-spelling  셸 낱말의 경로 표기를 정리한 꼴(.claude/./settings.json 은 .claude/settings.json)로도 판정한다. Rust 만 A10.
 #   guard-case-fold   guard 의 패턴 일치는 어느 운영체제에서나 대소문자를 접는다. Python 판은 Windows 에서만 접었다. Rust 만 A10.
-#   jsdoc-superset    JSDoc 의 의존은 주석 원문에서 import("x"), @import 꼴을 모두 찾는다. tsc 는 타입 자리만 읽는다. 태그의 설명 글과 @example 속의 것은 Rust 만 위반.
+#   jsdoc-superset    JSDoc 의 의존은 주석에서 낱말 import, export, require 가 처음 나온 뒤의 문자열 리터럴 전부다. 문법 자리는 따지지 않는다.
+#                     tsc 는 타입과 @import 의 모듈 자리만 읽는다. 설명 글, @example, 내보내는 이름, 템플릿 타입을 닫는 백틱 뒤의 글은 Rust 만 위반.
 #   git-names-exact   git 의 변경 목록을 -z, --full-name 으로 읽는다. Python 판은 git 이 따옴표로 감싼 이름(한글 등)을 파일로 찾지 못해 건너뛰었다. Rust 만 위반.
 
 [[diff]]
@@ -137,3 +138,53 @@ scenario = "cli:jsdoc-import-outside-a-type"
 python = 0
 rust = 1
 because = ["jsdoc-superset"]
+
+[[diff]]
+scenario = "cli:jsdoc-string-that-is-not-a-module"
+side = "rust-only"
+rule = "A08"
+file = "src/ordering/domain/strings.ts"
+detail = "domain 이 외부 라이브러리 a-b 를 import 한다"
+line = 1
+class = "jsdoc-superset"
+approved = "미승인. 7차 리뷰 뒤 JSDoc 의 의존을 문법 자리와 상관없이 읽기로 하며 정했다(설계 7.4절, 열린 결정 18). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:jsdoc-string-that-is-not-a-module"
+side = "rust-only"
+rule = "A08"
+file = "src/ordering/domain/strings.ts"
+detail = "domain 이 외부 라이브러리 }  를 import 한다"
+line = 3
+class = "jsdoc-superset"
+approved = "미승인. 7차 리뷰 뒤 JSDoc 의 의존을 문법 자리와 상관없이 읽기로 하며 정했다(설계 7.4절, 열린 결정 18). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:jsdoc-string-that-is-not-a-module"
+side = "rust-only"
+rule = "A08"
+file = "src/ordering/domain/strings.ts"
+detail = "domain 이 외부 라이브러리 }  를 import 한다"
+line = 5
+class = "jsdoc-superset"
+approved = "미승인. 7차 리뷰 뒤 JSDoc 의 의존을 문법 자리와 상관없이 읽기로 하며 정했다(설계 7.4절, 열린 결정 18). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:jsdoc-string-that-is-not-a-module"
+side = "python-only"
+rule = "line"
+file = ""
+detail = "archcheck: 위반 2건"
+line = 0
+class = "jsdoc-superset"
+approved = "미승인. 7차 리뷰 뒤 JSDoc 의 의존을 문법 자리와 상관없이 읽기로 하며 정했다(설계 7.4절, 열린 결정 18). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:jsdoc-string-that-is-not-a-module"
+side = "rust-only"
+rule = "line"
+file = ""
+detail = "archcheck: 위반 5건"
+line = 0
+class = "jsdoc-superset"
+approved = "미승인. 7차 리뷰 뒤 JSDoc 의 의존을 문법 자리와 상관없이 읽기로 하며 정했다(설계 7.4절, 열린 결정 18). 사용자 승인을 기다린다"

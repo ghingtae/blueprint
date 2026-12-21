@@ -8,8 +8,6 @@ let c;
 let d;
 /** @import { X } from () => { try { foo() } catch {} } */
 let e;
-/** @import { 'a-b' as A } from './local.js' */
-let f;
 /** @type {import('\u{2e}\u002e/infrastructure/escape.js').T} */
 let g;
-export { a, b, c, d, e, f, g };
+export { a, b, c, d, e, g };
