@@ -202,6 +202,8 @@ fn compile(bases: &[&Path], files: &BTreeSet<&str>) -> Result<Vec<u8>, ScriptToo
 fn reply(stdout: &[u8], sent: &BTreeSet<&str>) -> Result<BTreeMap<String, Result<SourceFacts, Unparseable>>, ScriptToolError> {
     // `Text` 는 글을 바이트로 읽어 잘못된 바이트와 서로게이트를 가리지 못한다. 잘못된 바이트는 여기서 거절한다.
     let stdout = std::str::from_utf8(stdout).map_err(|_| garbled())?;
+    // 바이트로 읽는 글은 이스케이프 안 된 제어 문자를 거르지 않는다. 버리며 읽으면 거르고, 서로게이트는 따지지 않는다.
+    serde_json::from_str::<de::IgnoredAny>(stdout).map_err(|_| garbled())?;
     if let Ok(Object(failure)) = serde_json::from_str::<Object<Failure>>(stdout) {
         return Err(ScriptToolError::Unavailable(match failure {
             Failure::Missing {} => "typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다".into(),
@@ -370,6 +372,28 @@ mod tests {
             let raw = format!(r#"{{"imports":[[1,"{name}"]],"diagnostics":[],"emptyCatches":[]}}"#);
             assert!(matches!(one(&raw), Ok(Err(_))), "{name}: {:?}", one(&raw));
         }
+    }
+
+    /// 18차 리뷰 1번. 문자열 안의 U+0000~U+001F 원문은 Python 의 `json.loads` 처럼 응답 전체의 꼴 오류다.
+    /// 글을 바이트로 읽는 자리도, 서로게이트와 함께 있어도 같다. 이스케이프한 제어 문자는 꼴에 맞다.
+    #[test]
+    fn a_raw_control_character_in_any_string_is_a_tool_failure() {
+        for control in ['\0', '\t', '\n', '\r', '\x1f'] {
+            for raw in [
+                format!(r#"{{"imports":[[1,"./ok{control}x"]],"diagnostics":[],"emptyCatches":[]}}"#),
+                format!(r#"{{"imports":[[1,"\ud800{control}"]],"diagnostics":[],"emptyCatches":[]}}"#),
+                format!(r#"{{"imports":[],"diagnostics":[[1,"x{control}"]],"emptyCatches":[]}}"#),
+                format!(r#"{{"error":"x{control}"}}"#),
+            ] {
+                let got = one(&raw);
+                assert!(
+                    matches!(&got, Err(ScriptToolError::Failed(why)) if why == GARBLED),
+                    "{raw:?}: {got:?}"
+                );
+            }
+        }
+        let escaped = r#"{"imports":[[1,"./ok\tx\u0000"]],"diagnostics":[],"emptyCatches":[]}"#;
+        assert!(matches!(one(escaped), Ok(Ok(_))), "{:?}", one(escaped));
     }
 
     /// 14차 리뷰 4번. 형식이 틀린 결과는 그 파일의 문법 오류(A12)가 아니라 컴파일러 출력의 오류다. 부르는 쪽이 파일마다 다시 묻는다.
