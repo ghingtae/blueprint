@@ -12,7 +12,7 @@
 //! `@import` 바로 뒤의 따옴표, `\u` 를 만나면 주석 끝까지 기본값으로 돌아간다([`read`]). tsc 의 스캐너가 따옴표를 문자열의
 //! 시작으로 읽지 않는 길(주석, 정규식, JSX, 템플릿의 가운데 조각, 병합 충돌 표시, JSDoc 스캐너)은 모두 그 글자들에서 시작한다(설계 7.4절).
 //!
-//! 빈 catch 는 반대로 좁게 읽는다. `catch` [`(...)`] `{` `}` 꼴이고 중괄호 사이에 공백과 `//` 주석뿐일 때만 빈 catch 다.
+//! 빈 catch 는 반대로 좁게 읽는다. `catch` [`(...)`] `{` `}` 꼴이고 중괄호 사이에 공백과 `//` 주석뿐일 때만 빈 catch 다. 주석의 모든 `catch` 에서 본다.
 //! tsc 가 본문을 빈 것으로 읽는 나머지 꼴(`{` 가 빠진 catch 등)은 읽지 않는다. 설명 글의 "catch" 를 막지 않으려는 것이다.
 //!
 //! 읽는 시간은 주석 길이에 비례한다. 리터럴을 읽은 바이트의 합에 한도가 있고, 넘으면 그 주석을 해석하지 않았다고 알린다(`refused`).
@@ -190,19 +190,19 @@ impl Scan<'_> {
         })
     }
 
-    /// 본문이 빈 `catch` 의 위치. 한 번 지나간 글은 다시 읽지 않는다.
+    /// 본문이 빈 `catch` 의 위치. `catch` 마다 그 뒤를 따로 읽는다. 빈 catch 가 아닌 `catch` 를 읽으며 지나간 글에 진짜 빈 catch 가 있을 수 있다.
     fn empty_catches(&self) -> Vec<usize> {
         let mut found = Vec::new();
+        let mut skips: Option<Skips> = None;
         let mut at = 0;
         while let Some(c) = self.char_at(at) {
             let continues_a_name = at.checked_sub(1).and_then(|before| self.byte(before)).is_some_and(is_name_byte);
             match self.word(at, "catch").filter(|_| !continues_a_name) {
                 Some(after_word) => {
-                    let (empty, stopped) = self.catch_body(after_word);
-                    if empty {
+                    if skips.get_or_insert_with(|| self.skips()).body_is_empty(self.bytes, after_word) {
                         found.push(at);
                     }
-                    at = stopped.max(after_word);
+                    at = after_word;
                 }
                 None => at += c.len_utf8(),
             }
@@ -210,37 +210,35 @@ impl Scan<'_> {
         found
     }
 
-    /// `catch` 뒤가 [`(...)`] `{` `}` 꼴인가, 그리고 어디까지 읽었는가. 괄호 안에는 괄호와 중괄호가 오지 않는다.
-    fn catch_body(&self, after_word: usize) -> (bool, usize) {
-        let mut at = self.filler(after_word);
-        if self.byte(at) == Some(b'(') {
-            let inside = self.bytes.get(at + 1..).unwrap_or_default();
-            let close = at + 1 + inside.iter().take_while(|b| !matches!(b, b'(' | b')' | b'{' | b'}')).count();
-            if self.byte(close) != Some(b')') {
-                return (false, close);
+    /// 자리마다 건너뛴 곳을 뒤에서부터 한 번에 구한다. `catch` 여럿이 같은 공백과 주석과 괄호 안을 되풀이해 읽지 않게 한다.
+    fn skips(&self) -> Skips {
+        let len = self.bytes.len();
+        let mut skips = Skips {
+            after_filler: vec![len; len + 1],
+            bracket: vec![len; len + 1],
+        };
+        let (mut line_end, mut bracket) = (len, len);
+        for (at, c) in self.text.char_indices().rev() {
+            if is_line_end(c) {
+                line_end = at;
             }
-            at = self.filler(close + 1);
-        }
-        if self.byte(at) != Some(b'{') {
-            return (false, at);
-        }
-        let close = self.filler(at + 1);
-        (self.byte(close) == Some(b'}'), close)
-    }
-
-    /// 공백, 줄 끝, 줄 처음의 `*`, `//` 주석을 건너뛴다.
-    fn filler(&self, mut at: usize) -> usize {
-        while let Some(c) = self.char_at(at) {
-            if c.is_whitespace() || matches!(c, '*' | '\u{feff}' | '\u{200b}') {
-                at += c.len_utf8();
+            if matches!(c, '(' | ')' | '{' | '}') {
+                bracket = at;
+            }
+            let after = |to: usize| skips.after_filler.get(to).copied().unwrap_or(len);
+            let after_filler = if c.is_whitespace() || matches!(c, '*' | '\u{feff}' | '\u{200b}') {
+                after(at + c.len_utf8())
             } else if self.bytes.get(at..at + 2) == Some(b"//") {
-                let rest = self.text.get(at..).unwrap_or_default();
-                at += rest.find(is_line_end).unwrap_or(rest.len());
+                after(line_end)
             } else {
-                break;
+                at
+            };
+            if let (Some(filler_slot), Some(bracket_slot)) = (skips.after_filler.get_mut(at), skips.bracket.get_mut(at)) {
+                *filler_slot = after_filler;
+                *bracket_slot = bracket;
             }
         }
-        at
+        skips
     }
 
     /// `quote_at` 의 따옴표에서 시작하는 리터럴. tsc 의 `scanString`, `scanTemplateAndSetTokenValue` 를 따른다.
@@ -382,6 +380,30 @@ impl Scan<'_> {
             '\n' | '\r' | '\u{2028}' | '\u{2029}' => (after, Escaped::Nothing),
             other => (after, one(other)),
         }
+    }
+}
+
+/// 주석의 바이트 위치마다 미리 구해 둔 건너뛴 곳.
+struct Skips {
+    /// 그 자리에서 공백, 줄 끝, 줄 처음의 `*`, `//` 주석을 건너뛴 자리.
+    after_filler: Vec<usize>,
+    /// 그 자리나 그 뒤에서 처음 나오는 괄호나 중괄호의 자리.
+    bracket: Vec<usize>,
+}
+
+impl Skips {
+    /// `catch` 뒤가 [`(...)`] `{` `}` 꼴인가. 괄호 안에는 괄호와 중괄호가 오지 않는다.
+    fn body_is_empty(&self, bytes: &[u8], after_word: usize) -> bool {
+        let after_filler = |at: usize| self.after_filler.get(at).copied().unwrap_or(bytes.len());
+        let mut at = after_filler(after_word);
+        if bytes.get(at) == Some(&b'(') {
+            let close = self.bracket.get(at + 1).copied().unwrap_or(bytes.len());
+            if bytes.get(close) != Some(&b')') {
+                return false;
+            }
+            at = after_filler(close + 1);
+        }
+        bytes.get(at) == Some(&b'{') && bytes.get(after_filler(at + 1)) == Some(&b'}')
     }
 }
 
@@ -666,6 +688,19 @@ mod tests {
         assert_eq!(vec![comment.find("catch").unwrap()], read(comment).empty_catches);
     }
 
+    /// 8차 리뷰 3번. 빈 catch 가 아닌 `catch` 를 읽다가 지나간 글에 진짜 빈 catch 가 있을 수 있다.
+    #[test]
+    fn a_catch_that_is_not_empty_does_not_hide_the_one_after_it() {
+        for comment in [
+            "* @type {{ [() => { const note = 'catch //'; try { work() } catch (e) {} }]: 1 }} ",
+            "* @type {{ [() => { f('catch ('); try {} catch (e) {} }]: 1 }} ",
+            "* @type {{ [() => { f('catch {'); try {} catch {} }]: 1 }} ",
+            "* @type {{ [() => { f('catch (e) { //'); try {} catch {} }]: 1 }} ",
+        ] {
+            assert_eq!(vec![comment.rfind("catch").unwrap()], read(comment).empty_catches, "{comment}");
+        }
+    }
+
     /// tsc 는 이 꼴들의 본문도 빈 것으로 읽는다(7차 리뷰 11번 등). Rust 판은 읽지 않는다. 알려진 놓침이다(설계 7.4절).
     #[test]
     fn the_other_shapes_tsc_reads_as_an_empty_catch_are_not_read() {
@@ -696,6 +731,7 @@ mod tests {
         let repeat = |piece: &str| format!("* @type {{{{ [() => {{ {}", piece.repeat(1_000_000 / piece.len()));
         let review_7_5 = format!("* @type {{ {}\n{}x }}", "require//".repeat(111_000), " ".repeat(111_000));
         let catches = format!("* {}\n{}x }}", "catch{//".repeat(125_000), " ".repeat(125_000));
+        let comment_lines = format!("* {}{}", "catch//".repeat(100_000), "\n//".repeat(100_000));
         let inputs = [
             "@import {'m' ",
             "import {'m' ",
@@ -719,7 +755,7 @@ mod tests {
         ]
         .map(repeat)
         .into_iter()
-        .chain([review_7_5, catches]);
+        .chain([review_7_5, catches, comment_lines]);
         for input in inputs {
             let started = std::time::Instant::now();
             let found = read(&input);
