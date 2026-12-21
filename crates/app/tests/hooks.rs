@@ -208,7 +208,11 @@ mod links {
         }
         let (reader, writer) = std::io::pipe()?;
         drop(reader);
-        let unknown = bcode().args(["hook", "nope"]).stdin(std::process::Stdio::null()).stderr(writer).status()?;
+        let unknown = bcode()
+            .args(["hook", "nope"])
+            .stdin(std::process::Stdio::null())
+            .stderr(writer)
+            .status()?;
         assert_eq!(Some(2), unknown.code(), "쓰는 법을 쓰지 못해도 종료 코드는 남는다");
         Ok(())
     }

@@ -101,3 +101,104 @@ fn an_existing_file_is_never_overwritten() -> Check {
     assert_eq!(vec!["CLAUDE.md"], everything_under(tmp.path())?);
     Ok(())
 }
+
+#[cfg(unix)]
+mod on_unix {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::process::Command;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::*;
+
+    fn guide(plan: &FilePlan) -> Result<&scaffold_domain::PlannedFile, Box<dyn Error>> {
+        Ok(plan
+            .files()
+            .iter()
+            .find(|f| f.path.as_str() == "CLAUDE.md")
+            .ok_or("계획에 없는 파일")?)
+    }
+
+    /// 4차 리뷰 9번. 만들 자리에 FIFO 가 있으면 읽으려다 쓰는 쪽이 붙을 때까지 멈췄다. 일반 파일이 아닌 것은 읽지 않는다.
+    #[test]
+    fn a_special_file_in_the_way_is_different_and_is_never_read() -> Check {
+        let (tmp, plan) = (tempfile::tempdir()?, planned()?);
+        let fifo = tmp.path().join("CLAUDE.md");
+        if !Command::new("mkfifo").arg(&fifo).status()?.success() {
+            return Err("mkfifo 를 돌리지 못했다".into());
+        }
+        let file = guide(&plan)?.clone();
+        let dir = tmp.path().to_path_buf();
+        let (done, waiting) = mpsc::channel();
+        std::thread::spawn(move || done.send(DiskFiles.existing(&dir, &file)));
+        let found = waiting.recv_timeout(Duration::from_secs(5));
+        assert_eq!(Ok(Ok(Existing::Different)), found.map_err(|_| "FIFO 를 읽으려다 멈췄다"));
+        Ok(())
+    }
+
+    /// 4차 리뷰 10번. 링크가 가리키는 파일을 읽지 못한 것은 "내용이 다르다"가 아니다. 원인을 그대로 알린다.
+    #[test]
+    fn a_link_whose_target_cannot_be_read_is_an_error_not_a_difference() -> Check {
+        let (tmp, plan) = (tempfile::tempdir()?, planned()?);
+        let secret = tmp.path().join("locked.md");
+        fs::write(&secret, "기존 내용")?;
+        fs::set_permissions(&secret, fs::Permissions::from_mode(0o000))?;
+        symlink("locked.md", tmp.path().join("CLAUDE.md"))?;
+        if fs::read(&secret).is_ok() {
+            return Ok(()); // root 로 돌면 권한 검사가 없다
+        }
+        let found = DiskFiles.existing(tmp.path(), guide(&plan)?);
+        assert!(found.as_ref().is_err_and(|e| e.contains("CLAUDE.md")), "{found:?}");
+
+        symlink("nowhere.md", tmp.path().join("archcheck.toml"))?;
+        let config = plan
+            .files()
+            .iter()
+            .find(|f| f.path.as_str() == "archcheck.toml")
+            .ok_or("계획에 없는 파일")?;
+        assert_eq!(
+            Existing::Different,
+            DiskFiles.existing(tmp.path(), config)?,
+            "대상 없는 링크는 그 자리에 있는 다른 것이다"
+        );
+        Ok(())
+    }
+
+    /// 링크가 가리키는 일반 파일의 내용이 같으면 같은 것이다(Python 판과 같다).
+    #[test]
+    fn a_link_to_a_regular_file_is_compared_by_content() -> Check {
+        let (tmp, plan) = (tempfile::tempdir()?, planned()?);
+        let file = guide(&plan)?;
+        fs::write(tmp.path().join("real.md"), &file.content)?;
+        symlink("real.md", tmp.path().join("CLAUDE.md"))?;
+        assert_eq!(Existing::Same, DiskFiles.existing(tmp.path(), file)?);
+        Ok(())
+    }
+
+    /// 4차 리뷰 11번. 중간 폴더가 레포 밖을 가리키는 링크면 그 밖에 파일을 만들었다.
+    #[test]
+    fn nothing_is_created_through_a_linked_folder() -> Check {
+        for linked in [".github", "app"] {
+            let (tmp, outside, plan) = (tempfile::tempdir()?, tempfile::tempdir()?, planned()?);
+            symlink(outside.path(), tmp.path().join(linked))?;
+            let all: Vec<_> = plan.files().iter().collect();
+            let failure = DiskFiles.create(tmp.path(), &all).expect_err("링크를 거쳐 만들면 안 된다");
+            assert!(failure.cause.contains("심볼릭 링크"), "{linked}: {}", failure.cause);
+            assert!(everything_under(outside.path())?.is_empty(), "{linked}: 레포 밖에 만든 것이 있다");
+            assert_eq!(vec![linked.to_owned()], everything_under(tmp.path())?, "이번에 만든 것은 지운다");
+        }
+        Ok(())
+    }
+
+    /// 만들 폴더 자체는 사용자가 준 경로다. 링크여도 따라간다.
+    #[test]
+    fn the_target_folder_itself_may_be_a_link() -> Check {
+        let (tmp, real, plan) = (tempfile::tempdir()?, tempfile::tempdir()?, planned()?);
+        let link = tmp.path().join("repo");
+        symlink(real.path(), &link)?;
+        let all: Vec<_> = plan.files().iter().collect();
+        assert_eq!(5, DiskFiles.create(&link, &all).map_err(|e| e.cause)?.len());
+        assert!(real.path().join("CLAUDE.md").is_file());
+        Ok(())
+    }
+}
