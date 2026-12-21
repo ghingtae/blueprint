@@ -1,6 +1,6 @@
 # 두 판(Python, Rust)의 승인된 차이. parity/diff_cli.py 가 읽는다. 형식과 분류는 design/bcode-rust.md 9.3절에 있다.
 # [[diff]] 하나가 기록 하나의 차이와 정확히 맞는다. 맞는 예외가 없는 차이도, 쓰이지 않은 예외도 실패다.
-# fixture 의 check 출력에는 차이가 없다(A11, A12 의 꼬리 정규화 뒤). 아래는 guard 와 post-bash 에서 일부러 다르게 한 자리다.
+# fixture 의 check 출력에는 차이가 없다(python_edge, python_old 의 A12 줄은 시나리오가 선언한 머리까지 비교한 뒤). 아래는 guard 와 post-bash 에서 일부러 다르게 한 자리다.
 # TypeScript 는 두 판이 같은 컴파일러를 돌리고 그 출력을 같은 규칙으로 받으므로 차이가 없다.
 # approved 는 false(미승인)이거나 { on = 2026-12-28, by = "GitHub 계정" } 이다. 글은 받지 않는다. 사정은 note 에 적는다.
 # 미승인 예외가 남아 있는 동안 diff_cli.py --unapproved 는 실패한다. diff_cli.py 는 approved 의 형식만 본다.
