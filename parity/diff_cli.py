@@ -13,7 +13,8 @@
 
 시나리오 하나는 두 판을 같은 입력으로 돌린 것이다. 판마다 실행(단계)마다 (종료 코드, stdout 바이트, stderr 바이트)를 받아
 바이트 그대로 비교한다. 출력을 풀거나 줄로 쪼개거나 자르거나 순서를 무시하지 않는다. 출력 글을 해석하는 정규화는 모듈 이름 같은
-입력에 끌려 실제 차이를 숨겼다(17~20차 리뷰). new-service 는 단계마다 만든 파일의 내용, 폴더, 링크가 가리키는 곳까지 바이트로 비교한다.
+입력에 끌려 실제 차이를 숨겼다(17~20차 리뷰). new-service 는 판마다 새로 만든 실행 폴더 전체에서 단계마다 남은 파일의 내용, 폴더,
+링크가 가리키는 곳, 특수 파일의 종류까지 바이트로 비교한다.
 
 바꾸는 것은 하나다. 그 시나리오가 실행 때 만든 임시 폴더의 정확한 경로(바이트)를 TOKEN 으로 바꾼다. 바꾸기 전 출력에 TOKEN 이
 이미 있으면 그 시나리오는 실패다(바꾼 것과 원래 있던 것을 가리지 못한다). TOKEN 이 없는 출력에서 이 치환은 되돌릴 수 있다(TOKEN 은
@@ -43,6 +44,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -86,7 +88,7 @@ class Step:
 @dataclass(frozen=True)
 class Outcome:
     steps: tuple[Step, ...]
-    trees: tuple[tuple[tuple[str, str, bytes], ...], ...] = ()  # new-service 가 단계마다 남긴 것. (경로, 종류, 파일 내용이나 링크가 가리키는 곳)
+    trees: tuple[tuple[tuple[str, str, bytes], ...], ...] = ()  # new-service 가 단계마다 실행 폴더에 남긴 것. (경로, 종류, 파일 내용이나 링크가 가리키는 곳)
     token_was_there: bool = False  # 바꾸기 전 출력에 TOKEN 이 이미 있었다
 
 
@@ -139,15 +141,31 @@ def hook_scenario(sides: Sides, name: str, hook: str, event: dict, temp: Path, e
     return Scenario(f"hook:{hook}:{name}", lambda side: outcome([execute(sides.hook(side, hook), HARNESS, stdin, env)], temp))
 
 
+def entry_of(p: Path) -> tuple[str, bytes]:
+    """링크는 따라가지 않고 가리키는 곳을 적는다. 일반 파일만 열어 내용을 읽는다. FIFO 같은 특수 파일은 열면 멈출 수 있어 종류만 적는다."""
+    mode = p.lstat().st_mode
+    if stat.S_ISLNK(mode):
+        return "link", os.fsencode(os.readlink(p))
+    if stat.S_ISDIR(mode):
+        return "dir", b""
+    if not stat.S_ISREG(mode):
+        return "special", stat.filemode(mode)[:1].encode()
+    # 확인한 뒤 바뀐 경우까지 막는다. 막히지 않게 열고, 연 것이 일반 파일일 때만 읽는다.
+    fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with open(fd, "rb") as f:
+        mode = os.fstat(fd).st_mode
+        return ("file", f.read()) if stat.S_ISREG(mode) else ("special", stat.filemode(mode)[:1].encode())
+
+
 def tree_of(top: Path) -> tuple[tuple[str, str, bytes], ...]:
-    """top 아래에 있는 것 전부. 파일은 내용, 링크는 가리키는 곳, 폴더는 있다는 사실. 읽지 못한 것이 있으면 비교하지 않는다."""
+    """top 아래에 있는 것 전부. 파일은 내용, 링크는 가리키는 곳, 폴더는 있다는 사실, 특수 파일은 종류. 읽지 못한 것이 있으면 비교하지 않는다."""
     found = []
     failed: list[str] = []
     for folder, dirs, names in os.walk(top, onerror=lambda e: failed.append(f"{e.filename}: {e.strerror}")):
         for n in dirs + names:
             p = Path(folder) / n
             try:
-                entry = ("link", os.fsencode(os.readlink(p))) if p.is_symlink() else ("dir", b"") if p.is_dir() else ("file", p.read_bytes())
+                entry = entry_of(p)
             except OSError as e:
                 failed.append(f"{p}: {e.strerror}")
                 continue
@@ -158,19 +176,26 @@ def tree_of(top: Path) -> tuple[tuple[str, str, bytes], ...]:
 
 
 def new_service_scenario(sides: Sides, sandbox: Path, name: str, steps: list[list[str]], prepare=None) -> Scenario:
-    """steps 를 차례로 돌린다. 두 판은 같은 폴더에서 차례로 돌고(앞 판이 만든 것은 지운다), 단계마다의 출력과 그 단계 뒤에 남은 것을 비교한다."""
-    repo = sandbox / "new-service" / name / "repo"
+    """steps 를 차례로 돌린다. 판마다 같은 경로에 실행 폴더(root)를 통째로 새로 만들고 그 안에서 돈다. 단계마다의 출력과
+    그 단계 뒤 root 전체에 남은 것을 비교한다. repo 밖(../shared)에 만든 것과 repo 가 링크로 바뀐 것도 차이로 나온다(22차 리뷰 1번).
+    명령은 root/work 에서 돈다. 그 상위(../)에 남긴 것도 root 안이라 다음 판 전에 지워진다(22차 리뷰 2번).
+    root 를 지우거나 만들지 못하면 앞 판의 것이 남을 수 있어 비교하지 않는다(22차 리뷰 7번)."""
+    root = sandbox / "new-service" / name
+    repo = root / "work" / "repo"
 
     def run(side: str) -> Outcome:
-        if repo.parent.exists():
-            shutil.rmtree(repo.parent)
-        repo.mkdir(parents=True)
+        try:
+            if os.path.lexists(root):
+                shutil.rmtree(root)
+            repo.mkdir(parents=True)
+        except OSError as e:
+            stop(f"new-service:{name} 의 실행 폴더를 새로 만들지 못해 비교하지 않았다: {e}")
         if prepare:
             prepare(repo)
         done, trees = [], []
         for args in steps:
             done.append(execute(sides.new_service(side, [str(repo), *args]), repo.parent))
-            trees.append(tree_of(repo))
+            trees.append(tree_of(root))
         return outcome(done, repo, tuple(trees))
 
     return Scenario(f"new-service:{name}", run)
@@ -501,8 +526,8 @@ def load_expected(path: Path) -> list[dict]:
         stop(f"의도된 차이 목록이 없다: {path}")
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except tomllib.TOMLDecodeError as e:
-        stop(f"{path.name} 를 읽을 수 없다: {e}")
+    except (OSError, ValueError, RecursionError) as e:  # ValueError 는 TOML 문법, UTF-8, 정수 자릿수 한도를 함께 받는다
+        stop(f"{path.name} 를 읽을 수 없다: {type(e).__name__}: {e}")
     if data.keys() - {"diff"}:
         stop(f"{path.name} 에는 [[diff]] 만 둔다: {sorted(data.keys() - {'diff'})}")
     diffs = data.get("diff", [])
@@ -581,8 +606,9 @@ def main() -> int:
     ap.add_argument("--suggest", action="store_true")
     ap.add_argument("--unapproved", action="store_true")
     a = ap.parse_args()
+    # 이름은 UTF-8 바이트를 surrogateescape 로 푼 글이다. 출력도 그 방식으로 되돌려 로케일, PYTHONIOENCODING 과 무관하게 원래 바이트를 쓴다(22차 리뷰 3번).
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(errors="surrogateescape")
+        stream.reconfigure(encoding="utf-8", errors="surrogateescape")
     if a.unapproved:
         waiting = unapproved(load_expected(a.expected))
         for d in waiting:
