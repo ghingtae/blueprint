@@ -654,9 +654,9 @@ ruff 가 표준 라이브러리에서 다르게 본 파일 하나는 `test_lazy_
 | `node` 가 PATH 에 없다 | node 를 찾지 못해 TypeScript 파일을 검사할 수 없다. Node.js 를 설치한다 | 묻지 않는다 |
 | `node` 를 띄우지 못했다(권한 등) | node 를 실행하지 못해 TypeScript 파일을 검사할 수 없다: <운영체제의 문장> | 묻지 않는다. Python 판은 이 경우도 위의 "찾지 못해" 문구를 쓴다 |
 | `typescript` 패키지가 세 base 어디에도 없다 | typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다 | 묻지 않는다 |
-| 찾은 `typescript` 를 불러오지 못했다 | typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: <자리>: <오류 첫 줄> | 묻지 않는다 |
-| node 가 0 이 아닌 코드로 끝났다 | TypeScript import 를 읽지 못했다: <stderr 의 앞 300자> | 파일마다 다시 묻는다 |
-| node 의 출력이 약속한 꼴이 아니다 | TypeScript 컴파일러의 출력이 약속한 꼴이 아니다 | 파일마다 다시 묻는다 |
+| 찾은 `typescript` 를 불러오지 못했다 | typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: <자리>: <오류 첫 줄>. 진입점을 정하지 못했으면 <자리> 는 고정 표기 `require.resolve('typescript')` 이고 패키지의 자리는 node 의 말에 있다(부록 Q 5번). 불러오다 던졌으면 찾은 파일이다 | 묻지 않는다 |
+| node 가 0 이 아닌 코드로 끝났다 | TypeScript import 를 읽지 못했다: <stderr 의 앞 300자. 줄바꿈은 " \| " 로 접어 한 줄이다> | 파일마다 다시 묻는다 |
+| node 의 출력이 약속한 꼴이 아니다 | TypeScript 컴파일러의 출력이 약속한 꼴이 아니다. 꼴은 `ts_reader.js` 머리 주석이고 두 판의 수용 규칙은 하나다(부록 Q) | 파일마다 다시 묻는다 |
 
 넷째 줄은 Python 판의 동작을 그대로 옮긴 것이다. 컴파일러가 스택을 다 써서 죽는 파일(괄호 200,000겹)이 루트에 하나 있으면 첫 실행이 통째로 실패하고, 두 판 모두 파일마다 node 를 다시 돌려 그 파일만 검사하지 못한 것으로 남긴다. 다른 파일의 위반은 보고된다. 그런 루트에서는 node 가 파일 수만큼 돈다. 여러 번 실패하면 마지막 이유 하나만 알린다. 이것도 Python 판과 같다.
 
@@ -937,7 +937,7 @@ Windows 에서 더 할 일이다.
 |---|---|---|---|
 | 1. 파서 | Python 파일별 import 목록, 오류 줄. TypeScript 는 두 판이 같은 컴파일러를 돌리므로 여기서 보지 않는다(7.3절) | `parity/compare.py` 와 `parity/stdlib_expected.toml` | 있음. 새 구현을 부른다 |
 | 2. fixture 기대값 | `tests/fixtures/*/expect.toml` 의 (규칙, 파일, 줄) 집합과 A11 문구 | `cargo test` 가 같은 `expect.toml` 을 읽음(`structure-infrastructure` 의 `tests/fixtures.rs`) | 있음. 23개 통과 |
-| 3. CLI 와 훅의 출력 | 종료 코드, stdout, stderr | `parity/diff_cli.py` 와 `parity/expected_diffs.toml` | 있음. macOS 에서 281개 시나리오에 예외 밖의 차이 0건(미승인 예외로 설명되는 것 6개) |
+| 3. CLI 와 훅의 출력 | 종료 코드, stdout, stderr | `parity/diff_cli.py` 와 `parity/expected_diffs.toml` | 있음. macOS 에서 281개 시나리오에 예외 밖의 차이 0건(미승인 예외로 설명되는 것 5개) |
 | 4. 실제 서비스 레포 | 3층과 같은 비교를 팀 레포에서 | `parity/diff_cli.py <레포>` | 도구는 있다. 팀 레포에서는 돌리지 않았다 |
 
 `expect.toml` 은 하나만 둔다. 두 판이 같은 파일을 읽는다. `badjsdoc.jsx` 의 A12 를 지우지 않으므로(사용자 결정 3) 기대값을 고치지 않고 Python 테스트가 그대로 통과한다. 초판은 그 줄을 지우라고 권하면서 Python 테스트의 무변경 통과도 요구해 서로 맞지 않았다(지적 18).
@@ -946,8 +946,9 @@ Windows 에서 더 할 일이다.
 
 - 실행 단위를 시나리오라고 부른다. `fixture:<이름>/check-all`, `fixture:<이름>/check-file:<경로>`, `hook:<훅>:<시나리오 이름>`, `cli:<이름>`, `new-service:<이름>` 이다. fixture 의 파일별 실행은 `expect.toml` 을 뺀 모든 파일에 한다. 훅 시나리오는 `tests/test_hooks.py` 의 것을 옮긴다. 심볼릭 링크와 git 저장소가 필요한 것은 임시 폴더에 만든다.
 - 시나리오마다 두 판을 같은 작업 폴더에서 돌려 **종료 코드, stdout, stderr** 를 받는다. stdout 을 뺀 초판은 `session-start` 가 아무것도 출력하지 않아도 통과했다(지적 20). `session-start` 의 안내와 `check` 의 "위반 없음"은 stdout 이다.
-- stderr 는 기록으로 쪼갠다. 위반 하나가 기록 하나다(규칙, 파일, 줄, 상세). 맺음 줄("위반 N건", "일부 파일을 검사하지 못했다", 훅의 안내 줄)도 기록이다. 비교는 기록의 집합끼리 한다.
-- 비교기에 넣는 정규화는 셋뿐이고 셋 다 규칙으로 고정한다. 파일마다 예외를 두지 않는다.
+- stderr 는 기록으로 쪼갠다. 위반 하나가 기록 하나다(규칙, 파일, 줄, 상세). 머리 줄부터 규칙, 고치는 법 줄까지이고, 상세(모듈 이름 등)에 줄바꿈이 있으면 그 줄들도 상세다(17차 리뷰 3번). 맺음 줄("위반 N건", "일부 파일을 검사하지 못했다", 훅의 안내 줄)도 기록이다. 비교는 기록의 집합끼리 한다.
+- 비교기에 넣는 정규화는 넷뿐이고 넷 다 규칙으로 고정한다. 파일마다 예외를 두지 않는다.
+  - node 의 덤프. 컴파일러가 스택을 다 써서 죽으면 넘친 자리가 실행 환경마다 달라 node 의 stderr 가 달라진다. 두 판은 그 글을 한 줄로 접어 낸다. 위반 기록 밖의 줄 가운데 "(archcheck|bcode): 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: " 로 시작하는 줄마다 그 말 뒤를 그 줄 끝까지(훅이면 ". 이 사실을 사용자에게 알린다." 앞까지) 뺀다. 줄바꿈을 넘지 않는다(17차 리뷰 3, 6번).
   - 훅의 위반 순서. 두 판 모두 훅에서는 찾은 순서로 낸다. 레포 전체를 훑을 때의 파일 순서가 다를 수 있어(Python 판은 `rglob` 순서, Rust 판은 경로 순) 훅 시나리오는 순서를 보지 않는다. CLI 는 두 판 다 정렬하므로 순서까지 본다.
   - 다른 도구가 지은 문장이 붙는 꼬리. `tomllib`, `ast`, 운영체제의 오류 문장 대신 `toml`, ruff, Rust 표준 라이브러리의 문장이 붙는다. 앞부분의 한국어 문구까지만 비교한다. TypeScript, JavaScript 파일의 "구문을 해석하지 못했다"는 자르지 않는다. 두 판이 같은 컴파일러의 문장을 옮기므로 글자까지 같아야 한다. 대상은 `diff_cli.py` 의 `VIOLATION_TAILS`(A11, A12 의 "구문을 해석하지 못했다: ", "파일을 읽을 수 없다: ", "Cargo.toml 을 읽을 수 없다: ", "archcheck.toml 를 읽을 수 없다: ")와 `LINE_TAILS`(`new_service` 의 파일 오류 문구 셋)에 적은 것이 전부다. "일부 파일을 검사하지 못했다" 줄은 자르지 않는다(4차 리뷰 14번). 그 뒤에는 어느 파일을 왜 검사하지 못했는지와 사용자에게 알리라는 말이 있고, 둘 다 bcode 가 지은 문장이다. 지금의 시나리오에는 이 줄이 나오는 것이 없다.
   - `new-service` 의 임시 폴더 경로. 이 명령은 파일을 만들므로 판마다 다른 폴더에서 돌리고, 출력에 든 그 경로를 `<DIR>` 로 바꾼다. 만든 파일은 경로와 sha256 을, 폴더와 링크는 경로와 종류를 기록으로 더한다(폴더를 빼면 되돌리기가 남긴 빈 폴더의 차이가 가려진다). 결과를 훑다 읽지 못한 폴더나 파일이 있으면 비교하지 않고 2 로 끝난다(4차 리뷰 16번). 명령을 두 번 돌리는 시나리오는 마지막 실행의 종료 코드만 `Result` 에 남으므로, 그 앞 실행의 종료 코드를 기록으로 남겨 견준다(4차 리뷰 15번).
@@ -1605,3 +1606,25 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 
 - 4번은 node 의 오류에 `e.path` 가 있을 때만 고쳐진다. `e.path` 없이 첫 base 에서 찾기가 실패하면(예: `exports` 가 막은 경우, 실측하지 않았다) 두 판은 여전히 각자의 첫 base 를 적는다. 판정은 같고 문구만 다르다.
 - 2번의 끝 찾기는 node 의 stderr 안에 ". 이 사실을 사용자에게 알린다." 가 들어 있으면 그 자리에서 끝난다. check 출력은 끝 표시가 없어 300자 안의 뒤 글(두 판 모두 없음)을 함께 뺀다.
+
+## 부록 Q. 17차 독립 리뷰 지적 6건 처리
+
+대상은 2453727 이다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 여섯 건 모두 재현했고 전부 고쳤다. 기각한 것은 없다. 각 건은 재현 테스트를 먼저 넣어 실패를 본 뒤 고쳤다. 커밋은 0503854(1, 2, 4번), cbbcbf9(5번), e06079f(3, 6번)다.
+
+"깨진 응답" 부류는 경우마다 덧대지 않고 두 판이 받아들이는 응답 집합을 한 규칙으로 정했다. 규칙은 `ts_reader.js` 머리 주석에 있다. 출력은 UTF-8 이고, 적힌 꼴과 정확히 같아야 한다(객체 자리는 객체, 적힌 키만, 한 객체에 같은 키는 한 번, null 없음, 줄은 0 이상 2^32 미만의 정수, 넘긴 파일과 같은 경로 집합). 이 꼴이 아니면 어느 경우든 응답 전체가 같은 말의 도구 오류이고 부르는 쪽이 파일마다 다시 묻는다. 짝 없는 서로게이트는 `version`, `message` 에 있으면 꼴 오류다. 파일 결과의 글에 있으면 응답 전체가 꼴에 맞을 때에 한해 그 파일만 A12 다. Rust 판은 글을 바이트로 읽어(serde_json 이 서로게이트를 WTF-8 로 넘긴다) 표시만 해 두고 꼴 검사를 마친 뒤 판정한다. Python 판은 `object_pairs_hook` 으로 중복 키를 거절하고, 꼴 검사를 마친 뒤 같은 자리에서 같은 말의 A12 를 낸다.
+
+| # | 지적 | 처리 | 확인 |
+|---|---|---|---|
+| 1 | 같은 경로가 두 번 나오면 Rust 판이 앞의 값을 검사하지 않고 버린다 | 고침. `files` 를 직접 읽는 방문자가 같은 경로를 거절한다. 파일 결과와 응답은 derive 한 struct 가 거절한다 | `tsc.rs` `any_reply_of_another_shape_is_one_tool_failure` 에 중복 키 일곱 경우. 고치기 전에는 중복 경로 둘을 정상으로 읽었다 |
+| 2 | 서로게이트가 있으면 다른 꼴 오류까지 A12 로 처리해 재시도를 건너뛴다 | 고침. 오류 문장에서 surrogate 를 찾던 분기를 지웠다. 서로게이트는 꼴 검사를 다 마친 뒤에만 판정한다. Python 판도 그 파일을 A12 로 두어 두 판이 같아졌고, 미승인 예외 `surrogate-refused` 두 건을 지웠다 | `tsc.rs` `a_surrogate_does_not_excuse_another_shape_error_in_a_batch`(리뷰의 재현)와 위 테스트의 네 경우. 고치기 전에는 모두 A12 였다. `test_archcheck.py` `test_an_unpaired_surrogate_in_a_well_formed_reply_fails_only_that_file`. 시나리오 `cli:unpaired-surrogate-in-a-module-name` 이 이제 같다 |
+| 3 | 줄바꿈이 든 모듈 이름이 node 오류 줄을 흉내 내 실제 위반과 훅 안내 차이를 숨긴다 | 고침. diff_cli 가 위반 기록(상세의 줄바꿈 포함)을 먼저 가르고, 그 밖의 줄에만 덤프 제외를 적용한다. 덤프 제외는 그 한 줄 안이다. 줄 단위가 되려면 덤프가 한 줄이어야 해서 두 판 모두 node 의 stderr 앞 300자의 줄바꿈을 " \| " 로 접는다. 300자 한도의 검사는 줄 한도로 바뀌어 지웠다 | `test_diff_cli.py` `test_a_module_name_that_forges_the_node_line_is_still_compared`(check 와 훅, pg 와 mysql, 규칙 줄 제거, 건수 줄 제거). 리뷰의 입력을 실제 컴파일러와 두 CLI 로 돌려 두 판의 기록이 같고, 한쪽 출력의 pg 를 mysql 로 바꾸면 비교가 차이를 잡는 것을 확인했다(실측). 접기는 `tsc.rs` `stderr_is_cut_after_line_endings_become_lf_and_folded_into_one_line`, `test_archcheck.py` `test_node_stderr_is_folded_into_one_line` |
+| 4 | Python 판이 중복 필드를 뒤의 값으로 덮어써 Rust 판이 거절하는 응답을 받는다 | 고침. 1번과 같은 규칙이다 | `test_archcheck.py` `test_any_reply_of_another_shape_is_one_tool_error` 에 같은 일곱 경우. 고치기 전에는 일곱 모두 통과하거나 패키지 오류였다 |
+| 5 | exports 해석 실패에서 패키지 자리를 잘못 적거나 두 판이 다른 자리를 적는다 | 고침. `e.path` 로 자리를 짐작하던 분기를 지웠다. 진입점을 정하지 못하면 `require.resolve('typescript'): <node 의 첫 줄>` 이다. 세 경우(없는 `main`, 없는 `exports` 대상, "." 없는 `exports`) 모두 node 의 첫 줄에 패키지의 자리가 있다(Node 24.6.0 실측) | 두 판의 `a_package_that_fails_to_resolve_is_reported_the_same_from_any_base`. 하위 폴더에서 찾기 시작한다. 고치기 전 Python 판은 `exports` 두 경우에 `node_modules` 와 하위 폴더를 적었다 |
+| 6 | 한 훅에서 node 가 두 번 죽으면 첫 덤프만 뺀다 | 고침. 3번의 줄 단위 규칙이 그런 줄 모두에 적용된다 | `test_diff_cli.py` `test_every_node_line_is_left_out_and_nothing_past_its_line`. 고치기 전에는 둘째 덤프가 차이로 남았다 |
+
+**남은 위험.**
+
+- 3번의 위반 기록 가르기는 모듈 이름이 줄바꿈 뒤에 "  규칙: " 과 "  고치는 법: " 두 줄까지 흉내 내면 그 자리에서 기록을 끝낸다. 그 뒤에 흉내 낸 node 오류 줄이 있으면 그 줄 안의 차이는 비교하지 않는다. 그 줄 밖(뒤의 위반, 건수, 훅 안내)은 비교한다. 출력 꼴이 모듈 이름을 그대로 찍는 한 완전히 막을 수 없다.
+- 5번의 경로는 node 의 말에 기대므로, node 가 다른 판에서 첫 줄에 자리를 적지 않으면 자리가 빠진다. 두 판의 문구는 그때도 같다.
+- 3번의 접기는 사용자에게 보이는 문구를 바꾼다. 덤프가 " \| " 로 이어진 한 줄이 된다.
+
