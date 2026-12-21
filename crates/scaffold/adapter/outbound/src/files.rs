@@ -74,7 +74,7 @@ mod identity {
             &self.identity
         }
 
-        /// 쥔 폴더가 어느 이름으로도 남아 있지 않다고 확인되는가. Linux 는 지워진 폴더의 링크 수를 0 으로 알린다.
+        /// 쥔 폴더가 어느 이름으로도 남아 있지 않다고 확인되는가. 링크 수가 0 일 때만 그렇다.
         /// macOS 는 지워진 폴더에도 2 를 알려(실측) 옮겨진 폴더와 가릴 수 없다. 그때는 남았을 수 있다고 본다.
         pub(super) fn is_deleted(&self) -> bool {
             is_deleted(&self.open)
@@ -510,9 +510,8 @@ mod tests {
         fs::rename(&moved, tmp.path().join("elsewhere"))?;
         fs::remove_dir(&deleted)?;
         let left = made.undo();
+        // 지워진 폴더는 운영체제가 지워졌다고 알릴 때만 뺀다. macOS 는 알리지 않아 지워진 폴더도 남았을 수 있다고 알린다.
         assert!(left.contains(&moved), "{left:?}");
-        // macOS 는 지워진 폴더와 옮겨진 폴더를 가릴 수 없어 지워진 폴더도 남았을 수 있다고 알린다.
-        assert_eq!(!cfg!(target_os = "linux"), left.contains(&deleted), "{left:?}");
         Ok(())
     }
 

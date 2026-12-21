@@ -12,6 +12,7 @@
 #   guard-case-fold   guard 의 패턴 일치는 어느 운영체제에서나 대소문자를 접는다. Python 판은 Windows 에서만 접었다. Rust 만 A10.
 #   jsdoc-superset    JSDoc 의 의존은 주석에서 낱말 import, export, require 가 처음 나온 뒤의 문자열 리터럴 전부다. 문법 자리는 따지지 않는다.
 #                     tsc 는 타입과 @import 의 모듈 자리만 읽는다. 설명 글, @example, 내보내는 이름, 템플릿 타입을 닫는 백틱 뒤의 글은 Rust 만 위반.
+#   jsdoc-catch       JSDoc 안의 빈 catch 는 catch [(...)] {} 꼴만 읽는다. tsc 가 빈 것으로 읽는 깨진 catch 는 Python 만 L01. Rust 판이 덜 막는 유일한 분류다.
 #   git-names-exact   git 의 변경 목록을 -z, --full-name 으로 읽는다. Python 판은 git 이 따옴표로 감싼 이름(한글 등)을 파일로 찾지 못해 건너뛰었다. Rust 만 위반.
 
 # 승인할 수 있는 사람. 아직 아무도 승인하지 않았다.
@@ -206,3 +207,25 @@ line = 0
 class = "jsdoc-superset"
 approved = false
 note = "7차 리뷰 뒤 JSDoc 의 의존을 문법 자리와 상관없이 읽기로 하며 정했다(설계 7.4절, 열린 결정 18). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:jsdoc-empty-catch"
+side = "python-only"
+rule = "L01"
+file = "src/ordering/domain/broken.ts"
+detail = "비어 있는 catch 가 실패를 삼킨다"
+line = 1
+class = "jsdoc-catch"
+approved = false
+note = "7차 리뷰 뒤 JSDoc 안의 빈 catch 를 catch [(...)] {} 꼴만 읽기로 하며 정했다(설계 7.4절, 열린 결정 18). Rust 판이 덜 막는 쪽이다. 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:jsdoc-empty-catch"
+side = "rust-only"
+rule = "L01"
+file = "src/ordering/domain/example.ts"
+detail = "비어 있는 catch 가 실패를 삼킨다"
+line = 3
+class = "jsdoc-superset"
+approved = false
+note = "7차 리뷰 뒤 JSDoc 을 문법 자리와 상관없이 읽기로 하며 정했다(설계 7.4절, 열린 결정 18). 사용자 승인을 기다린다"

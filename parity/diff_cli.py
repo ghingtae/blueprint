@@ -57,7 +57,7 @@ RULES = {r["id"]: r for r in tomllib.loads((HARNESS / "rules" / "rules.toml").re
 # 의도된 차이의 분류(설계 9.3절). 여기 없는 분류는 예외로 받지 않는다.
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
-    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
+    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-catch", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
     "no-node-needed", "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
 }
 
@@ -356,6 +356,11 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     strings = "/** @import { 'a-b' as A } from './order.js' */\nlet a;\n/** @type {`id-${import(\"../infrastructure/template.js\").ID}`} */\nlet b;\n/** @type {`${`}` | import('../infrastructure/nested.js').T}`} */\nlet c;\nexport { a, b, c };\n"
     (svc / "src/ordering/domain/strings.ts").write_text(strings, encoding="utf-8")
     out.append(check_scenario(sides, "cli:jsdoc-string-that-is-not-a-module", svc, ["src/ordering/domain/strings.ts"]))
+    # JSDoc 안의 빈 catch 는 catch [(...)] {} 꼴만 읽는다. tsc 가 빈 것으로 읽는 깨진 catch 는 놓치고, tsc 가 읽지 않는 @example 의 빈 catch 는 막는다.
+    svc = copy(sandbox, "typescript", "cli-jsdoc-catch")
+    (svc / "src/ordering/domain/broken.ts").write_text("/** @import X from () => { try {} catch (e) { private foo } } */\nexport const a = 1;\n", encoding="utf-8")
+    (svc / "src/ordering/domain/example.ts").write_text("/**\n * @example\n * try { f() } catch (e) {}\n */\nexport const b = 1;\n", encoding="utf-8")
+    out.append(check_scenario(sides, "cli:jsdoc-empty-catch", svc, ["src/ordering/domain/broken.ts", "src/ordering/domain/example.ts"]))
     out.append(check_scenario(sides, "cli:config-from-another-folder", HARNESS / "tests", ["--config", str(FX / "python" / "archcheck.toml")]))
     out.append(check_scenario(sides, "cli:no-config", sandbox / "lone", []))
     out.append(check_scenario(sides, "cli:self-check", HARNESS, []))

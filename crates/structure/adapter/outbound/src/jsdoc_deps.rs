@@ -8,7 +8,7 @@
 //!
 //! 무엇이 문자열 리터럴인지는 tsc 의 스캐너가 정한다. 스캐너는 낱말에서 모듈 문자열까지를 왼쪽에서 오른쪽으로 한 번에 읽는다.
 //! 그래서 낱말 뒤에서 처음 만나는 따옴표가 문자열을 열고, 그 문자열이 닫힌 다음 자리의 따옴표가 다음 문자열을 연다([`read`]).
-//! 따옴표를 삼킬 수 있는 다른 토큰(정규식, `//` 주석, JSX 의 글, 템플릿의 `${`, 병합 충돌 표시)이 시작할 수 있는 글자를 만나면
+//! 따옴표를 삼킬 수 있는 다른 토큰(정규식, `//` 주석, JSX 의 글, 템플릿의 `${` 와 그 뒤의 `}`, 병합 충돌 표시)이 시작할 수 있는 글자를 만나면
 //! 어느 따옴표가 문자열을 여는지 더는 가리지 않는다. 그 뒤로는 주석 끝까지 모든 따옴표가 문자열을 연다고 본다.
 //!
 //! 빈 catch 는 반대로 좁게 읽는다. `catch` [`(...)`] `{` `}` 꼴이고 중괄호 사이에 공백과 `//` 주석뿐일 때만 빈 catch 다.
@@ -56,6 +56,8 @@ pub(crate) fn read(comment: &str, jsx: bool) -> Found {
     let mut every_quote_opens = false;
     // `@import` 바로 다음 토큰. tsc 는 이 토큰만 JSDoc 스캐너로 읽고, 그 스캐너는 따옴표를 한 글자짜리 토큰으로 읽는다.
     let mut first_token_of_a_tag = false;
+    // 주석에 `${` 가 나왔는가. 낱말 앞에서 시작한 템플릿이면 낱말 뒤의 `}` 다음이 다시 템플릿의 글이다.
+    let mut interpolation_seen = false;
     let mut at = 0;
     while let Some(c) = scan.char_at(at) {
         while string_ends.peek().is_some_and(|Reverse(end)| *end <= at) {
@@ -80,9 +82,10 @@ pub(crate) fn read(comment: &str, jsx: bool) -> Found {
                 string_ends.push(Reverse(literal.end));
             }
             at_a_token_start = first_token_of_a_tag;
-        } else if at_a_token_start && scan.may_start_a_token_that_hides_quotes(at, jsx) {
+        } else if at_a_token_start && (scan.may_start_a_token_that_hides_quotes(at, jsx) || c == '}' && interpolation_seen) {
             every_quote_opens = true;
         }
+        interpolation_seen |= scan.bytes.get(at..at + 2) == Some(b"${");
         first_token_of_a_tag &= c.is_whitespace() || c == '*';
         at += c.len_utf8();
     }
@@ -499,6 +502,10 @@ mod tests {
         assert!(has("* @import X from () => { f(/'/); import a from 'm' } ", "m"));
         assert!(has("* @import X from () => { f(1) // it's\n import a from 'm' } ", "m"));
         assert!(has("* @import X from () => { `${'}`; import a from 'm' } ", "m"));
+        assert!(
+            has("* @type {`${import('a')}'${import('m')}`} ", "m"),
+            "낱말 앞에서 시작한 템플릿을 닫는 중괄호 뒤"
+        );
         assert!(has("* @import X from () => {\n=======\n'\n>>>>>>> x\nimport a from 'm' } ", "m"));
         assert!(has("* @import X from () => {\n<<<<<<< it's\nimport a from 'm' } ", "m"));
         let jsx = "* @import X from () => { f(<a b='>it's</a>); import a from 'm' } ";
