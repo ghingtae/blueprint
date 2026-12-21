@@ -8,7 +8,8 @@
 
 주석은 조각을 무작위로 이어 붙여 만든다. 조각의 종류는 아래 표의 이름마다 하나다. 리뷰가 낸 반례가 속한 종류를 모두 둔다.
 tsc 는 JSDoc 안의 타입 식에서 식을, 식 안의 함수 본문에서 문장을 읽으므로(설계 7.4절) 주석의 절반은 본문을 그런 자리에 넣는다.
-이름을 이스케이프로 적은 코드도 같은 수만큼 만들어 .ts, .js 파일로 읽는다. tsc 가 진단을 낸 코드 파일은 Rust 판도 막아야 하고, 못 막으면 놓친 것으로 센다.
+이름을 이스케이프로 적은 코드도 같은 수만큼 만들어 .ts, .js 파일로 읽는다. Rust 판은 그런 파일을 읽지 않고 막는다(설계 7.4절). 막지 않은 파일(이스케이프가 하나도
+안 든 것)은 tsc 와 같은 의존을 읽어야 하고, tsc 가 진단을 냈는데 Rust 판이 읽었으면 놓친 것으로 센다.
 같은 주석을 .ts, .js, .tsx 파일로 한 번씩 읽는다. tsc 가 읽은 (줄, 모듈)은 Rust 판에 같은 수만큼 있어야 한다.
 같은 줄에 같은 모듈이 두 번 나오면 둘 다 있어야 한다. Rust 만 더 읽은 것은 실패가 아니다.
 주석 뒤에는 늘 `let x;` 를 둔다. tsc 가 주석을 한 번만 붙이는 자리다. 여러 노드에 붙는 자리(`x => 0;`)에서는 tsc 가 같은 의존을 붙은 수만큼
@@ -76,12 +77,14 @@ FRAMES = [
 ]
 
 
-# 9차 리뷰 1번. 코드 본문의 이름을 이스케이프로 적는다. tsc 가 `\u{...}` 앞의 글자를 빠뜨려 두 파서가 이름을 다르게 읽는 꼴이 섞인다.
-WORDS = ["import", "export", "require", "from", "catch", "type", "as", "await", "async", "module", "of", "rquire", "x"]
+# 코드 본문의 이름을 이스케이프로 적는다. tsc 가 `\u{...}` 앞의 글자를 빠뜨려 두 파서가 이름을 다르게 읽는 꼴이 섞인다(9차 리뷰 1번, 10차 리뷰 1~4번).
+WORDS = ["import", "export", "require", "from", "catch", "type", "as", "await", "async", "module", "of", "rquire", "x", "constructor", "new"]
 CODE_FRAMES = [
     "{}('m1');", "{}\n('m1');", "x = {}('m1');", "x = {}\n('m1');", "({})('m1');", "x.{}('m1');", "{} x from 'm1';", "{} * from 'm1';", "import x {} 'm1';", "export * {} 'm1';",
     "import {} X from 'm1';", "let x: {}('m1');", "import x = {}('m1');", "try {{}} {} {{}}", "try {{}} {} (e) {{}}", "{} {}('m1');", "async function f() {{ {} {}('m1'); }}",
     "{}: for (;;) {{ require('m1'); }}", "let {} = require('m1');", "x = {{ {}: require('m1') }};", "{}\n{}\n('m1');", "x = {} => require('m1');", "new {}('m1');",
+    # 10차 리뷰 1~4번의 자리. import 대입문, import 한 이름, 클래스와 타입의 멤버 이름, tsc 가 이름 글자로 보지 않는 코드 포인트.
+    "import x = {}\n('m1');", "import {{ x as {} }} from 'm1';", "class C {{ {}() {{}} }}", "type T = {{ {}(): U }};", "let {}\\u1c89 = require('m1');",
 ]
 
 
@@ -188,7 +191,7 @@ def main() -> int:
         for path in paths:
             w, g = want[str(path)], got[str(path)]
             if path.name.startswith("k"):
-                # 코드 본문은 두 판이 같은 것을 읽어야 한다. tsc 가 진단을 낸 파일은 Rust 판도 막아야 하고, 읽은 의존과 빈 catch 는 모두 있어야 한다.
+                # Rust 판이 막거나, 막지 않았으면 tsc 도 진단이 없고 tsc 가 읽은 의존과 빈 catch 가 모두 있어야 한다.
                 code_files += 1
                 text = codes[int(path.stem[1:])]
                 if g.get("error") is not None:

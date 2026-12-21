@@ -2,12 +2,13 @@
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, BindingIdentifier, CallExpression, CatchClause, ExportAllDeclaration, ExportFromDeclaration, Expression, IdentifierReference,
-    ImportDeclaration, ImportExpression, LabelIdentifier, TSImportEqualsDeclaration, TSImportType, TSModuleReference,
+    Argument, CallExpression, CatchClause, ExportAllDeclaration, ExportFromDeclaration, Expression, ImportDeclaration, ImportExpression,
+    TSImportEqualsDeclaration, TSImportType, TSModuleReference,
 };
 use oxc_ast_visit::{Visit, walk};
-use oxc_parser::Parser;
-use oxc_span::{SourceType, Span};
+use oxc_parser::config::TokensParserConfig;
+use oxc_parser::{Kind, Parser};
+use oxc_span::SourceType;
 use oxc_str::JSStr;
 use structure_domain::{RawImport, ScriptExt, SourceFacts, Unparseable};
 
@@ -32,18 +33,32 @@ pub(crate) fn facts(source: &str, ext: ScriptExt, declaration: bool) -> Result<S
         return Err(fail(offset, format!("괄호가 {MAX_BRACKET_DEPTH}겹 넘게 중첩돼 해석하지 않는다")));
     }
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, source_type).parse();
+    let parsed = Parser::new(&allocator, source, source_type).with_config(TokensParserConfig).parse();
     let mut errors: Vec<(usize, String)> = parsed.diagnostics.iter().map(|d| (offset_of(d), d.to_string())).collect();
+    // 문자열, 템플릿, 정규식, JSX 글 밖의 토큰에 `\` 가 있으면 이름을 이스케이프로 적은 것이다. tsc 와 oxc 는 그런 이름을 다르게 읽는다
+    // (tsc 는 `\u{...}` 앞의 글자를 버리고, 풀어 낸 이름이 키워드면 키워드로 읽는다). 어느 쪽의 읽기도 흉내 내지 않고 파일을 해석하지 않는다.
+    let escaped_name = parsed.tokens.iter().find(|token| {
+        !matches!(
+            token.kind(),
+            Kind::Str
+                | Kind::RegExp
+                | Kind::NoSubstitutionTemplate
+                | Kind::TemplateHead
+                | Kind::TemplateMiddle
+                | Kind::TemplateTail
+                | Kind::JSXText
+        ) && source
+            .get(token.start() as usize..token.end() as usize)
+            .is_none_or(|raw| raw.contains('\\'))
+    });
+    errors.extend(escaped_name.map(|token| (token.start() as usize, ESCAPED_NAME.into())));
     let mut collector = Collector {
-        source,
         lines: &lines,
-        keyword_to_tsc: None,
         specifiers: Vec::new(),
         empty_catches: Vec::new(),
         unpaired_surrogate: None,
     };
     collector.visit_program(&parsed.program);
-    errors.extend(collector.keyword_to_tsc.map(|offset| (offset as usize, KEYWORD_TO_TSC.into())));
     errors.extend(
         collector
             .unpaired_surrogate
@@ -105,48 +120,10 @@ fn offset_of(diagnostic: &oxc_diagnostics::OxcDiagnostic) -> usize {
 /// tsc 는 짝 없는 서로게이트가 든 값을 그대로 모듈 이름으로 쓴다. Rust 의 문자열에는 담지 못하고, 다른 글자로 바꾸면 다른 이름과 같아진다.
 const UNPAIRED_SURROGATE: &str = "모듈 이름일 수 있는 문자열에 짝 없는 서로게이트가 있어 의존을 해석하지 않는다";
 
-/// tsc 가 읽는 이름. tsc 의 `scanIdentifierParts` 는 `\u{...}` 를 만나면 그 앞에 모아 둔 글자를 버린다.
-/// `re\u0071bad\u{75}ire` 는 oxc 에게 `reqbaduire` 이고 tsc 에게 `require` 다. `raw` 는 oxc 가 받아들인 이름의 원문이다.
-fn tsc_name(raw: &str) -> String {
-    let mut at = raw.find('\\').unwrap_or(raw.len());
-    let mut out = raw[..at].to_owned();
-    let mut kept_from = at;
-    while let Some(escape) = raw[at..].find('\\').map(|i| at + i) {
-        let braced = raw[escape..].starts_with("\\u{");
-        let end = if braced {
-            raw[escape..].find('}').map_or(raw.len(), |i| escape + i + 1)
-        } else {
-            (escape + 6).min(raw.len())
-        };
-        let digits = raw.get(escape + 2..end).unwrap_or_default().trim_matches(['{', '}']);
-        if !braced {
-            out.push_str(&raw[kept_from..escape]);
-        }
-        out.extend(u32::from_str_radix(digits, 16).ok().and_then(char::from_u32));
-        (at, kept_from) = (end, end);
-    }
-    out + &raw[kept_from..]
-}
-
-const KEYWORD_TO_TSC: &str = "이스케이프로 적은 이름을 tsc 는 다른 이름인 키워드로 읽어 해석하지 않는다";
-
-/// tsc 6.0.3 의 스캐너가 키워드로 바꾸는 이름 전부(`SyntaxKind.FirstKeyword..=LastKeyword`). 정렬돼 있다.
-/// tests/test_compare.py 가 설치된 typescript 의 것과 같은지 본다.
-#[rustfmt::skip]
-const TSC_KEYWORDS: &[&str] = &[
-    "abstract", "accessor", "any", "as", "assert", "asserts", "async", "await", "bigint", "boolean", "break", "case", "catch", "class",
-    "const", "constructor", "continue", "debugger", "declare", "default", "defer", "delete", "do", "else", "enum", "export", "extends",
-    "false", "finally", "for", "from", "function", "get", "global", "if", "implements", "import", "in", "infer", "instanceof", "interface",
-    "intrinsic", "is", "keyof", "let", "module", "namespace", "never", "new", "null", "number", "object", "of", "out", "override", "package",
-    "private", "protected", "public", "readonly", "require", "return", "satisfies", "set", "static", "string", "super", "switch", "symbol",
-    "this", "throw", "true", "try", "type", "typeof", "undefined", "unique", "unknown", "using", "var", "void", "while", "with", "yield",
-];
+const ESCAPED_NAME: &str = "이름을 이스케이프로 적은 코드는 읽지 않는다";
 
 struct Collector<'s> {
-    source: &'s str,
     lines: &'s LineIndex,
-    /// tsc 가 키워드로 읽을 이름의 위치. 처음 것 하나다.
-    keyword_to_tsc: Option<u32>,
     specifiers: Vec<(u32, String)>,
     empty_catches: Vec<u32>,
     /// 짝 없는 서로게이트가 든 모듈 이름의 위치. 처음 것 하나다.
@@ -161,21 +138,6 @@ impl Collector<'_> {
             self.specifiers
                 .push((self.lines.line_of(offset as usize), specifier.display().to_string()));
         }
-    }
-
-    /// 이름이 놓인 자리에서 tsc 가 읽는 이름. 이스케이프가 없으면 oxc 가 읽은 `name` 그대로다.
-    /// 두 파서의 이름이 다르고 tsc 의 것이 키워드면 두 파서가 문장을 다르게 읽을 수 있어 파일을 해석하지 않는다.
-    /// `require` 는 문장의 꼴을 바꾸지 않아 호출 자리에서 이름으로만 견준다.
-    fn name_to_tsc(&mut self, span: Span, name: &str) -> String {
-        let raw = &self.source[span.start as usize..span.end as usize];
-        if !raw.contains('\\') {
-            return name.to_owned();
-        }
-        let to_tsc = tsc_name(raw);
-        if to_tsc != name && to_tsc != "require" && TSC_KEYWORDS.binary_search(&to_tsc.as_str()).is_ok() {
-            self.keyword_to_tsc.get_or_insert(span.start);
-        }
-        to_tsc
     }
 
     /// tsc 의 `isStringLiteralLike`: 문자열 리터럴이거나 `${}` 가 없는 템플릿 리터럴.
@@ -218,7 +180,7 @@ impl<'a> Visit<'a> for Collector<'_> {
 
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
         // tsc 의 `ts.isIdentifier(n.expression)` 과 같다. 괄호나 타입 단언으로 싼 `(require)(...)` 는 읽지 않는다.
-        if matches!(&it.callee, Expression::Identifier(id) if self.name_to_tsc(id.span, &id.name) == "require")
+        if matches!(&it.callee, Expression::Identifier(id) if id.name == "require")
             && let Some(first) = it.arguments.first().and_then(Argument::as_expression)
         {
             self.add_expression(first);
@@ -229,18 +191,6 @@ impl<'a> Visit<'a> for Collector<'_> {
     fn visit_ts_import_type(&mut self, it: &TSImportType<'a>) {
         self.add(it.source.span.start, it.source.value);
         walk::walk_ts_import_type(self, it);
-    }
-
-    fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {
-        self.name_to_tsc(it.span, &it.name);
-    }
-
-    fn visit_binding_identifier(&mut self, it: &BindingIdentifier<'a>) {
-        self.name_to_tsc(it.span, &it.name);
-    }
-
-    fn visit_label_identifier(&mut self, it: &LabelIdentifier<'a>) {
-        self.name_to_tsc(it.span, &it.name);
     }
 
     fn visit_catch_clause(&mut self, it: &CatchClause<'a>) {
@@ -288,37 +238,38 @@ mod tests {
         );
     }
 
-    /// 9차 리뷰 1번. tsc 는 `\u{...}` 앞의 글자를 이름에서 빠뜨린다. 코드 본문의 이름도 tsc 가 읽는 대로 읽는다.
+    /// 10차 리뷰 1, 2, 3, 4, 11번. 이스케이프로 적은 이름을 tsc 처럼 다시 읽던 판은 자리마다 어긋났다. 이름이 어느 자리에 있든 파일을 해석하지 않는다.
     #[test]
-    fn an_escaped_name_in_code_is_the_name_tsc_reads() {
+    fn code_that_spells_a_name_with_an_escape_is_not_read() {
         for ext in [ScriptExt::Ts, ScriptExt::Js] {
             for source in [
                 "re\\u0071bad\\u{75}ire('pg');\n",
-                "r\\u{65}quire('pg');\n",
                 "\\u0072equire('pg');\n",
-            ] {
-                assert_eq!(Ok(vec![row(1, "pg")]), specifiers(source, ext), "{source}");
-            }
-            // tsc 가 읽는 이름은 rquire 다.
-            assert_eq!(Ok(Vec::new()), specifiers("\\u0072e\\u{71}uire('pg');\n", ext));
-            let surrogate = specifiers("re\\u0071bad\\u{75}ire('pg/\\uD800');\n", ext).expect_err("서로게이트");
-            assert!(surrogate.message.contains("서로게이트"), "{}", surrogate.message);
-            // tsc 는 import, export 로 읽고 진단을 낸다. oxc 는 다른 이름으로 읽어 오류가 없다.
-            for source in [
-                "i\\u006dXX\\u{70}ort('pg');\n",
-                "i\\u006dXX\\u{70}ort\n('pg');\n",
                 "x = i\\u006dXX\\u{70}ort\n('pg');\n",
+                "import { x as i\\u006dXX\\u{70}ort } from './order';\n",
+                "class C { c\\u006fXX\\u{6e}structor() {} }\n",
+                "x = { e\\u0078junk\\u{70}ort: 1 }; x.i\\u006djunk\\u{70}ort;\n",
+                "let a\\u1c89 = 1;\n",
+                "class C { #\\u0061 = 1 }\n",
+                "l\\u0061bel: for (;;) break l\\u0061bel;\n",
+                "const x\\u한글 = 1;\n",
+                "\\u0061sync function f() {}\n",
             ] {
                 let error = specifiers(source, ext).expect_err(source);
                 assert_eq!(1, error.line, "{source}");
-                assert!(error.message.contains("tsc"), "{source}: {}", error.message);
             }
-            // 속성 이름 자리에서는 키워드도 이름이라 두 파서의 읽기가 같다.
-            assert_eq!(
-                Ok(Vec::new()),
-                specifiers("x = { e\\u0078junk\\u{70}ort: 1 }; x.i\\u006djunk\\u{70}ort;\n", ext)
-            );
+            let refused = specifiers("let ok = 1;\nlet \\u0061 = 1;\n", ext).expect_err("둘째 줄");
+            assert_eq!((2, ESCAPED_NAME), (refused.line, refused.message.as_str()));
+            // 문자열, 템플릿, 정규식 안의 `\` 는 이름이 아니다.
+            let literals = "const a = require('p\\u0067');\nconst b = `\\u0061${a}\\n${a}\\u{62}`;\nconst c = /\\u0061\\d/u.test(b) / 2;\n";
+            assert_eq!(Ok(vec![row(1, "pg")]), specifiers(literals, ext));
         }
+        assert_eq!(
+            Ok(Vec::new()),
+            specifiers("const a = <p title=\"\\u0061\">\\u0061 {'\\n'}</p>;\n", ScriptExt::Tsx)
+        );
+        let ts_only = "import x = re\\u0071bad\\u{75}ire\n('pg');\ntype T = { n\\u0065XX\\u{77}(): U };\n";
+        assert_eq!(1, specifiers(ts_only, ScriptExt::Ts).expect_err("import 대입").line);
     }
 
     fn row(line: u32, text: &str) -> (u32, String) {

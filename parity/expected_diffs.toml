@@ -16,6 +16,8 @@
 #   jsdoc-once        JSDoc 하나의 의존은 한 번 읽는다. tsc 는 같은 주석을 같은 자리에서 시작하는 노드마다 붙이고(문장, 화살표 함수, 매개변수)
 #                     Python 판은 붙은 수만큼 같은 위반을 되풀이해 냈다. 막는 파일과 줄은 같고 건수만 다르다.
 #   surrogate-refused  모듈 이름일 수 있는 문자열에 짝 없는 서로게이트가 있으면 다른 글자로 바꿔 읽지 않고 그 파일을 A12 로 알린다. Python 판은 그 값으로 규칙을 판정했다.
+#   escaped-name-refused  코드 본문에서 이름을 이스케이프로 적은 파일(`\u0061` 꼴)은 읽지 않고 A12 로 알린다. tsc 와 oxc 는 그런 이름을 다르게 읽는다.
+#                     Python 판은 tsc 가 읽은 대로 일부를 막고 일부를 통과시켰다. Rust 판은 전부 막는다.
 #   git-names-exact   git 의 변경 목록을 -z, --full-name 으로 읽는다. Python 판은 git 이 따옴표로 감싼 이름(한글 등)을 파일로 찾지 못해 건너뛰었다. Rust 만 위반.
 
 [[diff]]
@@ -317,3 +319,53 @@ line = 0
 class = "jsdoc-once"
 approved = false
 note = "9차 리뷰 9번. Python 판은 같은 파일, 같은 줄, 같은 문장의 위반을 tsc 가 주석을 붙인 노드 수만큼 되풀이했다. Rust 판은 한 번 낸다. 맞추려면 tsc 가 주석을 붙이는 노드를 흉내 내야 한다(설계 부록 J 9번). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:require-written-with-escapes"
+side = "python-only"
+rule = "A08"
+file = "src/ordering/domain/escaped_name.ts"
+detail = "domain 이 외부 라이브러리 pg 를 import 한다"
+line = 1
+class = "escaped-name-refused"
+approved = false
+note = "10차 리뷰 1~4, 11번 뒤 부모 결정으로 정했다. 이스케이프로 적은 이름을 tsc 처럼 다시 읽지 않고 파일을 막는다(설계 7.4절). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:require-written-with-escapes"
+side = "rust-only"
+rule = "A12"
+file = "src/ordering/domain/escaped_name.ts"
+detail = "구문을 해석하지 못했다: "
+line = 1
+class = "escaped-name-refused"
+approved = false
+note = "10차 리뷰 1~4, 11번 뒤 부모 결정으로 정했다. 이스케이프로 적은 이름을 tsc 처럼 다시 읽지 않고 파일을 막는다(설계 7.4절). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:name-written-with-escapes"
+side = "rust-only"
+rule = "A12"
+file = "src/ordering/domain/escaped_binding.ts"
+detail = "구문을 해석하지 못했다: "
+line = 1
+class = "escaped-name-refused"
+approved = false
+note = "10차 리뷰 1~4, 11번 뒤 부모 결정으로 정했다. 이스케이프로 적은 이름을 tsc 처럼 다시 읽지 않고 파일을 막는다(설계 7.4절). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:name-written-with-escapes"
+side = "rust-only"
+rule = "line"
+file = ""
+detail = "archcheck: 위반 1건"
+line = 0
+class = "escaped-name-refused"
+approved = false
+note = "10차 리뷰 1~4, 11번 뒤 부모 결정으로 정했다. 이스케이프로 적은 이름을 tsc 처럼 다시 읽지 않고 파일을 막는다(설계 7.4절). 사용자 승인을 기다린다"
+
+[[exit]]
+scenario = "cli:name-written-with-escapes"
+python = 0
+rust = 1
+because = ["escaped-name-refused"]

@@ -59,7 +59,7 @@ RULES = {r["id"]: r for r in tomllib.loads((HARNESS / "rules" / "rules.toml").re
 # 의도된 차이의 분류(설계 9.3절). 여기 없는 분류는 예외로 받지 않는다.
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
-    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-catch", "jsdoc-once", "surrogate-refused", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
+    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-catch", "jsdoc-once", "surrogate-refused", "escaped-name-refused", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
     "no-node-needed", "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
 }
 
@@ -370,10 +370,13 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     svc = copy(sandbox, "typescript", "cli-jsdoc-nodes")
     (svc / "src/ordering/domain/nodes.ts").write_text("/** @type {import('pg')} */\nx => 0;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:jsdoc-on-several-nodes", svc, ["src/ordering/domain/nodes.ts"]))
-    # tsc 는 `\\u{...}` 앞의 글자를 이름에서 빠뜨린다. 코드 본문의 `re\\u0071bad\\u{75}ire` 는 두 판 모두에게 require 다(9차 리뷰 1번).
+    # 이름을 이스케이프로 적은 코드. tsc 와 oxc 는 그런 이름을 다르게 읽는다(tsc 는 `\\u{...}` 앞의 글자를 버린다). Rust 판은 어느 쪽도 흉내 내지 않고
+    # 파일을 해석하지 않는다(10차 리뷰 1~4, 11번). Python 판이 위반을 내는 파일도, 위반 없이 읽는 파일도 Rust 판은 A12 다.
     svc = copy(sandbox, "typescript", "cli-escaped-name")
     (svc / "src/ordering/domain/escaped_name.ts").write_text("re\\u0071bad\\u{75}ire('pg');\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:require-written-with-escapes", svc, ["src/ordering/domain/escaped_name.ts"]))
+    (svc / "src/ordering/domain/escaped_binding.ts").write_text("export const \\u0061 = 1;\n", encoding="utf-8")
+    out.append(check_scenario(sides, "cli:name-written-with-escapes", svc, ["src/ordering/domain/escaped_binding.ts"]))
     # 짝 없는 서로게이트가 든 모듈 이름. Python 판은 그 값으로 규칙을 판정하고 Rust 판은 파일을 해석하지 못했다고 알린다(설계 7.4절).
     svc = copy(sandbox, "typescript", "cli-unpaired-surrogate")
     (svc / "src/ordering/domain/surrogate.ts").write_text("/** @type {import('pg/\\uD800/x')} */\nexport const a = 1;\n", encoding="utf-8")
