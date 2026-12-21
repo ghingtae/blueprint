@@ -346,3 +346,36 @@ fn spelling_a_name_never_opens_what_is_in_the_folder() -> Check {
     }
     Ok(())
 }
+
+/// ef99b21 의 Windows CI 실패. `C:\Users` 에는 접근이 거부되는 정션(`Default User`)이 있다. 이름을 풀려고 형제 항목을 열면 거기서 실패한다.
+/// 러너의 임시 폴더는 `C:\Users\RUNNER~1\...` 이라 짧은 이름을 풀 때마다 이 폴더를 지난다.
+#[cfg(windows)]
+#[test]
+fn a_name_is_spelled_next_to_an_entry_that_denies_access() -> Check {
+    let users = Path::new(r"C:\Users");
+    if !users.join("Public").is_dir() || fs::symlink_metadata(users.join("Default User")).is_err() {
+        return Ok(()); // 그런 항목이 없는 장비
+    }
+    assert_eq!(users.join("Public"), disk(&users.join("PUBLIC"))?.as_path());
+    assert_eq!(users.join("Public"), disk(&users.join("Public."))?.as_path());
+    Ok(())
+}
+
+/// 같은 성질을 unix 에서 본다. 읽을 수 없는 형제(권한 000)가 닮은 이름이어도 이름은 풀린다.
+#[cfg(unix)]
+#[test]
+fn a_name_is_spelled_next_to_an_entry_that_cannot_be_opened() -> Check {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir()?;
+    fs::write(tmp.path().join("Readme.md"), "")?;
+    fs::write(tmp.path().join("locked.md"), "")?;
+    fs::set_permissions(tmp.path().join("locked.md"), fs::Permissions::from_mode(0o000))?;
+    fs::set_permissions(tmp.path().join("Readme.md"), fs::Permissions::from_mode(0o000))?;
+    if tmp.path().join("README.MD").symlink_metadata().is_err() {
+        return Ok(()); // 대소문자를 구분하는 파일시스템
+    }
+    let ends = RawPath::new(tmp.path().join("README.MD")).file_ends()?;
+    assert_eq!(disk(tmp.path())?.as_path().join("Readme.md"), ends.here.as_path());
+    Ok(())
+}
