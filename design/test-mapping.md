@@ -121,7 +121,7 @@ Python 판에 대응하는 테스트가 없는 것들이다. 리뷰가 든 입�
 
 | 무엇을 보나 | 테스트 | 두 판을 견주는 자리 |
 |---|---|---|
-| JSDoc 의 의존(앞 토큰과 같은 줄의 주석, 템플릿 리터럴 타입과 그 중첩, 조건부 타입, `\u{...}`, U+00A0, CR 과 U+2028 뒤의 줄 머리 별표, 괄호 없는 `import "x"`, 깨진 `@import` 절) | `crates/structure/adapter/outbound/src/jsdoc_deps.rs` 의 단위 테스트, `script.rs` `every_jsdoc_dependency_the_reviews_found_missing_is_read` | fixture `typescript_edge` 의 `jsdocEdge.js`, `jsdocNested.ts`. `parity/fuzz_jsdoc.py` 가 무작위 주석에서 tsc 가 읽은 의존을 Rust 판이 모두 읽는지 본다 |
+| JSDoc 의 의존(앞 토큰과 같은 줄의 주석, 템플릿 리터럴 타입과 그 중첩, 조건부 타입, `\u{...}`, U+00A0, CR 과 U+2028 뒤의 줄 머리 별표, 괄호 없는 `import "x"`, 깨진 `@import` 절) | `crates/structure/adapter/outbound/src/raw_scan.rs` 의 단위 테스트, `script.rs` `every_jsdoc_dependency_the_reviews_found_missing_is_read` | fixture `typescript_edge` 의 `jsdocEdge.js`, `jsdocNested.ts`. `parity/fuzz_jsdoc.py` 가 무작위 주석에서 tsc 가 읽은 의존을 Rust 판이 모두 읽는지 본다 |
 | JSDoc 타입 식의 문법 오류(다음 줄의 타입, 기본값 있는 매개변수, 기본값의 비교 연산자, 마지막 점, 이름 다음 줄의 타입, 괄호 한도) | `crates/structure/adapter/outbound/src/jsdoc.rs` 의 단위 테스트 | fixture `typescript_edge` 의 `badjsdocNextLine.js`, `badjsdocDefault.js`, `badjsdocDot.js`, `badjsdocParamNextLine.js`. `expect.toml` 을 Python 테스트, Rust 테스트, `compare.py`, `diff_cli.py` 가 읽는다 |
 | U+2028, U+2029 가 한 줄 주석을 끝낸다 | `js_depth.rs` `a_unicode_line_separator_ends_a_line_comment` | |
 | CR 만 쓰는 Kotlin, Swift | `line_based.rs` `a_lone_carriage_return_ends_a_line` | fixture `kotlin_edge` 의 `CrOnly.kt`, `swift_edge` 의 `CrOnly.swift` |
