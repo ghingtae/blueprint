@@ -198,6 +198,7 @@ mod links {
         let ends = RawPath::new(tmp.path().join("a")).file_ends()?;
         assert_eq!(LinkEnd::Unresolved(Unresolved::Loop), ends.there);
         assert_eq!(disk(tmp.path())?.as_path().join("a"), ends.here.as_path());
+        assert_eq!(Presence::Absent, ends.here.presence()?, "열 수 없는 링크는 검사할 파일이 아니다");
         assert!(
             matches!(disk(&tmp.path().join("a/below")), Err(FsError::Loop { .. })),
             "폴더 자리의 순환은 풀 수 없는 오류다"

@@ -231,6 +231,11 @@ mod links {
         let output = post_bash(&repo)?;
         blocked_by(&output, "A08");
         assert!(stderr(&output).contains("domain/db.py"), "{}", stderr(&output));
+        assert!(
+            !stderr(&output).contains("검사하지 못했다"),
+            "순환 링크는 건너뛴다:\n{}",
+            stderr(&output)
+        );
         Ok(())
     }
 }

@@ -1,0 +1,66 @@
+# 두 판(Python, Rust)의 승인된 차이. parity/diff_cli.py 가 읽는다. 형식과 분류는 design/bcode-rust.md 9.3절에 있다.
+# [[diff]] 하나가 기록 하나의 차이와 정확히 맞는다. 맞는 예외가 없는 차이도, 쓰이지 않은 예외도 실패다.
+# fixture 의 check 출력에는 차이가 없다(A11, A12 의 꼬리 정규화 뒤). 아래는 전부 guard 와 post-bash 에서 일부러 다르게 한 자리다.
+#
+# 분류
+#   shell-comment     셸 명령의 # 는 낱말 처음에서만 주석이다. shlex 는 낱말 중간의 # 뒤를 버려 뒤따르는 보호 경로를 놓쳤다. Rust 만 A10.
+#   guard-case-fold   guard 의 패턴 일치는 어느 운영체제에서나 대소문자를 접는다. Python 판은 Windows 에서만 접었다. Rust 만 A10.
+#   git-names-exact   git 의 변경 목록을 -z, --full-name 으로 읽는다. Python 판은 git 이 따옴표로 감싼 이름(한글 등)을 파일로 찾지 못해 건너뛰었다. Rust 만 위반.
+
+[[diff]]
+scenario = "hook:guard:bash-hash-inside-word"
+side = "rust-only"
+rule = "A10"
+file = ".env"
+detail = "셸 명령이 보호된 파일을 다룬다"
+line = 0
+class = "shell-comment"
+approved = "미승인. B 단계가 기본값으로 정했다. 사용자 승인을 기다린다"
+
+[[exit]]
+scenario = "hook:guard:bash-hash-inside-word"
+python = 0
+rust = 2
+because = ["shell-comment"]
+
+[[diff]]
+scenario = "hook:guard:bash-upper-case-name"
+side = "rust-only"
+rule = "A10"
+file = ".ENV"
+detail = "셸 명령이 보호된 파일을 다룬다"
+line = 0
+class = "guard-case-fold"
+approved = "미승인. B 단계가 기본값으로 정했다. 사용자 승인을 기다린다"
+
+[[exit]]
+scenario = "hook:guard:bash-upper-case-name"
+python = 0
+rust = 2
+because = ["guard-case-fold"]
+
+[[diff]]
+scenario = "hook:post-bash:untracked-name-git-would-quote"
+side = "rust-only"
+rule = "A08"
+file = "src/ordering/domain/주문.py"
+detail = "domain 이 외부 라이브러리 requests 를 import 한다"
+line = 1
+class = "git-names-exact"
+approved = "미승인. B 단계가 기본값으로 정했다. 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "hook:post-bash:untracked-name-git-would-quote"
+side = "rust-only"
+rule = "line"
+file = ""
+detail = "셸 명령으로 바뀐 파일에서 구조 위반이 나왔다. 예외로 두지 말고 지금 고친다. 방법은 fix-violation 스킬에 있다."
+line = 0
+class = "git-names-exact"
+approved = "미승인. B 단계가 기본값으로 정했다. 사용자 승인을 기다린다"
+
+[[exit]]
+scenario = "hook:post-bash:untracked-name-git-would-quote"
+python = 0
+rust = 2
+because = ["git-names-exact"]

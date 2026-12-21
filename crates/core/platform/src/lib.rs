@@ -263,8 +263,12 @@ impl DiskFile {
         DiskDir(self.0.parent().map(Path::to_path_buf).unwrap_or_default())
     }
 
+    /// 순환하는 링크는 운영체제도 열지 못한다. 오류가 아니라 없는 것이다([`Unresolved::Loop`] 와 같은 판단).
     pub fn presence(&self) -> Result<Presence, FsError> {
-        presence_of(&self.0)
+        match presence_of(&self.0) {
+            Err(_) => resolve::link_target_presence(&self.0),
+            found => found,
+        }
     }
 }
 
