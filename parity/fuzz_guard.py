@@ -8,7 +8,9 @@
 
 명령은 보호 경로, 연산자, 따옴표, 주석 글자, 경로 조각을 무작위로 이어 붙여 만든다. diff_cli.py 의 시나리오는 손으로 고른 명령이고,
 이 스크립트는 고르지 않은 명령에서 같은 방향(놓침 0)을 확인한다. Rust 만 막는 명령은 실패가 아니다. 그 방향의 차이는 expected_diffs.toml 이 다룬다.
-종료 코드: 0 Python 판이 막고 Rust 판이 놓친 명령이 없음, 1 있음, 2 돌리지 못함.
+패턴도 같은 방향으로 본다. 문자 범위(`[z-a!]`)가 든 무작위 패턴을 archcheck.toml 의 generated 에 적고 파일을 고치는 Edit 훅을 두 판에 넣는다.
+패턴 일치는 CPython 의 fnmatch 가 기준이고 Rust 판은 그 변환을 따라 적었다(8차 리뷰 10번이 뒤집힌 범위 뒤의 `!` 에서 어긋난 것을 찾았다).
+종료 코드: 0 Python 판이 막고 Rust 판이 놓친 것이 없음, 1 있음, 2 돌리지 못함.
 """
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ import json
 import random
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -26,6 +29,21 @@ ATOMS = [
     ";", "|", "&&", "#", "#n", "'", '"', "\\", " ", " ", " ", "\n", "\t", "(", ")", "<", ">", "./", "//", "/./", "..", "$", "`",
     '""', "''", "\x1c", "\x1f", "\u00a0", "<<EOF\n",
 ]
+# 문자 범위 안의 조각. 부정, 범위, 뒤집힌 범위를 만드는 글자와 정규식에서 뜻이 있는 글자를 둔다.
+CLASS_ATOMS = ["!", "!", "-", "-", "-", "a", "b", "c", "z", "A", "^", "\\", "]", "x", "&&", "~~", "||", "[", "z-a", "a-c"]
+PATTERN_ATOMS = ["[", "[!", "]", "*", "?", ".ts", "**/", "/", "q", *CLASS_ATOMS]
+EDITED = ["a.ts", "b.ts", "c.ts", "z.ts", "x.ts", "!.ts", "-.ts", "^.ts", "].ts", "[.ts", "&.ts", "A.ts", "q/a.ts", "q/x.ts", "q/!.ts"]
+
+
+def random_pattern(rng: random.Random) -> str:
+    """대부분은 `[조각들].ts` 꼴이다. 문자 범위 하나의 뜻이 판정을 가른다. 나머지는 조각을 아무렇게나 잇는다."""
+    if rng.random() < 0.2:
+        return "".join(rng.choice(PATTERN_ATOMS) for _ in range(rng.randint(1, 7)))
+    body = "".join(rng.choice(CLASS_ATOMS) for _ in range(rng.randint(1, 5)))
+    return rng.choice(["", "", "**/", "*", "q/", "?/"]) + "[" + body + "].ts"
+
+
+CONFIG = 'contexts = ["ordering"]\ngenerated = [{pattern}]\n\n[[root]]\npath = "src"\nlang = "typescript"\n'
 
 
 def python_guard():
@@ -62,9 +80,34 @@ def main() -> int:
             sys.exit(2)
         return r.returncode == 2
 
+    def generated_blocks(job: tuple[Path, str, str]) -> tuple[bool, bool]:
+        """(Python 판이 막는가, Rust 판이 막는가). 패턴 하나를 generated 에 적은 레포에서 파일 하나를 고친다."""
+        repo, pattern, edited = job
+        (repo / "archcheck.toml").write_text(CONFIG.format(pattern=json.dumps(pattern)), encoding="utf-8")
+        event = json.dumps({"tool_name": "Edit", "cwd": str(repo), "tool_input": {"file_path": edited}})
+        r = subprocess.run([str(a.bin), "hook", "guard"], input=event, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        if r.returncode not in (0, 2):
+            print(f"fuzz_guard: guard 가 {r.returncode} 로 끝났다: {pattern!r} {edited!r}: {r.stderr}", file=sys.stderr)
+            sys.exit(2)
+        return bool(guard.check_path(repo / edited, "Edit", rules)), r.returncode == 2
+
     missed_total = 0
     for seed in a.seed or [1, 2, 3]:
         rng = random.Random(seed)
+        jobs = [(random_pattern(rng), rng.choice(EDITED)) for _ in range(a.count)]
+        with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=8) as pool:
+            repos = [Path(tmp) / f"r{n}" for n in range(len(jobs))]
+            for repo in repos:
+                repo.mkdir()
+            blocks = list(pool.map(generated_blocks, [(repo, pattern, edited) for repo, (pattern, edited) in zip(repos, jobs)]))
+        missed = [job for job, (p, r) in zip(jobs, blocks) if p and not r]
+        print(
+            f"씨앗 {seed}, 패턴 {len(jobs)}개: 둘 다 막음 {sum(p and r for p, r in blocks)}, Rust 만 막음 {sum(r and not p for p, r in blocks)}, "
+            f"Python 만 막음(놓침) {len(missed)}"
+        )
+        for pattern, edited in missed[:10]:
+            print(f"    놓침 generated = [{pattern!r}] 에서 {edited!r}")
+        missed_total += len(missed)
         commands = ["".join(rng.choice(ATOMS) for _ in range(rng.randint(1, 9))) for _ in range(a.count)]
         with ThreadPoolExecutor(max_workers=8) as pool:
             rust = list(pool.map(rust_blocks, commands))

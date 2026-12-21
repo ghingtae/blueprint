@@ -105,15 +105,12 @@ fn class_end(chars: &[char], start: usize) -> Option<usize> {
     (j < chars.len()).then_some(j)
 }
 
-/// `[` 와 `]` 사이의 글. CPython `fnmatch.translate` 의 범위 처리(뒤집힌 범위는 버린다)를 따른다.
+/// `[` 와 `]` 사이의 글. CPython `fnmatch.translate` 의 순서를 그대로 따른다. 맨 앞의 `!` 까지 넣어 범위를 조각내고,
+/// 뒤집힌 범위를 뺀 다음에, 남은 글의 맨 앞이 `!` 인지 본다. 그래서 `[z-a!]` 는 `!` 만 남아 "아무 글자"가 된다.
 fn class(stuff: &[char]) -> Token {
-    let (negated, stuff) = match stuff.split_first() {
-        Some(('!', rest)) => (true, rest),
-        _ => (false, stuff),
-    };
     let mut chunks: Vec<Vec<char>> = Vec::new();
     let mut start = 0;
-    let mut k = 1;
+    let mut k = if stuff.first() == Some(&'!') { 2 } else { 1 };
     while let Some(offset) = stuff.get(k..).and_then(|tail| tail.iter().position(|c| *c == '-')) {
         let hyphen = k + offset;
         chunks.push(stuff.get(start..hyphen).unwrap_or_default().to_vec());
@@ -142,6 +139,10 @@ fn class(stuff: &[char]) -> Token {
             prev.extend(cur.iter().skip(1));
             chunks.remove(k);
         }
+    }
+    let negated = chunks.first().and_then(|first| first.first()) == Some(&'!');
+    if negated && let Some(first) = chunks.first_mut() {
+        first.remove(0);
     }
     let singles = chunks.concat();
     let ranges = chunks
@@ -234,6 +235,41 @@ mod tests {
         ("", "", true),
         ("*.KEY", "a.key", false),
         ("한*", "한글", true),
+        // 8차 리뷰 10번. CPython 은 뒤집힌 범위를 뺀 다음에 맨 앞의 `!` 를 본다. `[z-a!]` 는 `!` 만 남아 "아무 글자"가 된다.
+        ("[z-a!]", "a", true),
+        ("[z-a!]", "!", true),
+        ("[z-a!]", "ax", false),
+        ("**/[z-a!].ts", "x.ts", true),
+        ("**/[z-a!].ts", "q/x.ts", true),
+        ("[!z-a]", "a", true),
+        ("[!z-a!]", "a", true),
+        ("[!z-a!]", "!", false),
+        ("[z-a!x]", "a", true),
+        ("[z-a!x]", "x", false),
+        ("[z-ab-c]", "c", true),
+        ("[z-ab-c]", "a", false),
+        ("[!z-ab-c]", "a", true),
+        ("[!z-ab-c]", "b", false),
+        ("[!b-ad-f]", "b", true),
+        ("[!b-ad-f]", "e", false),
+        ("[!z-a-c]", "a", true),
+        ("[!z-a-c]", "-", false),
+        ("[!-a]", "b", true),
+        ("[!-a]", "-", false),
+        ("[!--a]", "b", true),
+        ("[!--a]", "A", false),
+        ("[--a]", "A", true),
+        ("[--a]", "b", false),
+        ("[!a-c-e]", "d", true),
+        ("[!a-c-e]", "-", false),
+        ("[!!]", "a", true),
+        ("[!!]", "!", false),
+        ("[^a]", "^", true),
+        ("[^a]", "b", false),
+        ("[a\\]", "\\", true),
+        ("[b-ad-c]", "b", false),
+        ("[!]-a]", "b", true),
+        ("[!]-a]", "^", false),
     ];
 
     #[test]
