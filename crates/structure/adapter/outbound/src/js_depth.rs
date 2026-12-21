@@ -1,7 +1,7 @@
 //! TypeScript, JavaScript 의 괄호 중첩 한도. oxc 는 중첩마다 스택을 쓰고 깊은 괄호에서 시간이 제곱으로 는다.
 //! 한도를 넘는 파일은 파서에 넘기지 않고 구문 오류로 돌려준다.
 //!
-//! 문자열, 템플릿 리터럴, 주석, 정규식 리터럴 안의 괄호는 세지 않는다. 그 안의 닫는 괄호가 실제 중첩을 상쇄하지 못한다.
+//! 문자열, 템플릿 리터럴, 주석, 정규식 리터럴 안의 괄호는 세지 않는다. 한 줄 주석과 정규식은 ECMAScript 의 줄 끝 글자 넷에서 끝난다. 그 안의 닫는 괄호가 실제 중첩을 상쇄하지 못한다.
 //! oxc 가 렉서를 공개하지 않아 직접 훑는다. 알려진 한계가 둘 있다. `/` 가 나눗셈인지 정규식인지는 앞 토큰으로
 //! 추정하고(`)` 와 `}` 뒤의 정규식을 나눗셈으로 본다), JSX 의 글 안에 적힌 괄호와 따옴표는 코드로 센다.
 //! 그 두 자리에서는 실제보다 얕게 셀 수 있다.
@@ -104,11 +104,17 @@ fn find(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
         .map(|at| from + at)
 }
 
+/// `at` 이 ECMAScript 의 줄 끝 글자(`\n`, `\r`, U+2028, U+2029)에서 시작하는가.
+fn line_terminator_at(bytes: &[u8], at: usize) -> bool {
+    match bytes.get(at) {
+        Some(b'\n' | b'\r') => true,
+        Some(0xE2) => bytes.get(at + 1) == Some(&0x80) && matches!(bytes.get(at + 2), Some(0xA8 | 0xA9)),
+        _ => false,
+    }
+}
+
 fn line_end(bytes: &[u8], from: usize) -> usize {
-    bytes
-        .get(from..)
-        .and_then(|rest| rest.iter().position(|b| matches!(b, b'\n' | b'\r')))
-        .map_or(bytes.len(), |at| from + at)
+    (from..bytes.len()).find(|at| line_terminator_at(bytes, *at)).unwrap_or(bytes.len())
 }
 
 /// 따옴표 문자열이 끝난 다음 위치. 닫히지 않으면 줄 끝이다(문자열은 줄을 넘지 못한다).
@@ -152,7 +158,7 @@ fn regex_end(bytes: &[u8], open: usize) -> Option<usize> {
     while let Some(&byte) = bytes.get(i) {
         match byte {
             b'\\' => i += 1,
-            b'\n' | b'\r' => return None,
+            _ if line_terminator_at(bytes, i) => return None,
             b'[' => in_class = true,
             b']' => in_class = false,
             b'/' if !in_class => return Some(i + 1),
@@ -206,6 +212,17 @@ mod tests {
         assert_eq!(None, too_deep(&flat, 1000), "나눗셈은 정규식이 아니다");
         let templates = "x = `a${f(`b${g(1)}`)}c`;\n".repeat(2000);
         assert_eq!(None, too_deep(&templates, 1000));
+    }
+
+    /// 3차 리뷰 9번. U+2028, U+2029 도 한 줄 주석을 끝낸다. 그 뒤는 코드다.
+    #[test]
+    fn a_unicode_line_separator_ends_a_line_comment() {
+        for separator in ['\u{2028}', '\u{2029}'] {
+            let source = format!("// comment{separator}x = {}1{};", "(".repeat(1001), ")".repeat(1001));
+            assert!(too_deep(&source, 1000).is_some(), "{separator:?}");
+        }
+        let regex = format!("x = /a\u{2028}{}/;", "(".repeat(1001));
+        assert!(too_deep(&regex, 1000).is_some(), "정규식은 줄을 넘지 못한다");
     }
 
     #[test]
