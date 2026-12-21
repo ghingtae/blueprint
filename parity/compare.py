@@ -185,8 +185,13 @@ def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], ba
         absent = sorted(set(table["different"]) - by_rel.keys())
         if absent:
             print(f"  표에 있지만 이 말뭉치에 없는 파일 {len(absent)}개(실패가 아니다): {absent[:5]}")
+        rel_to_file = {Path(f).relative_to(base).as_posix(): f for f in want}
         for problem in problems[:20]:
             print(f"  실패: {problem}")
+            f = rel_to_file.get(problem.split(": ", 1)[0])
+            if f is not None:
+                for side, r in (("Python", want[f]), ("Rust", got[f])):
+                    print(f"    {side}: {r.get('error')} {r.get('message') or r.get('crash') or r.get('unreadable') or ''}"[:300])
         return not problems
     return counts.keys() <= {SAME, BOTH_UNREADABLE}
 
