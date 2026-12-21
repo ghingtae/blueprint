@@ -96,9 +96,10 @@ fn too_deep(source: &str) -> Option<(usize, String)> {
             TokenKind::Rpar | TokenKind::Rsqb | TokenKind::Rbrace => brackets = brackets.saturating_sub(1),
             TokenKind::Indent => {
                 indents += 1;
-                if indents > MAX_INDENT_DEPTH {
+                // CPython 은 100단째 들여쓰기에서 거절한다. 받는 것은 99단까지다.
+                if indents >= MAX_INDENT_DEPTH {
                     let at = tokens.current_range().start().to_usize();
-                    return Some((at, format!("들여쓰기가 {MAX_INDENT_DEPTH}단 넘게 중첩돼 해석하지 않는다")));
+                    return Some((at, format!("들여쓰기가 {MAX_INDENT_DEPTH}단 이상 중첩돼 해석하지 않는다")));
                 }
             }
             TokenKind::Dedent => indents = indents.saturating_sub(1),
@@ -230,6 +231,19 @@ mod tests {
         let refused = imports(&nested(201), None).err();
         assert!(refused.is_some_and(|e| e.line == 1 && e.message.contains("200겹")));
         assert!(imports(&nested(200_000), None).is_err());
+    }
+
+    /// 3차 리뷰 11번. CPython 은 들여쓰기 100단째에서 거절한다(99단까지 받는다). 기대값은 CPython 3.15.0 의 ast.parse 다.
+    #[test]
+    fn indentation_past_cpython_s_limit_is_refused() {
+        let nested = |n: usize| {
+            let mut source: String = (0..n).map(|depth| format!("{}if True:\n", " ".repeat(depth))).collect();
+            source.push_str(&format!("{}pass\n", " ".repeat(n)));
+            source
+        };
+        assert!(imports(&nested(99), None).is_ok());
+        let refused = imports(&nested(100), None).err();
+        assert!(refused.is_some_and(|e| e.line == 101 && e.message.contains("들여쓰기")));
     }
 
     /// 문자열과 주석 속 닫는 괄호는 깊이를 줄이지 못한다. 실제 중첩은 400겹이다.
