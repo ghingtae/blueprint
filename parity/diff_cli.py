@@ -271,6 +271,7 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
         "comment-after-semicolon": "cat .env;#note", "comment-after-pipe": "cat .env|#note\ncat", "hash-ends-word": "cat .env#x",
         "operator-glued-to-path": "true;cat<.claude/settings.json", "dot-segment-in-path": "cat .claude/./settings.json",
         "hash-inside-parameter-default": "cat ${x:-;#} .env", "comment-without-a-secret": "ls # list the folder",
+        "quoted-path-after-parameter-default": 'cat ${x:-;#} .e"nv"',
     }
     for name, command in commands.items():
         add("guard", f"bash-{name}", {"tool_name": "Bash", "cwd": str(FX), "tool_input": {"command": command}})

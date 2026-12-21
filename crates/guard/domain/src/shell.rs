@@ -87,10 +87,11 @@ fn is_python_space(c: char) -> bool {
 fn by_whitespace(command: &str, split: Split) -> Vec<String> {
     let parts = command.split(is_python_space).filter(|word| !word.is_empty());
     match split {
+        // 따옴표를 어떻게 읽을지 모르는 명령이다. 적힌 그대로와 따옴표를 벗긴 꼴을 함께 낸다.
         Split::Shell => parts
             .flat_map(|word| word.split(OPERATORS))
             .filter(|piece| !piece.is_empty())
-            .map(str::to_owned)
+            .flat_map(|piece| std::iter::once(piece.to_owned()).chain(unquoted(piece, '\\')))
             .collect(),
         Split::Shlex => parts
             .map(|word| word.trim_matches(OPERATORS))
@@ -119,7 +120,7 @@ fn posix(command: &str, split: Split) -> Option<Vec<String>> {
                 in_word = false;
                 let body: String = chars.by_ref().take_while(|skipped| *skipped != '\n').collect();
                 if split == Split::Shell {
-                    out.extend(comment_words(&body));
+                    out.extend(comment_words(&body, '\\'));
                 }
             }
             _ if split == Split::Shell && OPERATORS.contains(&c) => {
@@ -153,11 +154,25 @@ fn posix(command: &str, split: Split) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// 주석 안의 글에서 뽑은 낱말. 주석 안에서는 따옴표와 이스케이프에 뜻이 없으므로 공백, 연산자, 따옴표, `#`, `,` 에서 가른다.
-fn comment_words(body: &str) -> impl Iterator<Item = String> + '_ {
+/// 주석으로 읽은 글에서 뽑은 낱말. 두 가지로 읽어 둘 다 낸다.
+/// - 정말 주석일 때. 따옴표와 이스케이프에 뜻이 없으므로 공백, 연산자, 따옴표, `#`, `,` 에서 가른다.
+/// - 주석이 아니라 실행되는 글일 때([`unquoted`]). `${x:-;#} .e"nv"` 의 `#` 는 주석이 아니고 셸은 `.env` 를 인자로 넘긴다.
+///   어디가 주석인지를 셸만큼 알지 못하므로(매개변수 확장, 확장 패턴, `[[ ]]` 안의 연산자 글자) 그 줄을 실행되는 글로도 읽는다.
+fn comment_words(body: &str, escape: char) -> impl Iterator<Item = String> + '_ {
     body.split(|c: char| is_python_space(c) || OPERATORS.contains(&c) || matches!(c, '\'' | '"' | '`' | '#' | ','))
         .filter(|piece| !piece.is_empty())
         .map(str::to_owned)
+        .chain(unquoted(body, escape))
+}
+
+/// 글을 공백과 연산자에서만 가르고 따옴표와 이스케이프 글자(`escape`)를 지운 낱말. 셸이 따옴표를 벗겨 한 낱말로 넘기는 꼴이다.
+/// 따옴표가 어디서 열리고 닫히는지는 보지 않는다. 그것을 잘못 읽은 자리에서 쓰기 때문이다. 지울 글자가 없는 조각은 내지 않는다.
+fn unquoted(text: &str, escape: char) -> impl Iterator<Item = String> + '_ {
+    let dropped = move |c: char| matches!(c, '\'' | '"') || c == escape;
+    text.split(|c: char| is_python_space(c) || OPERATORS.contains(&c))
+        .filter(move |piece| piece.contains(dropped))
+        .map(move |piece| piece.replace(dropped, ""))
+        .filter(|piece| !piece.is_empty())
 }
 
 /// PowerShell 의 낱말 가르기. 작은따옴표는 글자 그대로(`''` 는 작은따옴표 하나), 큰따옴표 안과 밖의 이스케이프는 백틱이다.
@@ -206,7 +221,7 @@ fn powershell(command: &str) -> Vec<String> {
             }
             '#' if token.is_empty() => {
                 let body: String = chars.by_ref().take_while(|skipped| *skipped != '\n').collect();
-                out.extend(comment_words(&body));
+                out.extend(comment_words(&body, '`'));
             }
             '<' if chars.next_if_eq(&'#').is_some() => {
                 flush(&mut token, &mut out);
@@ -217,7 +232,7 @@ fn powershell(command: &str) -> Vec<String> {
                     }
                     body.push(inner);
                 }
-                out.extend(comment_words(&body));
+                out.extend(comment_words(&body, '`'));
             }
             c if c.is_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')' | '{' | '}' | ',' | '=' | '<' | '>') => {
                 flush(&mut token, &mut out)
@@ -286,8 +301,32 @@ mod tests {
             ("echo \"\" #x; cat .env", &["echo", "x", "cat", ".env"]),
             // 셸은 `${x:-;#}` 를 낱말 하나로 읽는다. 여기서는 `;` 에서 갈라 `#` 를 주석으로 보므로, 주석 안의 글을 버리면 뒤의 경로를 놓친다.
             ("cat ${x:-;#} .env", &["cat", "${x:-", "}", ".env"]),
-            ("ls # see '.env', \"a b\"\ncat x", &["ls", "see", ".env", "a", "b", "cat", "x"]),
-            ("cat 'unclosed;x .env", &["cat", "'unclosed", "x", ".env"]),
+            (
+                "ls # see '.env', \"a b\"\ncat x",
+                &["ls", "see", ".env", "a", "b", ".env,", "a", "b", "cat", "x"],
+            ),
+            ("cat 'unclosed;x .env", &["cat", "'unclosed", "unclosed", "x", ".env"]),
+            // 24차 리뷰 5번. 주석으로 읽은 글이 실은 실행되는 인자다. 따옴표를 벗긴 꼴이 셸이 넘기는 낱말이다.
+            ("cat ${x:-;#} .e\"nv\"", &["cat", "${x:-", "}", ".e", "nv", ".env"]),
+            (
+                "cat ${x:-;#} .claude/\"settings.json\" '.e'n\\v",
+                &[
+                    "cat",
+                    "${x:-",
+                    "}",
+                    ".claude/",
+                    "settings.json",
+                    ".e",
+                    "n\\v",
+                    ".claude/settings.json",
+                    ".env",
+                ],
+            ),
+            // 따옴표가 줄을 넘으면 그 뒤는 닫히지 않은 따옴표로 읽힌다. 공백으로 가른 조각도 따옴표를 벗긴다.
+            (
+                "cat ${x:-;#} \"a\nb\" .e\"nv\"",
+                &["cat", "${x:-", "#}", "\"a", "a", "b\"", "b", ".e\"nv\"", ".env"],
+            ),
         ];
         for (command, wanted) in cases {
             assert_eq!(*wanted, pieces(Dialect::Posix, command), "{command:?}");
@@ -307,14 +346,18 @@ mod tests {
             ("Get-Content <# conf #> .env", &["Get-Content", "conf", ".env"]),
             (
                 "Get-Content <# don't #> '.\\my dir\\.env'",
-                &["Get-Content", "don", "t", ".\\my dir\\.env"],
+                &["Get-Content", "don", "t", "dont", ".\\my dir\\.env"],
             ),
             (
                 "gc <#\n a\n#> .env <# never closed .pem",
                 &["gc", "a", ".env", "never", "closed", ".pem"],
             ),
             ("ls # .env", &["ls", ".env"]),
-            ("ls # it's '.env'\ngc x", &["ls", "it", "s", ".env", "gc", "x"]),
+            ("ls # it's '.env'\ngc x", &["ls", "it", "s", ".env", "its", ".env", "gc", "x"]),
+            (
+                "gc x;# .e\"nv\" .\\d`ir\\.env",
+                &["gc", "x", ".e", "nv", ".\\d", "ir\\.env", ".env", ".\\dir\\.env"],
+            ),
             ("gc 'unclosed .env", &["gc", "unclosed .env"]),
         ];
         for (command, wanted) in cases {

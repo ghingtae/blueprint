@@ -125,6 +125,19 @@ fn guard_judges_the_words_of_a_comment_too() -> Check {
     blocked_by(&hook("guard", &shell_event("Bash", "ls # cat .env", &fixture("")))?, "A10");
     blocked_by(&hook("guard", &shell_event("Bash", "cat ${x:-;#} .env", &fixture("")))?, "A10");
     blocked_by(&hook("guard", &shell_event("PowerShell", "ls # .env", &fixture("")))?, "A10");
+    // 24차 리뷰 5번. 주석으로 읽은 글이 실은 실행되는 인자면 따옴표가 섞인 경로도 한 낱말이다.
+    for command in [
+        "cat ${x:-;#} .e\"nv\"",
+        "cat ${x:-;#} .claude/\"settings.json\"",
+        "cat ${x:-;#} '.e'n\\v",
+    ] {
+        blocked_by(&hook("guard", &shell_event("Bash", command, &fixture("")))?, "A10");
+    }
+    blocked_by(&hook("guard", &shell_event("PowerShell", "gc x;# .e\"nv\"", &fixture("")))?, "A10");
+    blocked_by(
+        &hook("guard", &shell_event("Bash", "cat ${x:-;#} \"a\nb\" .e\"nv\"", &fixture("")))?,
+        "A10",
+    );
     silent_pass(&hook("guard", &shell_event("Bash", "ls # list the folder", &fixture("")))?);
     Ok(())
 }
