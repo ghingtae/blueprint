@@ -222,6 +222,47 @@ mod on_unix {
         Ok(())
     }
 
+    /// 3차 리뷰 7번. UTF-8 이 아닌 이름의 파일도 검사한다. 전체 검사와 파일 지정 검사가 같은 위반을 낸다.
+    /// macOS 의 APFS 는 그런 이름을 만들지 못한다. 그때는 확인할 것이 없다(이름 판정은 structure-application 의 단위 테스트가 본다).
+    #[test]
+    fn a_file_whose_name_is_not_utf8_is_checked() -> Check {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let tmp = service("python")?;
+        let name = OsStr::from_bytes(b"order\xff.py");
+        let file = tmp.path().join("src/ordering/domain").join(name);
+        if fs::write(&file, "import requests\n").is_err() {
+            return Ok(());
+        }
+        let whole = bcode(tmp.path(), &[])?;
+        assert_eq!(Some(1), whole.status.code(), "{}", stderr(&whole));
+        assert!(stderr(&whole).contains("위반 [A08]"), "{}", stderr(&whole));
+        let one = Command::new(env!("CARGO_BIN_EXE_bcode"))
+            .arg("check")
+            .arg(&file)
+            .current_dir(tmp.path())
+            .output()?;
+        assert_eq!(stderr(&whole), stderr(&one));
+        Ok(())
+    }
+
+    /// 3차 리뷰 13번(기각). 자기 자신을 가리키는 링크는 없는 파일이다. 파일로 지정해도 전체 검사처럼 건너뛴다.
+    #[test]
+    fn a_link_loop_named_as_a_file_is_skipped_like_in_a_whole_check() -> Check {
+        let tmp = service("python")?;
+        let domain = tmp.path().join("src/ordering/domain");
+        symlink("loop.py", domain.join("loop.py"))?;
+        symlink("b.py", domain.join("a.py"))?;
+        symlink("a.py", domain.join("b.py"))?;
+        for args in [&["src/ordering/domain/loop.py", "src/ordering/domain/a.py"][..], &[]] {
+            let output = bcode(tmp.path(), args)?;
+            assert_eq!(Some(0), output.status.code(), "{args:?}: {}", stderr(&output));
+            assert!(output.stderr.is_empty(), "{}", stderr(&output));
+        }
+        Ok(())
+    }
+
     /// 읽지 못한 폴더를 조용히 건너뛰면 검사가 거짓으로 통과한다.
     #[test]
     fn a_folder_that_cannot_be_read_fails_the_run() -> Check {

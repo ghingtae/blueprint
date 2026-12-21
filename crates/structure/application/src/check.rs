@@ -2,6 +2,7 @@
 
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 
 use core_platform::{DiskDir, DiskFile, FsError, LinkEnd, Presence, RawPath, ReadError, read_text};
 use core_types::{ReportPath, RuleId, Segments, Violation};
@@ -343,6 +344,27 @@ fn list_sources(workspace: &Workspace, index: usize, root: &DiskDir) -> (Vec<Dis
         return (Vec::new(), Vec::new());
     };
     let walk = root.walk(&mut |dirs| !skipped(dirs, contexts));
-    let is_source = |file: &DiskFile| file.file_name().to_str().is_some_and(|name| classify(lang, name).is_some());
-    (walk.files.into_iter().filter(is_source).collect(), walk.failed)
+    let files = walk.files.into_iter().filter(|file| is_source_name(lang, file.file_name()));
+    (files.collect(), walk.failed)
+}
+
+/// UTF-8 이 아닌 이름은 손실 변환한 글로 본다. 경로 조각([`DiskDir::segments_of`])과 파일 지정 검사가 그렇게 본다.
+fn is_source_name(lang: &RootLang, name: &OsStr) -> bool {
+    classify(lang, &name.to_string_lossy()).is_some()
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::ffi::OsStrExt;
+
+    use super::*;
+
+    /// 3차 리뷰 7번. UTF-8 로 옮길 수 없는 이름의 파일이 전체 검사에서 오류도 없이 빠졌다.
+    #[test]
+    fn a_file_name_that_is_not_utf8_is_still_a_source_file() {
+        let python = RootLang::Python { version: None };
+        assert!(is_source_name(&python, OsStr::from_bytes(b"order\xff.py")));
+        assert!(!is_source_name(&python, OsStr::from_bytes(b"order\xff.txt")));
+        assert!(is_source_name(&python, OsStr::new("order.py")));
+    }
 }
