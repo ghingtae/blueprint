@@ -46,14 +46,16 @@ pub(crate) fn existing(path: &Path, content: &[u8]) -> Result<Existing, String> 
     }
 }
 
-/// 파일이 같은 파일인지 가리는 값. 되돌릴 때 그 자리의 것을 열지 않고 묻는다.
+/// 파일이나 폴더가 같은 것인지 가리는 값. 되돌릴 때 그 자리의 것을 열지 않고 묻는다.
 /// 열어서 물으면 남이 둔 링크를 따라가 "같은 파일"이라 답하고, FIFO 에서는 멈춘다.
 #[cfg(unix)]
 mod identity {
-    use std::fs::{self, File};
+    use std::fs::{self, File, Metadata};
     use std::io;
     use std::os::unix::fs::MetadataExt;
     use std::path::Path;
+
+    use super::Kind;
 
     #[derive(PartialEq)]
     pub(super) struct Identity {
@@ -61,25 +63,30 @@ mod identity {
         ino: u64,
     }
 
-    pub(super) fn of_open(file: &File) -> io::Result<Identity> {
-        let meta = file.metadata()?;
-        Ok(Identity {
+    fn of(meta: &Metadata) -> Identity {
+        Identity {
             dev: meta.dev(),
             ino: meta.ino(),
-        })
+        }
     }
 
-    /// 그 자리에 지금 있는 일반 파일의 신원. 링크, FIFO, 폴더면 `None`.
-    pub(super) fn at(path: &Path) -> io::Result<Option<Identity>> {
+    pub(super) fn of_open(file: &File) -> io::Result<Identity> {
+        Ok(of(&file.metadata()?))
+    }
+
+    /// 그 자리에 지금 있는 것이 `kind` 면 그 신원. 링크, FIFO, 다른 종류면 `None`. 경로의 마지막 조각은 링크여도 따라가지 않는다.
+    pub(super) fn at(path: &Path, kind: Kind) -> io::Result<Option<Identity>> {
         let meta = fs::symlink_metadata(path)?;
-        Ok(meta.is_file().then(|| Identity {
-            dev: meta.dev(),
-            ino: meta.ino(),
-        }))
+        Ok(kind.is(&meta).then(|| of(&meta)))
+    }
+
+    /// 열어 둔 파일이 어느 이름으로도 남아 있지 않은가. 옮겨진 파일은 다른 이름으로 남아 있다.
+    pub(super) fn is_deleted(open: &File) -> bool {
+        open.metadata().is_ok_and(|meta| meta.nlink() == 0)
     }
 }
 
-/// Windows 에는 열지 않고 파일의 신원을 묻는 안정된 표준 API 가 없다. 일반 파일인지 먼저 묻고(링크를 따라가지 않는다) 그때만 연다.
+/// Windows 에는 열지 않고 신원을 묻는 안정된 표준 API 가 없다. 종류를 먼저 묻고(링크를 따라가지 않는다) 그때만 연다.
 #[cfg(not(unix))]
 mod identity {
     use std::fs::{self, File};
@@ -88,15 +95,37 @@ mod identity {
 
     pub(super) use same_file::Handle as Identity;
 
+    use super::Kind;
+
     pub(super) fn of_open(file: &File) -> io::Result<Identity> {
         Identity::from_file(file.try_clone()?)
     }
 
-    pub(super) fn at(path: &Path) -> io::Result<Option<Identity>> {
-        if !fs::symlink_metadata(path)?.is_file() {
+    pub(super) fn at(path: &Path, kind: Kind) -> io::Result<Option<Identity>> {
+        if !kind.is(&fs::symlink_metadata(path)?) {
             return Ok(None);
         }
         Identity::from_path(path).map(Some)
+    }
+
+    /// 지워졌는지 옮겨졌는지 가릴 수 없다. 남았을 수 있다고 본다.
+    pub(super) fn is_deleted(_open: &File) -> bool {
+        false
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    File,
+    Dir,
+}
+
+impl Kind {
+    fn is(self, meta: &fs::Metadata) -> bool {
+        match self {
+            Self::File => meta.is_file(),
+            Self::Dir => meta.is_dir(),
+        }
     }
 }
 
@@ -109,11 +138,18 @@ struct MadeFile {
     open: File,
 }
 
+/// 이번 실행이 만든 폴더 하나.
+struct MadeDir {
+    path: PathBuf,
+    /// 만든 직후의 신원. 얻지 못했으면 `None` 이고, 그런 폴더는 되돌릴 때 지우지 않고 남았다고 알린다.
+    identity: Option<identity::Identity>,
+}
+
 /// 이번 실행이 만든 것. 실패하면 거꾸로 지운다.
 #[derive(Default)]
 struct Made {
     files: Vec<MadeFile>,
-    dirs: Vec<PathBuf>,
+    dirs: Vec<MadeDir>,
 }
 
 pub(crate) fn create(dir: &Path, planned: &[&PlannedFile]) -> Result<Vec<PathBuf>, CreateFailure> {
@@ -170,8 +206,7 @@ impl Made {
                     return Err(io::Error::new(io::ErrorKind::NotADirectory, message));
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                    fs::create_dir(&here)?;
-                    self.dirs.push(here.clone());
+                    self.create_dir(&here)?;
                 }
                 Err(e) => return Err(e),
             }
@@ -192,50 +227,51 @@ impl Made {
             cursor = here.parent();
         }
         for here in missing.into_iter().rev() {
-            fs::create_dir(here)?;
-            self.dirs.push(here.to_path_buf());
+            self.create_dir(here)?;
         }
         Ok(())
     }
 
-    /// 만든 것을 거꾸로 지우고, 지우지 못한 것을 돌려준다.
-    /// 그 자리의 파일이 이번 실행이 만든 파일이 아니면(그 사이에 다른 작업자가 바꿔 놓았으면) 건드리지 않는다.
+    fn create_dir(&mut self, path: &Path) -> io::Result<()> {
+        fs::create_dir(path)?;
+        self.dirs.push(MadeDir {
+            path: path.to_path_buf(),
+            identity: identity::at(path, Kind::Dir).ok().flatten(),
+        });
+        Ok(())
+    }
+
+    /// 만든 것을 거꾸로 지우고, 남았거나 남았을 수 있는 것의 자리를 돌려준다.
+    /// 그 자리의 것이 이번 실행이 만든 것이 아니면(그 사이에 다른 작업자가 바꿔 놓았으면) 건드리지 않고 그 자리를 알린다.
+    /// 만든 것이 다른 이름으로 옮겨져 남아 있기 때문이다.
     fn undo(self) -> Vec<PathBuf> {
         let mut left = Vec::new();
         for MadeFile { path, identity, open } in self.files.into_iter().rev() {
-            let Some(made) = identity else {
-                left.push(path);
-                continue;
-            };
-            let still_ours = match identity::at(&path) {
-                Ok(now) => now.is_some_and(|now| now == made),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                Err(_) => {
-                    left.push(path);
-                    continue;
-                }
+            let still_ours = match (identity::at(&path, Kind::File), &identity) {
+                (Ok(now), Some(made)) => now.is_some_and(|now| now == *made),
+                (Err(e), _) if e.kind() == io::ErrorKind::NotFound && identity::is_deleted(&open) => continue,
+                (Ok(_) | Err(_), _) => false,
             };
             // Windows 는 열린 파일이 든 폴더를 지우지 못한다. 지우기 전에 닫는다.
             // 그 밖에서는 지울 때까지 열어 둔다. 닫으면 그 사이에 남이 만든 파일이 같은 번호를 받을 수 있다.
             let mut open = Some(open);
             if cfg!(windows) {
-                drop((made, open.take()));
+                drop((identity, open.take()));
             }
-            if !still_ours {
-                continue;
-            }
-            match fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(_) => left.push(path),
+            if !still_ours || fs::remove_file(&path).is_err_and(|e| e.kind() != io::ErrorKind::NotFound) {
+                left.push(path);
             }
             drop(open);
         }
-        for dir in self.dirs.into_iter().rev() {
-            match fs::remove_dir(&dir) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(_) => left.push(dir),
+        for MadeDir { path, identity } in self.dirs.into_iter().rev() {
+            // 경로 중간의 폴더가 링크로 바뀌었으면 이 경로는 남의 폴더를 가리킨다. 신원이 같을 때만 지운다.
+            let still_ours = match (identity::at(&path, Kind::Dir), identity) {
+                (Ok(now), Some(made)) => now.is_some_and(|now| now == made),
+                (Err(e), _) if e.kind() == io::ErrorKind::NotFound => continue,
+                (Ok(_) | Err(_), _) => false,
+            };
+            if !still_ours || fs::remove_dir(&path).is_err_and(|e| e.kind() != io::ErrorKind::NotFound) {
+                left.push(path);
             }
         }
         left
@@ -260,7 +296,11 @@ mod tests {
         let left = made.undo();
         assert!(!ours.exists(), "이번 실행이 만든 파일은 지운다");
         assert_eq!("다른 작업자의 파일", fs::read_to_string(&theirs)?);
-        assert_eq!(vec![tmp.path().join("a")], left, "남의 파일이 든 폴더는 지우지 못해 남는다");
+        assert_eq!(
+            vec![theirs.clone(), tmp.path().join("a")],
+            left,
+            "옮겨진 파일의 자리와, 남의 파일이 들어 지우지 못한 폴더를 알린다"
+        );
         Ok(())
     }
 
@@ -274,9 +314,65 @@ mod tests {
         create_one(tmp.path(), &made_at, b"ours", &mut made)?;
         fs::rename(&made_at, &moved_to)?;
         std::os::unix::fs::symlink(&moved_to, &made_at)?;
-        made.undo();
+        let left = made.undo();
         assert!(fs::symlink_metadata(&made_at)?.file_type().is_symlink(), "남이 둔 링크는 그대로다");
         assert_eq!("ours", fs::read_to_string(&moved_to)?);
+        assert_eq!(vec![made_at], left, "6차 리뷰 7번. 만든 파일이 옮겨져 남았으므로 그 자리를 알린다");
+        Ok(())
+    }
+
+    /// 6차 리뷰 7번. 만든 파일을 누가 옮겨 갔으면 그 파일은 어딘가에 남아 있다. 지워진 것과 가려 알린다.
+    #[cfg(unix)]
+    #[test]
+    fn undo_reports_a_file_that_was_moved_away_but_not_one_that_was_deleted() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (moved, deleted) = (tmp.path().join("moved.md"), tmp.path().join("deleted.md"));
+        let mut made = Made::default();
+        create_one(tmp.path(), &moved, b"ours", &mut made)?;
+        create_one(tmp.path(), &deleted, b"ours", &mut made)?;
+        fs::rename(&moved, tmp.path().join("elsewhere.md"))?;
+        fs::remove_file(&deleted)?;
+        assert_eq!(vec![moved], made.undo());
+        Ok(())
+    }
+
+    /// 6차 리뷰 6번. 만든 폴더를 누가 옮기고 그 자리에 다른 폴더를 가리키는 링크를 두었다. 링크 너머의 폴더는 이번 실행이 만든 것이 아니다.
+    #[cfg(unix)]
+    #[test]
+    fn undo_does_not_remove_a_folder_reached_through_a_link_someone_put_in_the_path() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (repo, outside) = (tmp.path().join("repo"), tmp.path().join("outside"));
+        fs::create_dir(&repo)?;
+        let mut made = Made::default();
+        create_one(&repo, &repo.join(".github/workflows/ci.yml"), b"ours", &mut made)?;
+        fs::rename(repo.join(".github"), tmp.path().join("moved"))?;
+        fs::create_dir_all(outside.join("workflows"))?;
+        std::os::unix::fs::symlink(&outside, repo.join(".github"))?;
+        let left = made.undo();
+        assert!(outside.join("workflows").is_dir(), "다른 작업자의 폴더는 그대로다");
+        assert!(fs::symlink_metadata(repo.join(".github"))?.file_type().is_symlink());
+        assert_eq!(
+            vec![
+                repo.join(".github/workflows/ci.yml"),
+                repo.join(".github/workflows"),
+                repo.join(".github")
+            ],
+            left
+        );
+        Ok(())
+    }
+
+    /// 만든 폴더 자리에 남이 같은 이름의 빈 폴더를 다시 만들었으면 그것도 이번 실행이 만든 폴더가 아니다.
+    #[cfg(unix)]
+    #[test]
+    fn undo_does_not_remove_a_folder_someone_else_made_in_the_same_place() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut made = Made::default();
+        made.create_dirs(tmp.path(), &tmp.path().join("a"))?;
+        fs::rename(tmp.path().join("a"), tmp.path().join("moved"))?;
+        fs::create_dir(tmp.path().join("a"))?;
+        assert_eq!(vec![tmp.path().join("a")], made.undo());
+        assert!(tmp.path().join("a").is_dir());
         Ok(())
     }
 

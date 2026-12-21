@@ -27,7 +27,7 @@ pub trait ServiceFilesPort {
 #[derive(Debug)]
 pub struct CreateFailure {
     pub cause: String,
-    /// 지우지 못해 남은 것.
+    /// 지우지 못했거나, 그 자리의 것이 이번 실행이 만든 것이 아니어서 건드리지 않은 자리.
     pub left_behind: Vec<PathBuf>,
 }
 

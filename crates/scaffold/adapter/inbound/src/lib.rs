@@ -42,7 +42,11 @@ pub fn new_service(args: Vec<OsString>, usecase: &CreateService<'_>, out: &mut d
                 && !failure.left_behind.is_empty()
             {
                 let left: Vec<String> = failure.left_behind.iter().map(|path| path.display().to_string()).collect();
-                writeln!(err, "new_service: 지우지 못해 남은 파일: {}", left.join(", "))?;
+                writeln!(
+                    err,
+                    "new_service: 지우지 못했거나 다른 것으로 바뀌어 남은 자리: {}",
+                    left.join(", ")
+                )?;
             }
             return Ok(FAILED);
         }
