@@ -77,9 +77,14 @@ impl Split {
     }
 }
 
-/// 따옴표가 닫히지 않은 명령은 Python 판처럼 공백으로만 가른다.
+/// Python 의 `str.isspace`. 유니코드의 White_Space 에 U+001C~U+001F(정보 구분자)가 더 든다.
+fn is_python_space(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\u{1c}'..='\u{1f}')
+}
+
+/// 따옴표가 닫히지 않은 명령은 Python 판처럼 공백으로만 가른다(`str.split()`).
 fn by_whitespace(command: &str, split: Split) -> Vec<String> {
-    let parts = command.split_whitespace();
+    let parts = command.split(is_python_space).filter(|word| !word.is_empty());
     match split {
         Split::Shell => parts
             .flat_map(|word| word.split(OPERATORS))
@@ -98,19 +103,29 @@ fn by_whitespace(command: &str, split: Split) -> Vec<String> {
 fn posix(command: &str, split: Split) -> Option<Vec<String>> {
     let mut out = Vec::new();
     let mut token = String::new();
+    // 낱말이 시작됐는가. 빈 따옴표(`""`)는 글자를 더하지 않고도 낱말을 시작한다. 그 뒤의 `#` 는 주석이 아니다.
+    let mut in_word = false;
     let mut chars = command.chars();
     while let Some(c) = chars.next() {
+        let was_in_word = std::mem::replace(&mut in_word, true);
         match c {
-            ' ' | '\t' | '\r' | '\n' => split.emit(&mut token, &mut out),
-            '#' if split == Split::Shlex || token.is_empty() => {
+            ' ' | '\t' | '\r' | '\n' => {
                 split.emit(&mut token, &mut out);
+                in_word = false;
+            }
+            '#' if split == Split::Shlex || !was_in_word => {
+                split.emit(&mut token, &mut out);
+                in_word = false;
                 for skipped in chars.by_ref() {
                     if skipped == '\n' {
                         break;
                     }
                 }
             }
-            _ if split == Split::Shell && OPERATORS.contains(&c) => split.emit(&mut token, &mut out),
+            _ if split == Split::Shell && OPERATORS.contains(&c) => {
+                split.emit(&mut token, &mut out);
+                in_word = false;
+            }
             '\\' => token.push(chars.next()?),
             '\'' => loop {
                 match chars.next()? {
@@ -230,6 +245,7 @@ mod tests {
             ("echo a#b; cat .env", &["echo", "a"]),
             ("cat x.pem#\"\n", &["cat", "x.pem"]),
             ("cat 'unclosed .env", &["cat", "'unclosed", ".env"]),
+            ("cat ' .env\u{1c}a\u{1f}b\u{a0}c", &["cat", "'", ".env", "a", "b", "c"]),
             ("cat .env\\", &["cat", ".env\\"]),
             ("", &[]),
         ];
@@ -248,6 +264,9 @@ mod tests {
             ("echo a#b; cat .env", &["echo", "a#b", "cat", ".env"]),
             ("echo 'a;b' \"c|d\" e\\;f", &["echo", "a;b", "c|d", "e;f"]),
             ("echo '#x' \"#y\"", &["echo", "#x", "#y"]),
+            ("echo \"\"#x; cat .env", &["echo", "#x", "cat", ".env"]),
+            ("echo ''#x;''#y z", &["echo", "#x", "#y", "z"]),
+            ("echo \"\" #x; cat .env", &["echo"]),
             ("cat 'unclosed;x .env", &["cat", "'unclosed", "x", ".env"]),
         ];
         for (command, wanted) in cases {

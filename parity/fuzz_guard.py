@@ -24,6 +24,7 @@ HARNESS = Path(__file__).resolve().parent.parent
 ATOMS = [
     ".env", ".env.local", "a/.env", "x.pem", ".claude/settings.json", "keystore.properties", ".ENV", "cat", "ls", "echo", "x", "a b",
     ";", "|", "&&", "#", "#n", "'", '"', "\\", " ", " ", " ", "\n", "\t", "(", ")", "<", ">", "./", "//", "/./", "..", "$", "`",
+    '""', "''", "\x1c", "\x1f", "\u00a0", "<<EOF\n",
 ]
 
 

@@ -59,16 +59,20 @@ pub enum Generated {
     },
 }
 
-/// 패턴 일치는 Python 판이 어느 운영체제에서든 맞다고 한 것을 모두 맞다고 한다. 넷 중 하나라도 맞으면 맞다.
+/// 패턴 일치는 Python 판이 어느 운영체제에서든 맞다고 한 것을 모두 맞다고 한다. 하나라도 맞으면 맞다.
 /// - 적힌 그대로(POSIX 의 `fnmatch`).
 /// - 대소문자를 접어서. 대소문자를 구분하지 않는 볼륨에서 `.ENV` 는 `.env` 다(Windows 의 `fnmatch` 도 접는다).
 ///   접은 것만 보면 `[!A]` 같은 패턴의 뜻이 바뀌므로 적힌 그대로의 일치를 버리지 않는다.
-/// - `\` 를 `/` 로 바꿔서, 그리고 그것을 접어서. Windows 의 `fnmatch` 는 두 구분자를 같게 본다.
+/// - 구분자를 한쪽으로 모아서. Windows 의 `fnmatch` 는 패턴과 경로의 `/` 를 `\` 로 바꾸고 접어서 견준다(`ntpath.normcase`).
+///   `[0-_]` 처럼 `\` 는 품고 `/` 는 품지 않는 글자 범위가 있으므로 `\` 쪽으로 모은 것이 Windows 의 판정이다.
+///   `/` 쪽으로 모은 것은 `\` 로 적은 패턴을 Windows 밖에서도 지키려고 함께 본다.
 fn matches(pattern: &str, path: &str) -> bool {
     let either_case = |pattern: &str, path: &str| {
         Pattern::new(pattern).matches(path) || Pattern::new(&pattern.to_lowercase()).matches(&path.to_lowercase())
     };
-    either_case(pattern, path) || either_case(&pattern.replace('\\', "/"), &path.replace('\\', "/"))
+    either_case(pattern, path)
+        || either_case(&pattern.replace('\\', "/"), &path.replace('\\', "/"))
+        || either_case(&pattern.replace('/', "\\"), &path.replace('/', "\\"))
 }
 
 fn any_matches(patterns: &[impl AsRef<str>], path: &str) -> bool {

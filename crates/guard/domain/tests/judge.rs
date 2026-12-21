@@ -194,3 +194,33 @@ fn a_generated_pattern_written_with_backslashes_still_protects() {
     );
     assert!(rules(&file(Access::Edit, "src/other/a.ts", generated)).is_empty());
 }
+
+/// 5차 리뷰 1번. 빈 따옴표도 낱말을 시작한다. 그 뒤의 `#` 는 주석이 아니라 낱말의 글자다.
+#[test]
+fn a_hash_right_after_empty_quotes_is_part_of_the_word_not_a_comment() {
+    assert_eq!(vec![".env"], shell(Dialect::Posix, "echo \"\"#x; cat .env"));
+    assert_eq!(vec![".env"], shell(Dialect::Posix, "echo ''#x; cat .env"));
+    assert_eq!(vec![".env"], shell(Dialect::Posix, "echo;\"\"#x; cat .env"));
+    assert!(
+        shell(Dialect::Posix, "echo \"\" #x; cat .env").is_empty(),
+        "낱말 사이의 # 는 주석이다"
+    );
+}
+
+/// 5차 리뷰 2번. 따옴표가 닫히지 않은 명령은 Python 판이 `str.split()` 으로 갈랐다. U+001C~U+001F 도 그 공백이다.
+#[test]
+fn the_whitespace_fallback_splits_where_python_str_split_does() {
+    for separator in ['\u{1c}', '\u{1d}', '\u{1e}', '\u{1f}', '\u{85}', '\u{a0}', '\u{3000}'] {
+        let command = format!("cat <<EOF\n' .env{separator}test\nEOF\n");
+        assert_eq!(vec![".env"], shell(Dialect::Posix, &command), "{separator:?}");
+    }
+}
+
+/// 5차 리뷰 3번. Windows 의 `fnmatch` 는 패턴과 경로의 `/` 를 `\` 로 바꿔 견준다. `[0-_]` 는 `\` 를 품고 `/` 는 품지 않는다.
+#[test]
+fn a_generated_pattern_that_matches_only_with_backslash_separators_still_protects() {
+    let generated = || Generated::Known(vec!["src[0-_]generated/*.ts".to_owned()]);
+    assert_eq!(vec![RuleId::A09], rules(&file(Access::Edit, "src/generated/a.ts", generated())));
+    assert_eq!(vec![RuleId::A09], rules(&file(Access::Edit, "SRC/Generated/A.ts", generated())));
+    assert!(rules(&file(Access::Edit, "src/other/a.ts", generated())).is_empty());
+}
