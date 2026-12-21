@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use core_platform::{DiskDir, FsError, LinkEnd, Presence, RawPath, ReadError, Unresolved, read_text};
+use core_platform::{DiskDir, FsError, Presence, RawPath, ReadError, read_text};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -147,6 +147,8 @@ fn walk_lists_files_in_path_order_and_skips_what_the_caller_prunes() -> Check {
 #[cfg(unix)]
 mod links {
     use std::os::unix::fs::{PermissionsExt, symlink};
+
+    use core_platform::{LinkEnd, Unresolved};
 
     use super::*;
 

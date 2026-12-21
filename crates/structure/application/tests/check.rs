@@ -8,7 +8,7 @@ use std::path::Path;
 use core_platform::{DiskDir, DiskFile, RawPath};
 use core_types::RuleId;
 use structure_application::port::{ConfigPort, ManifestPort, SyntaxPort};
-use structure_application::{CheckError, CheckRequest, Checker, GapKind, validate_config_text};
+use structure_application::{CheckError, CheckRequest, Checker, validate_config_text};
 use structure_domain::{RawConfig, RawImport, RawRoot, SourceFacts, SourceKind, Unparseable};
 
 type Check = Result<(), Box<dyn Error>>;
@@ -209,6 +209,8 @@ fn a_config_that_cannot_be_trusted_stops_the_check() -> Check {
 #[test]
 fn a_folder_that_cannot_be_listed_is_a_gap_and_not_a_pass() -> Check {
     use std::os::unix::fs::PermissionsExt;
+
+    use structure_application::GapKind;
 
     let tmp = tempfile::tempdir()?;
     write(tmp.path(), "archcheck.toml", "")?;
