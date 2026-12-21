@@ -110,12 +110,22 @@ mod identity {
 
     /// 열어 둔 파일이 어느 이름으로도 남아 있지 않은가. 옮겨진 파일은 다른 이름으로 남아 있다.
     pub(super) fn is_deleted(open: &File) -> bool {
-        open.metadata().is_ok_and(|meta| meta.nlink() == 0)
+        no_name_left(open.metadata().map(|meta| meta.nlink()))
     }
 
-    /// 열어 둔 파일이 어떤 이름으로든 남아 있는가. 만든 이름을 지운 뒤에 묻는다. 링크 수를 읽지 못하면 남았다고 보지 않는다.
-    pub(super) fn has_a_name(open: &File) -> bool {
-        open.metadata().is_ok_and(|meta| meta.nlink() > 0)
+    /// 만든 이름을 지우고, 파일이 어느 이름으로도 남지 않았다고 확인되는가. 남이 걸어 둔 하드 링크가 있으면 파일은 그 이름으로 남아 있다.
+    /// 지울 때까지 열어 둔다. 먼저 닫으면 그 사이에 남이 만든 파일이 같은 번호를 받을 수 있다. 지우려는 순간에 그 자리가 비어 있었으면 옮겨졌을 수 있다.
+    pub(super) fn remove_file(path: &Path, open: File) -> bool {
+        let unlinked = match fs::remove_file(path) {
+            Ok(()) => true,
+            Err(e) => e.kind() == io::ErrorKind::NotFound,
+        };
+        unlinked && is_deleted(&open)
+    }
+
+    /// 링크 수를 읽지 못했으면 지워졌다고 확인된 것이 아니다. 남았을 수 있다고 본다.
+    pub(super) fn no_name_left(links: io::Result<u64>) -> bool {
+        links.is_ok_and(|links| links == 0)
     }
 }
 
@@ -173,9 +183,13 @@ mod identity {
         false
     }
 
-    /// 표준 라이브러리로는 링크 수를 묻지 못한다. 남이 건 하드 링크는 가리지 못한다(설계 12절).
-    pub(super) fn has_a_name(_open: &File) -> bool {
-        false
+    /// 만든 이름을 지우고, 파일이 어느 이름으로도 남지 않았다고 확인되는가. 남이 걸어 둔 하드 링크가 있으면 파일은 그 이름으로 남아 있다.
+    /// Windows 는 열린 파일이 든 폴더를 지우지 못해 지우기 전에 닫는다. 링크 수는 닫기 전에만 물을 수 있다.
+    /// 이름이 하나뿐이라고 확인된 파일만 지워졌다고 본다. 묻기와 지우기 사이에 걸린 링크는 가리지 못한다(설계 12절).
+    pub(super) fn remove_file(path: &Path, open: File) -> bool {
+        let one_name = winapi_util::file::information(&open).is_ok_and(|information| information.number_of_links() == 1);
+        drop(open);
+        fs::remove_file(path).is_ok() && one_name
     }
 }
 
@@ -326,21 +340,13 @@ impl Made {
     fn undo(self) -> Vec<PathBuf> {
         let mut left = Vec::new();
         for MadeFile { path, identity, open } in self.files.into_iter().rev() {
-            let still_ours = match (identity::at(&path, Kind::File), &identity) {
-                (Ok(now), Some(made)) => now.is_some_and(|now| now == *made),
+            // 만들 때의 신원은 여기서 놓는다. Windows 에서는 그것도 파일을 열어 두고 있다.
+            let still_ours = match (identity::at(&path, Kind::File), identity) {
+                (Ok(now), Some(made)) => now.is_some_and(|now| now == made),
                 (Err(e), _) if e.kind() == io::ErrorKind::NotFound && identity::is_deleted(&open) => continue,
                 (Ok(_) | Err(_), _) => false,
             };
-            // Windows 는 열린 파일이 든 폴더를 지우지 못한다. 지우기 전에 닫는다.
-            // 그 밖에서는 지울 때까지 열어 둔다. 닫으면 그 사이에 남이 만든 파일이 같은 번호를 받을 수 있다.
-            let mut open = Some(open);
-            if cfg!(windows) {
-                drop((identity, open.take()));
-            }
-            let is_deleted = || open.as_ref().is_some_and(identity::is_deleted);
-            // 이름을 지웠어도 남이 걸어 둔 하드 링크가 있으면 파일은 그 이름으로 남아 있다.
-            let gone = still_ours && removed(fs::remove_file(&path), is_deleted) && !open.as_ref().is_some_and(identity::has_a_name);
-            if !gone {
+            if !(still_ours && identity::remove_file(&path, open)) {
                 left.push(path);
             }
         }
@@ -381,6 +387,15 @@ fn removed(result: io::Result<()>, is_deleted: impl FnOnce() -> bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 9차 리뷰 4번. 이름을 지운 뒤 링크 수를 읽지 못했는데 지워졌다고 쳤다. 확인하지 못한 것은 남았을 수 있는 것이다.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_whose_link_count_cannot_be_read_is_not_counted_as_removed() {
+        assert!(identity::no_name_left(Ok(0)));
+        assert!(!identity::no_name_left(Ok(1)), "남이 건 하드 링크가 있다");
+        assert!(!identity::no_name_left(Err(io::Error::from(io::ErrorKind::PermissionDenied))));
+    }
 
     /// 4차 리뷰 12번. 되돌릴 때 경로만 보고 지우면, 그 사이에 다른 작업자가 같은 자리에 둔 파일까지 지운다.
     #[test]

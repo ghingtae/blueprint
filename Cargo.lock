@@ -1098,6 +1098,7 @@ dependencies = [
  "scaffold-domain",
  "serde_json",
  "tempfile",
+ "winapi-util",
 ]
 
 [[package]]
