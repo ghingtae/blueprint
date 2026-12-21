@@ -18,6 +18,7 @@
 #   surrogate-refused  모듈 이름일 수 있는 문자열에 짝 없는 서로게이트가 있으면 다른 글자로 바꿔 읽지 않고 그 파일을 A12 로 알린다. Python 판은 그 값으로 규칙을 판정했다.
 #   escaped-name-refused  코드 본문에서 이름을 이스케이프로 적은 파일(`\u0061` 꼴)은 읽지 않고 A12 로 알린다. tsc 와 oxc 는 그런 이름을 다르게 읽는다.
 #                     Python 판은 tsc 가 읽은 대로 일부를 막고 일부를 통과시켰다. Rust 판은 전부 막는다.
+#   jsdoc-too-long    JavaScript 파일의 JSDoc 주석 하나가 32 KiB 를 넘고 태그가 있으면 타입 식의 문법을 읽지 않고 A12 로 알린다. Python 판(tsc)은 읽는다.
 #   git-names-exact   git 의 변경 목록을 -z, --full-name 으로 읽는다. Python 판은 git 이 따옴표로 감싼 이름(한글 등)을 파일로 찾지 못해 건너뛰었다. Rust 만 위반.
 
 [[diff]]
@@ -369,3 +370,31 @@ scenario = "cli:name-written-with-escapes"
 python = 0
 rust = 1
 because = ["escaped-name-refused"]
+
+[[diff]]
+scenario = "cli:jsdoc-comment-past-the-limit"
+side = "rust-only"
+rule = "A12"
+file = "src/ordering/domain/long_comment.js"
+detail = "구문을 해석하지 못했다: "
+line = 1
+class = "jsdoc-too-long"
+approved = false
+note = "10차 리뷰 8번 뒤 부모 결정으로 정했다. JSDoc 문법 검사의 시간을 주석 길이의 한도로 막는다(설계 7.4절). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:jsdoc-comment-past-the-limit"
+side = "rust-only"
+rule = "line"
+file = ""
+detail = "archcheck: 위반 1건"
+line = 0
+class = "jsdoc-too-long"
+approved = false
+note = "10차 리뷰 8번 뒤 부모 결정으로 정했다. JSDoc 문법 검사의 시간을 주석 길이의 한도로 막는다(설계 7.4절). 사용자 승인을 기다린다"
+
+[[exit]]
+scenario = "cli:jsdoc-comment-past-the-limit"
+python = 0
+rust = 1
+because = ["jsdoc-too-long"]

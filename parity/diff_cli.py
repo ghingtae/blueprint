@@ -59,7 +59,7 @@ RULES = {r["id"]: r for r in tomllib.loads((HARNESS / "rules" / "rules.toml").re
 # 의도된 차이의 분류(설계 9.3절). 여기 없는 분류는 예외로 받지 않는다.
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
-    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-catch", "jsdoc-once", "surrogate-refused", "escaped-name-refused", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
+    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-catch", "jsdoc-once", "surrogate-refused", "escaped-name-refused", "jsdoc-too-long", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
     "no-node-needed", "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
 }
 
@@ -377,6 +377,10 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     out.append(check_scenario(sides, "cli:require-written-with-escapes", svc, ["src/ordering/domain/escaped_name.ts"]))
     (svc / "src/ordering/domain/escaped_binding.ts").write_text("export const \\u0061 = 1;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:name-written-with-escapes", svc, ["src/ordering/domain/escaped_binding.ts"]))
+    # JavaScript 파일의 JSDoc 주석 하나가 32 KiB 를 넘고 태그가 있으면 Rust 판은 타입 식의 문법을 읽지 않고 A12 로 알린다(10차 리뷰 8번, 설계 7.4절).
+    svc = copy(sandbox, "typescript", "cli-jsdoc-long")
+    (svc / "src/ordering/domain/long_comment.js").write_text("/**\n" + " * @param {string} a 설명\n" * 1400 + " */\nexport const a = 1;\n", encoding="utf-8")
+    out.append(check_scenario(sides, "cli:jsdoc-comment-past-the-limit", svc, ["src/ordering/domain/long_comment.js"]))
     # 짝 없는 서로게이트가 든 모듈 이름. Python 판은 그 값으로 규칙을 판정하고 Rust 판은 파일을 해석하지 못했다고 알린다(설계 7.4절).
     svc = copy(sandbox, "typescript", "cli-unpaired-surrogate")
     (svc / "src/ordering/domain/surrogate.ts").write_text("/** @type {import('pg/\\uD800/x')} */\nexport const a = 1;\n", encoding="utf-8")

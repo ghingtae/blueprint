@@ -64,6 +64,9 @@ jobs:
         run: rustup toolchain install
       - run: cargo build --locked -p bcode
       - run: cargo build --locked --release -p structure-outbound --example probe
+      # 한도 길이의 JSDoc 주석을 1초 안에 읽는지는 최적화한 빌드에서 잰다. 위의 cargo test 는 최적화하지 않은 빌드라 열 배쯤 느리고 한계도 10초다.
+      - name: 가장 느린 JSDoc 주석을 읽는 시간(릴리스 빌드, 1초 미만)
+        run: cargo test --release --locked -p structure-outbound the_slowest_comments_at_the_limit
       - name: 1층. 구문 읽기(fixture)
         run: python3 parity/compare.py
       - name: 1층. 구문 읽기(CPython 표준 라이브러리, 버전 지정 없음과 3.9, 3.11, 3.13)

@@ -1,6 +1,7 @@
 //! JSDoc 주석의 타입 식에서 문법 오류(A12)를 찾는다. oxc 는 JSDoc 안의 타입 식을 구문 트리로 만들지 않으므로 직접 읽는다.
 //!
 //! 최선 노력이다. tsc 가 내는 JSDoc 진단을 모두 내지는 못한다(설계 7.4절의 알려진 한계).
+//! 읽는 시간은 주석 길이의 제곱까지 든다. 그래서 주석 하나의 길이에 한도를 두고, 넘으면 읽지 않고 오류로 알린다.
 //! 의존은 여기서 읽지 않는다. `jsdoc_deps` 가 주석 원문에서 따로 찾으므로, 여기서 구조를 잘못 읽어도 의존은 숨지 않는다.
 //!
 //! 문법 오류는 tsc 가 타입 식으로 읽는 자리에서만 찾는다. 태그 바로 뒤의 `{...}`, 매개변수 이름 뒤의 `{...}`,
@@ -11,9 +12,6 @@
 //! 공백은 ECMAScript 의 공백이다(U+00A0, U+3000 같은 글자도 든다). 줄 처음의 `*` 는 공백으로 바꿔 두므로
 //! 타입은 태그 다음 줄에서 시작해도 되고 줄을 넘어 이어져도 된다.
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
-
 use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
@@ -21,6 +19,10 @@ use oxc_syntax::identifier::{is_identifier_part, is_identifier_start};
 
 /// 이보다 깊은 괄호 중첩은 타입 파서에 넘기지 않는다. 소스 본문의 한도와 같다.
 const MAX_TYPE_DEPTH: usize = 1000;
+
+/// 이보다 긴 주석은 태그가 있으면 읽지 않고 오류로 알린다. 태그마다 짝과 닫는 따옴표를 주석 끝까지 찾으므로 읽는 시간이 길이의 제곱까지 든다.
+/// 한도 안의 가장 느린 입력이 0.1초 안쪽이다(실측, 릴리스 빌드). JS 라이브러리 12,113개 파일에서 가장 긴 주석은 22 KiB 다(설계 7.4절).
+const MAX_COMMENT_BYTES: usize = 32 * 1024;
 
 /// 주석 하나에서 찾은 문법 오류. 위치는 원본 소스의 바이트 위치다.
 #[derive(Default)]
@@ -61,15 +63,21 @@ const NAME_FIRST_TAGS: [&str; 5] = ["param", "arg", "argument", "property", "pro
 
 /// `content` 는 `/**` 와 `*/` 사이의 글, `base` 는 그 글이 원본에서 시작하는 위치다.
 pub(crate) fn read(content: &str, base: usize) -> JsDoc {
+    if content.len() > MAX_COMMENT_BYTES && content.contains('@') {
+        let message = format!(
+            "JSDoc 주석이 {} KiB 를 넘어 타입 식의 문법을 읽지 않는다. 주석을 나눈다",
+            MAX_COMMENT_BYTES / 1024
+        );
+        return JsDoc {
+            errors: vec![(base, message)],
+        };
+    }
     let text = blank_line_prefixes(content);
     let mut reader = Reader {
         text: &text,
         bytes: text.as_bytes(),
         base,
         found: JsDoc::default(),
-        known_line_end: Cell::new((0, 0)),
-        unclosed_strings: Default::default(),
-        unclosed_braces: RefCell::new(HashSet::new()),
     };
     let mut at = 0;
     while let Some((tag_at, name_end)) = reader.next_tag(at, false) {
@@ -118,19 +126,11 @@ fn is_space(c: char) -> bool {
         )
 }
 
-/// 아래 셋은 실패한 찾기를 되풀이하지 않으려고 적어 둔다. 태그마다 주석 끝까지 다시 찾으면 읽는 시간이 길이의 제곱이 된다(9차 리뷰 8번).
 struct Reader<'t> {
     text: &'t str,
     bytes: &'t [u8],
     base: usize,
     found: JsDoc,
-    /// (찾기 시작한 곳, 거기서 찾은 줄 끝). 그 사이에서 물으면 답이 같다.
-    known_line_end: Cell<(usize, usize)>,
-    /// 따옴표 종류마다 (닫히지 않은 문자열이 시작한 곳, 찾기를 그만둔 곳). 그 사이의 같은 따옴표는 그 문자열 안에서 이스케이프된 것이라
-    /// 거기서 시작해도 같은 길을 걸어 닫히지 않는다.
-    unclosed_strings: [Cell<(usize, usize)>; 3],
-    /// 짝을 찾다가 끝난 걸음에서 닫히지 않은 채 남은 `{` 들. 거기서 시작해도 같은 길을 걸어 닫히지 않는다.
-    unclosed_braces: RefCell<HashSet<usize>>,
 }
 
 impl<'t> Reader<'t> {
@@ -181,16 +181,6 @@ impl<'t> Reader<'t> {
     /// 따옴표에서 시작하는 문자열이 끝나는 위치(닫는 따옴표 다음). 따옴표가 아니거나 같은 줄에서 닫히지 않으면 `None`.
     fn string_end(&self, at: usize) -> Option<usize> {
         let quote = self.byte(at).filter(|b| is_quote(*b))?;
-        let [single, double, backtick] = &self.unclosed_strings;
-        let unclosed = match quote {
-            b'\'' => single,
-            b'"' => double,
-            _ => backtick,
-        };
-        let (from, to) = unclosed.get();
-        if from < at && at < to {
-            return None;
-        }
         let mut i = at + 1;
         while let Some(byte) = self.byte(i) {
             match byte {
@@ -201,7 +191,6 @@ impl<'t> Reader<'t> {
             }
             i += 1;
         }
-        unclosed.set((at, i));
         None
     }
 
@@ -224,14 +213,8 @@ impl<'t> Reader<'t> {
     }
 
     fn line_end(&self, from: usize) -> usize {
-        let (asked_from, known) = self.known_line_end.get();
-        if (asked_from..=known).contains(&from) {
-            return known;
-        }
         let rest = self.bytes.get(from..).unwrap_or_default();
-        let end = rest.iter().position(|b| *b == b'\n').map_or(self.bytes.len(), |n| from + n);
-        self.known_line_end.set((from, end));
-        end
+        rest.iter().position(|b| *b == b'\n').map_or(self.bytes.len(), |n| from + n)
     }
 
     fn error(&mut self, at: usize, message: impl Into<String>) {
@@ -380,17 +363,14 @@ impl<'t> Reader<'t> {
 
     /// `open` 의 `{` 와 짝이 맞는 `}` 의 위치. 문자열 안의 중괄호는 세지 않는다.
     fn brace_end(&self, open: usize) -> Option<usize> {
-        if self.unclosed_braces.borrow().contains(&open) {
-            return None;
-        }
-        let mut opened = Vec::new();
+        let mut depth = 0usize;
         let mut i = open;
         while let Some(byte) = self.byte(i) {
             match byte {
-                b'{' => opened.push(i),
+                b'{' => depth += 1,
                 b'}' => {
-                    opened.pop();
-                    if opened.is_empty() {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
                         return Some(i);
                     }
                 }
@@ -403,7 +383,6 @@ impl<'t> Reader<'t> {
             }
             i += 1;
         }
-        self.unclosed_braces.borrow_mut().extend(opened);
         None
     }
 
@@ -896,7 +875,7 @@ mod tests {
     fn generic_nesting_inside_a_template_interpolation_counts_toward_the_limit() {
         let inside = |n: usize| format!(" @type {{`${{{}string{}}}`}} ", "Array<".repeat(n), ">".repeat(n));
         assert!(!has_error(&inside(50)));
-        for n in [1001, 200_000] {
+        for n in [1001, 2000] {
             let found = read(&inside(n), 0);
             assert!(found.errors.iter().any(|(_, message)| message.contains("1000겹")), "{n}");
         }
@@ -1103,39 +1082,49 @@ mod tests {
         }
     }
 
-    /// 9차 리뷰 8번. 태그가 되풀이되는 주석을 읽는 시간도 길이에 비례한다. 태그마다 주석 끝까지 다시 찾으면 제곱이다.
+    /// 10차 리뷰 8번. 읽는 시간은 주석 길이의 제곱까지 든다. 되풀이되는 꼴마다 고치지 않고 주석의 길이를 막는다.
     #[test]
-    fn reading_repeated_tags_is_linear_in_the_length_of_the_comment() {
-        for piece in [
-            "@param x ",
-            "@type { ",
-            "@x { ",
-            "@param x '",
-            "@x {'{' ",
-            "@satisfies ",
-            "@returns {a} {",
-            "@param [x ",
-            "@x {'{\" ",
-            "@x {`{' {\"",
-            "@x { it's ",
-            "{@link ",
-            "@param x {",
-        ] {
-            let comment = format!(" {}", piece.repeat(1_000_000 / piece.len()));
-            let started = std::time::Instant::now();
-            read(&comment, 0);
-            assert!(started.elapsed().as_secs() < 20, "{piece:?}: {:?}", started.elapsed());
-        }
+    fn a_comment_past_the_limit_is_refused_and_reported_not_skipped() {
+        let tag = " @type {string} ";
+        let at_the_limit = tag.repeat(MAX_COMMENT_BYTES / tag.len());
+        assert_eq!(MAX_COMMENT_BYTES, at_the_limit.len());
+        assert!(!has_error(&at_the_limit));
+        let broken = format!("{} @type {{Array<}} ", &at_the_limit[tag.len()..]);
+        assert!(broken.len() == MAX_COMMENT_BYTES && has_error(&broken), "한도 안에서는 문법을 본다");
+        let refused = read(&format!("{at_the_limit} "), 7).errors;
+        assert_eq!(1, refused.len());
+        assert_eq!(7, refused[0].0);
+        assert!(refused[0].1.contains("32 KiB"), "{}", refused[0].1);
+        assert!(
+            !has_error(&"태그가 없는 글 {".repeat(MAX_COMMENT_BYTES)),
+            "태그가 없으면 읽을 문법이 없다"
+        );
     }
 
-    /// 8차 리뷰 4번. 중괄호 없는 타입을 읽는 시간은 길이에 비례한다. 제곱이면 이 1 MB 입력들은 몇 분이 걸린다.
+    /// 한도 길이에서 가장 느린 꼴들이다. 조각 470가지와 무작위 조각 4000가지를 되풀이한 주석을 재서 골랐다(설계 7.4절).
+    /// 릴리스 빌드에서 가장 느린 것이 0.09초다. 최적화하지 않은 빌드는 열 배쯤 느리다.
     #[test]
-    fn reading_a_bare_type_is_linear_in_its_length() {
-        for piece in [". Bar ", " | Bar", "\n * & Bar", " . Bar", "x : ", " extends x ? y :", ". Bar\n * "] {
-            let comment = format!(" @type Foo{}", piece.repeat(1_000_000 / piece.len()));
+    fn the_slowest_comments_at_the_limit_are_read_in_under_a_second() {
+        let limit = std::time::Duration::from_secs(if cfg!(debug_assertions) { 10 } else { 1 });
+        let repeated = ["@a{", "@a{\\'", "@x {`{' {\"", "@param [x ", "@type { ", "@param x '"];
+        let closed_at_the_end = "@param x \\' ";
+        let bare = [". Bar ", "x : ", " extends x ? y :"];
+        let comments = repeated
+            .iter()
+            .map(|piece| format!(" {}", piece.repeat((MAX_COMMENT_BYTES - 1) / piece.len())))
+            .chain([format!(
+                " {}'",
+                closed_at_the_end.repeat((MAX_COMMENT_BYTES - 2) / closed_at_the_end.len())
+            )])
+            .chain(
+                bare.iter()
+                    .map(|piece| format!(" @type Foo{}", piece.repeat((MAX_COMMENT_BYTES - 10) / piece.len()))),
+            );
+        for comment in comments {
+            assert!(comment.len() <= MAX_COMMENT_BYTES && comment.len() > MAX_COMMENT_BYTES - 16);
             let started = std::time::Instant::now();
             read(&comment, 0);
-            assert!(started.elapsed().as_secs() < 20, "{piece:?}: {:?}", started.elapsed());
+            assert!(started.elapsed() < limit, "{:?}: {:?}", &comment[..24], started.elapsed());
         }
     }
 
