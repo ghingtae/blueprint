@@ -11,19 +11,19 @@
     diff_cli.py --suggest                   예외에 없는 차이를 expected_diffs.toml 에 붙일 수 있는 꼴로 찍는다
     diff_cli.py --unapproved                두 판을 돌리지 않고 expected_diffs.toml 의 미승인 예외만 센다. 하나라도 있으면 1 로 끝난다
 
-시나리오 하나는 두 판을 같은 입력으로 한 번씩 돌린 것이다. stderr 는 기록으로 쪼갠다. 위반 하나(세 줄)가 기록 하나이고,
-그 밖의 줄(맺음 줄, 안내 줄)도 줄마다 기록 하나다. 기록을 가리는 열쇠는 (규칙, 파일, 줄, 상세)이고 같은 열쇠는 개수까지 맞춘다.
+시나리오 하나는 두 판을 같은 입력으로 한 번씩 돌린 것이다. 종료 코드, stdout, stderr 를 바이트로 받아 UTF-8 로 풀고
+(줄바꿈은 바꾸지 않는다) 글자 그대로 비교한다. stderr 는 예외와 맞추려고 기록으로 쪼갠다. 위반 하나가 기록 하나다. 머리 줄 뒤의
+규칙 줄과 고치는 법 줄이 rules.toml 의 그 규칙 문구와 글자까지 같아야 위반이다. 그 밖의 줄은 빈 줄까지 줄마다 기록 하나다.
+기록은 원문을 품고 원문까지 같아야 같은 기록이며 순서까지 본다. 그래서 예외로 설명된 기록을 빼면 두 판의 stderr 는 글자까지 같다.
 
-정규화는 넷뿐이고 전부 여기 규칙으로 고정돼 있다. 파일마다 예외를 두지 않는다.
-  1. 훅 시나리오는 기록의 순서를 보지 않는다. CLI 시나리오는 순서까지 본다.
-  2. 다른 도구가 지은 문장이 붙는 꼬리(TAILS)는 앞부분의 한국어 문구까지만 비교한다. tomllib, ast 대신 toml, ruff 의 문장이,
-     운영체제의 오류 문장 대신 Rust 의 문장이 붙는다. TypeScript, JavaScript 파일의 "구문을 해석하지 못했다"는 자르지 않는다. 두 판이 같은 스크립트로
-     같은 컴파일러를 돌려 그 문장을 옮기므로 글자까지 같아야 한다. "일부 파일을 검사하지 못했다" 줄도 자르지 않는다. 이유와 사용자에게 알리라는 말이 그 뒤에 있다.
-  3. new-service 시나리오는 판마다 다른 임시 폴더에 만들므로 출력 속의 그 폴더 경로를 <DIR> 로 바꾼다. 만든 파일은 내용까지,
+정규화는 시나리오가 정의에 선언한 것뿐이다. 출력에서 문구를 찾아 자르거나 순서를 무시하는 공통 정규화는 두지 않는다.
+모듈 이름이 출력에 그대로 찍혀 줄바꿈, CR, 가짜 위반 문구를 담을 수 있고, 공통 정규화는 그 이름에 끌려 실제 차이를 숨겼다(17~19차 리뷰).
+  1. 잘라 비교하는 줄 머리(cuts). 그 머리로 시작하는 stderr 줄은 머리까지만 비교한다. 머리는 파일과 줄 번호까지 적은 고정 글이고
+     입력이 고정된 시나리오에만 적는다. 다른 도구가 지은 문장이 붙는 줄(ast 대신 ruff 나 bcode 의 문장, 운영체제의 오류 문장 대신
+     Rust 의 문장)과 실행마다 다른 node 의 덤프가 그렇다. 쓰는 곳은 fixture python_edge, python_old 의 A12 줄(FIXTURE_CUTS),
+     new-service:folder-cannot-be-made, cli:file-that-crashes-the-compiler 뿐이다.
+  2. new-service 시나리오는 판마다 다른 임시 폴더에 만들므로 출력 속의 그 폴더 경로를 <DIR> 로 바꾼다. 만든 파일은 내용까지,
      폴더와 링크는 있는지까지 비교한다. 여러 번 돌리는 시나리오는 실행마다의 종료 코드를 기록으로 남겨 비교한다.
-  4. node 가 죽으며 남긴 글은 실행마다 다르다. 그 글을 내는 시나리오(cli:file-that-crashes-the-compiler 하나)만 정의에 고정 접두사를 적고,
-     그 시나리오에서만 그 접두사로 시작하는 줄을 접두사까지 비교한다. 출력에서 그 글을 찾아 빼는 공통 정규화는 두지 않는다.
-     모듈 이름이 출력에 그대로 찍혀 무엇이든 흉내 낼 수 있다(18차 리뷰 2~4번).
 
 이 밖의 차이는 expected_diffs.toml 의 [[diff]] 하나가 기록 하나와 정확히 맞아야 인정한다. 종료 코드나 stdout 이 다르면
 그 시나리오의 [[exit]] 가 양쪽 값을 그대로 적어야 하고, 그 시나리오에 [[diff]] 가 있어야 한다.
@@ -67,15 +67,17 @@ CLASSES = {
     "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
 }
 
-# 꼬리에 다른 도구의 문장이 붙는 문구. 이 앞부분까지만 비교한다.
-SCRIPT_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")
-COMPILER_SAID = "구문을 해석하지 못했다: "
-VIOLATION_TAILS = ("구문을 해석하지 못했다: ", "파일을 읽을 수 없다: ", "Cargo.toml 을 읽을 수 없다: ", "archcheck.toml 를 읽을 수 없다: ")
-LINE_TAILS = (
-    "new_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: ",
-    "new_service: 이미 있는 파일을 읽지 못해 아무것도 만들지 않았다: ",
-    "new_service: 설정이 규칙에 맞지 않는다: archcheck.toml 를 읽을 수 없다: ",
-)
+
+def syntax_error_at(where: str) -> str:
+    """Python 파일의 A12 줄 머리. 뒤에 붙는 문장은 Python 판은 ast, Rust 판은 ruff 나 bcode 가 짓는다."""
+    return f"위반 [A12] {RULES['A12']['title']}: {where} 구문을 해석하지 못했다: "
+
+
+# fixture 이름 -> 그 fixture 의 check 시나리오가 잘라 비교하는 줄 머리. 이 밖의 fixture 는 글자 그대로 비교한다.
+FIXTURE_CUTS = {
+    "python_edge": (syntax_error_at("src/ordering/domain/broken.py:1"), syntax_error_at("src/ordering/domain/indent100.py:101")),
+    "python_old": (syntax_error_at("src/ordering/domain/match.py:1"),),
+}
 
 HOOK_SCRIPTS = {"guard": "guard.py", "post-edit": "post_edit.py", "post-bash": "post_bash.py", "session-start": "session_start.py"}
 NEW_SERVICE_ARGS = ["--name", "demo", "--summary", "시험 서비스", "--lang", "typescript", "--root", "src", "--context", "ordering=주문", "--alias", "@/=", "--org", "acme"]
@@ -92,6 +94,7 @@ class Record:
     file: str
     line: int
     detail: str
+    text: str  # 원문. 같은 기록은 원문까지 같다
 
     def toml(self) -> str:
         return f"rule = {json.dumps(self.rule)}\nfile = {json.dumps(self.file, ensure_ascii=False)}\nline = {self.line}\ndetail = {json.dumps(self.detail, ensure_ascii=False)}"
@@ -102,55 +105,48 @@ class Result:
     code: int
     stdout: str
     records: list[Record]
-    wording: dict[Record, set[str]]  # 위반의 규칙, 고치는 법 줄. 두 판이 글자까지 같아야 한다
 
 
 @dataclass
 class Scenario:
     name: str
-    ordered: bool
     run: object  # (판 이름) -> Result
     results: dict[str, Result] = field(default_factory=dict)
 
 
-def records_of(stderr: str) -> tuple[list[Record], dict[Record, set[str]]]:
+def records_of(stderr: str) -> list[Record]:
     lines = stderr.split("\n")
     out: list[Record] = []
-    wording: dict[Record, set[str]] = {}
     i = 0
     while i < len(lines):
         line = lines[i]
-        m = re.match(r"^위반 \[(\w+)\] ", line)
-        title = f"{RULES[m[1]]['title']}: " if m and m[1] in RULES else None
-        rest = line[m.end():] if m else ""
-        if title and rest.startswith(title) and i + 2 < len(lines) and lines[i + 1].startswith("  규칙: ") and lines[i + 2].startswith("  고치는 법: "):
-            where, _, detail = rest[len(title):].partition(" ")
-            at = re.fullmatch(r"(.*):(\d+)", where)
+        m = re.match(r"위반 \[(\w+)\] ", line)
+        r = RULES.get(m[1]) if m else None
+        block = lines[i : i + 3]
+        if r and line[m.end() :].startswith(f"{r['title']}: ") and block[1:] == [f"  규칙: {r['rule']} (근거: {r['doc']})", f"  고치는 법: {r['fix']}"]:
+            where, _, detail = line[m.end() + len(r["title"]) + 2 :].partition(" ")
+            at = re.fullmatch(r"(.*):([1-9]\d{0,8})", where)
             file, number = (at[1], int(at[2])) if at else (where, 0)
-            if m[1] in ("A11", "A12") and not (file.endswith(SCRIPT_SUFFIXES) and detail.startswith(COMPILER_SAID)):
-                detail = next((p for p in VIOLATION_TAILS if detail.startswith(p)), detail)
-            record = Record(m[1], file, number, detail)
-            wording.setdefault(record, set()).add(lines[i + 1] + "\n" + lines[i + 2])
-            out.append(record)
+            out.append(Record(m[1], file, number, detail, "\n".join(block)))
             i += 3
             continue
-        if line:
-            out.append(Record("line", "", 0, next((p for p in LINE_TAILS if line.startswith(p)), line)))
+        out.append(Record("line", "", 0, line, line))
         i += 1
-    return out, wording
+    return out
+
+
+def cut(text: str, cuts: tuple[str, ...]) -> str:
+    """cuts 의 머리로 시작하는 줄을 그 머리까지 줄인다."""
+    return "\n".join(next((c for c in cuts if line.startswith(c)), line) for line in text.split("\n"))
 
 
 def execute(cmd: list[str], cwd: Path, stdin: str | None = None, env: dict | None = None) -> tuple[int, str, str]:
+    """출력을 바이트로 받아 줄바꿈을 바꾸지 않고 푼다. UTF-8 이 아닌 바이트는 surrogateescape 로 남겨 서로 다른 바이트가 같은 글이 되지 않게 한다."""
     try:
-        r = subprocess.run(cmd, cwd=cwd, input=stdin, env=env, capture_output=True, text=True, encoding="utf-8", errors="backslashreplace", timeout=300)
+        r = subprocess.run(cmd, cwd=cwd, input=None if stdin is None else stdin.encode(), env=env, capture_output=True, timeout=300)
     except (OSError, subprocess.TimeoutExpired) as e:
         stop(f"실행하지 못했다: {' '.join(map(str, cmd))}: {e}")
-    return r.returncode, r.stdout, r.stderr
-
-
-def result(code: int, stdout: str, stderr: str) -> Result:
-    records, wording = records_of(stderr)
-    return Result(code, stdout, records, wording)
+    return r.returncode, r.stdout.decode("utf-8", "surrogateescape"), r.stderr.decode("utf-8", "surrogateescape")
 
 
 class Sides:
@@ -169,21 +165,24 @@ class Sides:
         return [sys.executable, str(HARNESS / "scripts" / "new_service.py"), *args] if side == "python" else [self.bcode, "new-service", *args]
 
 
-def check_scenario(sides: Sides, name: str, cwd: Path, args: list[str], env: dict | None = None, cut_after: str | None = None) -> Scenario:
-    """cut_after 를 적은 시나리오는 그 접두사로 시작하는 stderr 줄을 접두사까지만 비교한다. 입력이 고정된 시나리오에만 쓴다."""
+def check_scenario(sides: Sides, name: str, cwd: Path, args: list[str], env: dict | None = None, cuts: tuple[str, ...] = ()) -> Scenario:
+    """cuts 는 입력이 고정된 시나리오에만 적는다(맨 위의 정규화 1)."""
 
     def run(side: str) -> Result:
         code, out, err = execute(sides.check(side, args), cwd, env=env)
-        if cut_after:
-            err = "\n".join(line[: len(cut_after)] if line.startswith(cut_after) else line for line in err.split("\n"))
-        return result(code, out, err)
+        return Result(code, out, records_of(cut(err, cuts)))
 
-    return Scenario(name, True, run)
+    return Scenario(name, run)
 
 
 def hook_scenario(sides: Sides, name: str, hook: str, event: dict, env: dict | None = None) -> Scenario:
     text = json.dumps(event, ensure_ascii=False)
-    return Scenario(f"hook:{hook}:{name}", False, lambda side: result(*execute(sides.hook(side, hook), HARNESS, text, env)))
+
+    def run(side: str) -> Result:
+        code, out, err = execute(sides.hook(side, hook), HARNESS, text, env)
+        return Result(code, out, records_of(err))
+
+    return Scenario(f"hook:{hook}:{name}", run)
 
 
 def tree_records(top: Path) -> list[Record]:
@@ -198,13 +197,13 @@ def tree_records(top: Path) -> list[Record]:
             except OSError as e:
                 failed.append(f"{p}: {e.strerror}")
                 continue
-            found.append(Record("tree", p.relative_to(top).as_posix(), 0, detail))
+            found.append(Record("tree", p.relative_to(top).as_posix(), 0, detail, detail))
     if failed:
         stop("만든 결과를 읽지 못해 비교하지 않았다: " + "; ".join(failed[:5]))
     return sorted(found, key=lambda r: r.file)
 
 
-def new_service_scenario(sides: Sides, sandbox: Path, name: str, steps: list[list[str]], prepare=None) -> Scenario:
+def new_service_scenario(sides: Sides, sandbox: Path, name: str, steps: list[list[str]], prepare=None, cuts: tuple[str, ...] = ()) -> Scenario:
     """steps 를 차례로 돌린다. 판마다 새 폴더에 만들고, 출력 속의 그 경로를 <DIR> 로 바꿔 비교한다."""
 
     def run(side: str) -> Result:
@@ -218,13 +217,13 @@ def new_service_scenario(sides: Sides, sandbox: Path, name: str, steps: list[lis
             code, o, e = execute(sides.new_service(side, [str(repo), *args]), repo.parent)
             out, err = out + o, err + e
             codes.append(code)
-        r = result(code, out.replace(str(repo), "<DIR>"), err.replace(str(repo), "<DIR>"))
+        r = Result(code, out.replace(str(repo), "<DIR>"), records_of(cut(err.replace(str(repo), "<DIR>"), cuts)))
         # 마지막 실행의 종료 코드는 Result.code 가 비교한다. 그 앞 실행의 것은 기록으로 남긴다.
-        r.records += [Record("step", "", number, f"종료 코드 {c}") for number, c in enumerate(codes[:-1], 1)]
+        r.records += [Record("step", "", number, f"종료 코드 {c}", f"종료 코드 {c}") for number, c in enumerate(codes[:-1], 1)]
         r.records += tree_records(repo)
         return r
 
-    return Scenario(f"new-service:{name}", True, run)
+    return Scenario(f"new-service:{name}", run)
 
 
 def fixture_scenarios(sides: Sides) -> list[Scenario]:
@@ -232,7 +231,8 @@ def fixture_scenarios(sides: Sides) -> list[Scenario]:
         stop(f"fixture 폴더가 없다: {FX}")
     out = []
     for fx in sorted(p for p in FX.iterdir() if p.is_dir()):
-        out.append(check_scenario(sides, f"fixture:{fx.name}/check-all", fx, []))
+        cuts = FIXTURE_CUTS.get(fx.name, ())
+        out.append(check_scenario(sides, f"fixture:{fx.name}/check-all", fx, [], cuts=cuts))
         failed: list[str] = []
         files = [Path(folder) / n for folder, _, names in os.walk(fx, onerror=lambda e: failed.append(str(e))) for n in names]
         if failed:
@@ -240,7 +240,7 @@ def fixture_scenarios(sides: Sides) -> list[Scenario]:
         for f in sorted(files):
             rel = f.relative_to(fx).as_posix()
             if rel != "expect.toml":
-                out.append(check_scenario(sides, f"fixture:{fx.name}/check-file:{rel}", fx, [rel]))
+                out.append(check_scenario(sides, f"fixture:{fx.name}/check-file:{rel}", fx, [rel], cuts=cuts))
     return out
 
 
@@ -428,7 +428,7 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     svc = copy(sandbox, "typescript", "cli-compiler-crash")
     (svc / "src/ordering/domain/deep.ts").write_text("x = " + "(" * 200_000 + "1" + ")" * 200_000 + ";\n", encoding="utf-8")
     crashed = "archcheck: 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: "
-    out.append(check_scenario(sides, "cli:file-that-crashes-the-compiler", svc, [], cut_after=crashed))
+    out.append(check_scenario(sides, "cli:file-that-crashes-the-compiler", svc, [], cuts=(crashed,)))
     # 짝 없는 서로게이트가 든 모듈 이름. Rust 의 문자열은 그 값을 담지 못한다. 두 판 모두 그 파일만 A12 로 알린다.
     svc = copy(sandbox, "typescript", "cli-unpaired-surrogate")
     (svc / "src/ordering/domain/surrogate.ts").write_text("/** @type {import('pg/\\uD800/x')} */\nexport const a = 1;\n", encoding="utf-8")
@@ -473,10 +473,10 @@ def new_service_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
         ("unsafe-harness-ref", [swapped("--harness-ref", 'v1"x')], None),
         ("bad-context-name", [swapped("--context", "Ordering")], None),
         ("existing-file", [base], existing_guide),
-        ("folder-cannot-be-made", [base], github_is_a_file),
+        ("folder-cannot-be-made", [base], github_is_a_file, ("new_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: ",)),
         ("check-fails-after-creation", [base], existing_violation),
     ]
-    return [new_service_scenario(sides, sandbox, name, steps, prepare) for name, steps, prepare in plans]
+    return [new_service_scenario(sides, sandbox, *plan) for plan in plans]
 
 
 def repo_scenarios(sides: Sides, repos: list[Path]) -> list[Scenario]:
@@ -576,22 +576,18 @@ def compare(s: Scenario, diffs: list[dict], exits: list[dict], used: set[int]) -
             used.add(id(diffs[hit]))
             classes.add(diffs[hit]["class"])
 
-    for r in set(py.records) & set(rs.records):
-        if py.wording.get(r) != rs.wording.get(r):
-            problems.append(f"규칙 문구가 다르다 [{r.rule}] {r.file}:{r.line}")
-    if s.ordered:
-        common = Counter(py.records) & Counter(rs.records)
+    common = Counter(py.records) & Counter(rs.records)
 
-        def kept(records: list[Record]) -> list[Record]:
-            left, out = Counter(common), []
-            for r in records:
-                if left[r] > 0:
-                    left[r] -= 1
-                    out.append(r)
-            return out
+    def kept(records: list[Record]) -> list[Record]:
+        left, out = Counter(common), []
+        for r in records:
+            if left[r] > 0:
+                left[r] -= 1
+                out.append(r)
+        return out
 
-        if kept(py.records) != kept(rs.records):
-            problems.append("기록의 순서가 다르다")
+    if kept(py.records) != kept(rs.records):
+        problems.append("기록의 순서가 다르다")
 
     if (py.code, py.stdout) != (rs.code, rs.stdout):
         want = {"scenario": s.name, "python": py.code, "rust": rs.code}
@@ -621,6 +617,7 @@ def main() -> int:
     ap.add_argument("--suggest", action="store_true")
     ap.add_argument("--unapproved", action="store_true")
     a = ap.parse_args()
+    sys.stdout.reconfigure(errors="backslashreplace")  # 출력에 UTF-8 이 아닌 바이트가 있으면 surrogateescape 로 남아 있다
     if a.unapproved:
         waiting = unapproved(load_expected(a.expected)[0])
         for d in waiting:
