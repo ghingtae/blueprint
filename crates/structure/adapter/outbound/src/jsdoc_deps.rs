@@ -1,16 +1,16 @@
 //! JSDoc 주석이 가리키는 모듈 이름 찾기.
 //!
-//! 주석의 구조(태그, 중괄호, 줄 처음의 `*`, 템플릿의 짝)를 읽지 않는다. 주석 원문에서 아래 꼴을 모두 찾는다.
-//! tsc 가 읽는 의존은 빠짐없이 들고, tsc 가 읽지 않는 것도 든다(산문이나 `@example` 속의 `import("x")`).
+//! 주석의 구조(태그, 중괄호, 줄 처음의 `*`, 템플릿의 짝)를 읽지 않는다. 주석의 첫 `@` 뒤에서 아래 꼴을 모두 찾는다.
+//! tsc 가 읽는 의존은 빠짐없이 들고, tsc 가 읽지 않는 것도 든다(태그의 설명 글이나 `@example` 속의 `import("x")`).
+//! 첫 `@` 앞은 읽지 않는다. tsc 는 태그 안에서만 타입과 `@import` 를 읽으므로 태그가 시작하기 전의 설명 글에는 의존이 없다.
 //! 구조를 읽어 tsc 와 똑같이 맞추려던 손 파서가 리뷰마다 의존을 놓쳤기 때문에 방향을 이렇게 정했다(설계 7.4절).
 //!
-//! - `import` `(` 문자열. 주석 어디서든. 앞뒤 문맥을 보지 않는다.
+//! - `import` [`(`] 문자열. 첫 `@` 뒤 어디서든. 앞 글자를 보지 않는다. tsc 는 `(` 가 빠진 `import "x"` 도 타입 자리에서 읽는다.
 //! - `@import` 뒤의 문자열. 절의 중괄호 안에 있는 문자열 모두와, 절 다음에 처음 오는 문자열.
 //! - `@import` 가 있는 주석에서 그 뒤의 `require` `(` 문자열. tsc 는 `@import` 의 모듈 자리를 식으로 읽는다.
 //!
-//! 낱말 사이에는 공백, 줄 끝, `*`, `//` 주석이 얼마든지 올 수 있다고 본다. `import`, `require` 의 글자는 `i` 꼴로 적어도 된다.
+//! 낱말 사이에는 공백, 줄 끝, `*`, `//` 주석이 얼마든지 올 수 있다고 본다. `import`, `require` 의 글자는 `\u0069`, `\u{69}` 꼴로 적어도 된다.
 //! 문자열은 tsc 의 스캐너처럼 읽는다. 닫히지 않으면 줄 끝까지가 값이고, 이스케이프를 풀지 못하면 적힌 그대로도 후보로 낸다.
-
 //!
 //! 리터럴 하나는 [`MAX_LITERAL`] 바이트까지만 읽는다. 넘으면 그 주석을 해석하지 않았다고 알린다(`refused`).
 //! 닫히지 않는 리터럴을 여러 번 적어 읽는 시간을 제곱으로 늘리는 입력을 막는다. 조용히 건너뛰지 않으므로 의존을 숨기지 못한다.
@@ -41,11 +41,18 @@ pub(crate) fn dependencies(comment: &str) -> Dependencies {
     let mut first_import_tag = None;
     // 한도를 넘은 리터럴이 하나라도 있으면 그 파일은 오류다. 더 읽지 않는다. 읽는 시간이 주석 길이에 비례하게 남는다.
     let in_limit = |scan: &Scan| scan.refused.get().is_none();
-    for at in (0..scan.bytes.len()).take_while(|_| in_limit(&scan)) {
+    // tsc 는 태그 안에서만 타입과 `@import` 를 읽는다. 첫 `@` 앞의 설명 글에는 의존이 없다.
+    let Some(first_at) = scan.bytes.iter().position(|byte| *byte == b'@') else {
+        return Dependencies {
+            modules: found,
+            refused: None,
+        };
+    };
+    for at in (first_at..scan.bytes.len()).take_while(|_| in_limit(&scan)) {
         let Some(end) = scan.keyword(at, "import") else {
             continue;
         };
-        scan.call_argument(end, &mut found);
+        scan.call_argument(end, Paren::Optional, &mut found);
         if at.checked_sub(1).and_then(|before| scan.byte(before)) == Some(b'@') {
             first_import_tag.get_or_insert(end);
             scan.import_tag(end, LineComments::Code, &mut found);
@@ -55,7 +62,7 @@ pub(crate) fn dependencies(comment: &str) -> Dependencies {
     if let Some(from) = first_import_tag {
         for at in (from..scan.bytes.len()).take_while(|_| in_limit(&scan)) {
             if let Some(end) = scan.keyword(at, "require") {
-                scan.call_argument(end, &mut found);
+                scan.call_argument(end, Paren::Required, &mut found);
             }
         }
     }
@@ -65,6 +72,14 @@ pub(crate) fn dependencies(comment: &str) -> Dependencies {
         modules: found,
         refused: scan.refused.get(),
     }
+}
+
+/// 낱말과 문자열 사이의 `(` 가 있어야 하는가. tsc 는 타입 자리의 `import` 뒤에서 `(` 가 없어도 문자열을 인자로 읽는다.
+/// 식의 `require` 는 `(` 가 있어야 호출이다.
+#[derive(Clone, Copy)]
+enum Paren {
+    Optional,
+    Required,
 }
 
 /// `@import` 절 안의 `//` 를 어떻게 볼 것인가. 어느 쪽이 맞는지 가리지 않고 두 가지로 다 읽는다.
@@ -186,13 +201,14 @@ impl Scan<'_> {
             .map_or(self.bytes.len(), |(n, _)| from + n)
     }
 
-    /// 낱말 뒤의 `(` 문자열. `import("x")`, `require("x")` 의 첫 인자다.
-    fn call_argument(&self, after_word: usize, found: &mut Vec<(usize, String)>) {
-        let paren = self.skip_filler(after_word);
-        if self.byte(paren) != Some(b'(') {
-            return;
-        }
-        let quote = self.skip_filler(paren + 1);
+    /// 낱말 뒤의 문자열. `import("x")`, `require("x")` 의 첫 인자다.
+    fn call_argument(&self, after_word: usize, paren: Paren, found: &mut Vec<(usize, String)>) {
+        let after_filler = self.skip_filler(after_word);
+        let quote = match (self.byte(after_filler), paren) {
+            (Some(b'('), _) => self.skip_filler(after_filler + 1),
+            (_, Paren::Optional) => after_filler,
+            (_, Paren::Required) => return,
+        };
         if self.byte(quote).is_some_and(is_quote) {
             found.extend(self.literal(quote, 0).values.into_iter().map(|value| (quote, value)));
         }
@@ -446,19 +462,37 @@ mod tests {
         );
         assert_eq!(["./t"], modules("* @this import('./t').T ").as_slice());
         assert_eq!(["./late"], modules("* @type Foo 설명\n * import('./late') ").as_slice());
-        assert!(modules("* @type {`${string}-import`} ").is_empty());
+        assert_eq!(
+            ["} "],
+            modules("* @type {`${string}-import`} ").as_slice(),
+            "괄호 없는 import 뒤의 백틱도 문자열로 읽는다"
+        );
         assert!(modules("* @param {string} a 'quoted' 산문과 require('./no') ").is_empty());
     }
 
     /// tsc 가 읽지 않는 자리도 읽는다. 의도한 차이다(parity/expected_diffs.toml 의 jsdoc-superset).
     #[test]
     fn more_than_tsc_reads_is_found() {
-        assert_eq!(["./prose"], modules("* 산문 속 import(\"./prose\") ").as_slice());
+        assert_eq!(["./prose"], modules("* @param a 설명 속 import(\"./prose\") ").as_slice());
         assert_eq!(
             ["./ex"],
             modules("*\n * @example\n * const a = await import('./ex');\n ").as_slice()
         );
         assert_eq!(["./m"], modules("* @type {a.ximport('./m')} ").as_slice());
+        assert_eq!(["./style.css"], modules("* @example\n * import './style.css'; ").as_slice());
+    }
+
+    /// 무작위 주석(parity/fuzz_jsdoc.py)이 찾은 것. tsc 는 타입 자리에서 `(` 가 빠진 `import "x"` 를 고쳐 읽는다.
+    #[test]
+    fn an_import_type_missing_its_parenthesis_is_found() {
+        assert!(modules("* @type {import(\n * import`m8`{X}@example ").contains(&"m8".to_owned()));
+        assert!(modules("* @type {import(\\u0069mport\"m7\", Xasrequire @typedef(import(`m3`) ").contains(&"m7".to_owned()));
+        assert!(modules("* @type {import([,\n * 'm6'\\u0069mport`m8`>\\u0069mport\\[\n * require('m5') ").contains(&"m8".to_owned()));
+        assert_eq!(["./a"], modules("* @type {import './a'} ").as_slice());
+        assert!(
+            modules("* @import X from f(require './no') ").is_empty(),
+            "require 는 괄호가 있어야 호출이다"
+        );
     }
 
     #[test]
@@ -555,6 +589,13 @@ mod tests {
         );
     }
 
+    /// 첫 태그 앞의 설명 글은 tsc 가 타입으로 읽지 않는다. 산문의 `import("x")` 와 코드 표기 `` `import` `` 가 의존이 되지 않는다.
+    #[test]
+    fn the_description_before_the_first_tag_is_not_read() {
+        assert!(modules("* 산문 속 import(\"./no\") 와 `import` 또는 `require` \n * 예: import './no';\n ").is_empty());
+        assert_eq!(["./yes"], modules("* 산문 import('./no')\n * @type {import('./yes')} ").as_slice());
+    }
+
     /// 산문이 `@import` 를 말할 때(CSS 의 at-rule) 뒤따르는 따옴표를 모듈로 읽지 않는다. typescript/lib 의 lib.dom.d.ts 에 있는 글이다.
     #[test]
     fn prose_that_mentions_the_import_tag_is_not_a_module() {
@@ -573,13 +614,13 @@ mod tests {
     fn a_literal_past_the_limit_is_refused_and_reported_not_skipped() {
         let nested = format!("* @import {{X}} from {}", "`${".repeat(200_000));
         assert_eq!(Some(nested.find('`').unwrap()), dependencies(&nested).refused);
-        let repeated = "import(`${".repeat(200_000);
-        assert_eq!(Some(7), dependencies(&repeated).refused);
+        let repeated = format!("@{}", "import(`${".repeat(200_000));
+        assert_eq!(Some(8), dependencies(&repeated).refused);
         let long = format!("* @type {{import('{}')}} ", "a".repeat(MAX_LITERAL + 1));
         assert!(dependencies(&long).refused.is_some());
         let fits = format!("* @type {{import('{}')}} ", "a".repeat(MAX_LITERAL - 1));
         assert_eq!((1, None), (modules(&fits).len(), dependencies(&fits).refused));
-        let many = "import(`".repeat(20_000);
+        let many = format!("@{}", "import(`".repeat(20_000));
         assert_eq!((20_000, None), (modules(&many).len(), dependencies(&many).refused));
     }
 }

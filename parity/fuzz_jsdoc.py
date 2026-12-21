@@ -77,8 +77,11 @@ def main() -> int:
         with tempfile.TemporaryDirectory() as tmp:
             paths = []
             for n, body in enumerate(bodies):
+                # 폴더 하나에 파일을 많이 두면 경로를 디스크 표기로 푸는 일이 파일 수의 제곱으로 느려진다.
+                folder = Path(tmp) / f"d{n // 200}"
+                folder.mkdir(exist_ok=True)
                 for ext in ("ts", "js"):
-                    path = Path(tmp) / f"c{n}.{ext}"
+                    path = folder / f"c{n}.{ext}"
                     path.write_text(f"/** {body} */\nlet x;\n", encoding="utf-8", newline="")
                     paths.append(path)
             want, got = typescript(paths), rust(a.bin, paths)

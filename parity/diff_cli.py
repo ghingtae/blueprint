@@ -346,9 +346,9 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     svc = copy(sandbox, "python", "cli-link")
     (svc / "src/ordering/domain/notes.txt").symlink_to("order.py")
     out.append(check_scenario(sides, "cli:file-and-its-link-once", svc, ["src/ordering/domain/order.py", "src/ordering/domain/notes.txt"]))
-    # JSDoc 의 의존은 주석 원문에서 찾는다(설계 7.4절). tsc 가 읽지 않는 산문과 @example 속의 import("x") 도 의존이다.
+    # JSDoc 의 의존은 주석 원문에서 찾는다(설계 7.4절). tsc 가 읽지 않는 태그의 설명 글과 @example 속의 import("x") 도 의존이다.
     svc = copy(sandbox, "typescript", "cli-jsdoc-prose")
-    (svc / "src/ordering/domain/prose.ts").write_text('/**\n * 저장은 import("../infrastructure/db") 가 맡는다.\n * @example\n * const pg = await import("pg");\n */\nexport const a = 1;\n', encoding="utf-8")
+    (svc / "src/ordering/domain/prose.ts").write_text('/**\n * @returns 저장은 import("../infrastructure/db") 가 맡는다.\n * @example\n * const pg = await import("pg");\n */\nexport const a = 1;\n', encoding="utf-8")
     out.append(check_scenario(sides, "cli:jsdoc-import-outside-a-type", svc, ["src/ordering/domain/prose.ts"]))
     out.append(check_scenario(sides, "cli:config-from-another-folder", HARNESS / "tests", ["--config", str(FX / "python" / "archcheck.toml")]))
     out.append(check_scenario(sides, "cli:no-config", sandbox / "lone", []))
