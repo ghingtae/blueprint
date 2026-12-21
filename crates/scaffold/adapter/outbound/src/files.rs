@@ -3,6 +3,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use scaffold_application::port::CreateFailure;
 use scaffold_domain::{Existing, PlannedFile, RelPath};
@@ -215,16 +216,52 @@ struct MadeFile {
     identity: Option<identity::Identity>,
     /// 만들 때 연 파일. 열어 두는 동안은 파일시스템이 이 파일의 번호를 다른 파일에 다시 쓰지 않는다.
     open: File,
-    /// 이 파일에 쓰려던 내용. 되돌릴 때 파일의 내용이 이것(쓰다 실패했으면 그 앞부분)이 아니면 다른 작업자가 저장한 것이라 지우지 않는다.
-    content: Vec<u8>,
+    /// 이번 실행이 쓰기를 마친(또는 쓰다 실패한) 직후의 모습. 얻지 못했으면 `None` 이고, 그런 파일은 지우지 않는다.
+    written: Option<Written>,
+}
+
+/// 이번 실행이 마지막으로 손댄 직후의 파일. 되돌릴 때 이것과 하나라도 다르면 다른 작업자가 저장한 것이라 지우지 않는다.
+struct Written {
+    len: u64,
+    modified: SystemTime,
+    /// 끝까지 쓴 내용. 쓰다 실패했으면 디스크에 얼마나 들어갔는지 모르므로 `None` 이고 크기와 시각만 견준다.
+    all: Option<Vec<u8>>,
+}
+
+impl Written {
+    fn after(open: &File, all: Option<&[u8]>) -> Option<Self> {
+        let meta = open.metadata().ok()?;
+        Some(Self {
+            len: meta.len(),
+            modified: meta.modified().ok()?,
+            all: all.map(<[u8]>::to_vec),
+        })
+    }
 }
 
 impl MadeFile {
-    /// 파일에 든 것이 이번 실행이 쓴 것뿐인가. 읽지 못했으면 아니라고 본다.
-    fn holds_only_what_was_written(&mut self) -> bool {
+    /// 쓰기의 결과를 받아 그 직후의 모습을 적는다.
+    fn record(&mut self, content: &[u8], wrote: io::Result<()>) -> io::Result<()> {
+        self.written = Written::after(&self.open, wrote.is_ok().then_some(content));
+        wrote
+    }
+
+    /// 파일이 이번 실행이 손댄 직후 그대로인가. 크기와 수정 시각이 같고, 끝까지 썼으면 내용도 같아야 한다. 확인하지 못했으면 아니라고 본다.
+    /// 같은 길이로 고친 저장이 수정 시각의 눈금 안에 끝나도 내용이 가린다.
+    fn is_as_written(&mut self) -> bool {
+        let Some(written) = &self.written else {
+            return false;
+        };
+        let same_stamp = self
+            .open
+            .metadata()
+            .is_ok_and(|meta| meta.len() == written.len && meta.modified().is_ok_and(|at| at == written.modified));
+        let Some(all) = &written.all else {
+            return same_stamp;
+        };
         let mut now = Vec::new();
         let read = self.open.seek(SeekFrom::Start(0)).and_then(|_| self.open.read_to_end(&mut now));
-        read.is_ok() && self.content.starts_with(&now)
+        same_stamp && read.is_ok() && now == *all
     }
 }
 
@@ -267,14 +304,14 @@ fn create_one(dir: &Path, path: &Path, content: &[u8], made: &mut Made) -> io::R
         path: path.to_path_buf(),
         identity: None,
         open,
-        content: content.to_vec(),
+        written: None,
     });
     let Some(file) = made.files.last_mut() else {
         return Ok(());
     };
     file.identity = Some(identity::of_open(&file.open)?);
-    file.open.write_all(content)?;
-    file.open.flush()
+    let wrote = file.open.write_all(content);
+    file.record(content, wrote)
 }
 
 impl Made {
@@ -349,11 +386,11 @@ impl Made {
     /// 만든 것을 거꾸로 지우고, 남았거나 남았을 수 있는 것의 자리를 돌려준다.
     /// 그 자리의 것이 이번 실행이 만든 것이 아니면(그 사이에 다른 작업자가 바꿔 놓았으면) 건드리지 않고 그 자리를 알린다.
     /// 만든 것이 다른 이름으로 옮겨져 남아 있기 때문이다. 만든 파일이라도 다른 작업자가 제자리에서 고쳐 저장했으면 지우지 않고 알린다.
-    /// 내용을 확인한 뒤 지우기 전에 저장된 것은 가리지 못한다. 확인과 지우기를 한 번에 하는 호출이 운영체제에 없다.
+    /// 확인한 뒤 지우기 전에 저장된 것은 가리지 못한다. 확인과 지우기를 한 번에 하는 호출이 운영체제에 없다.
     fn undo(self) -> Vec<PathBuf> {
         let mut left = Vec::new();
         for mut file in self.files.into_iter().rev() {
-            let unchanged = file.holds_only_what_was_written();
+            let unchanged = file.is_as_written();
             let MadeFile { path, identity, open, .. } = file;
             // 만들 때의 신원은 여기서 놓는다. Windows 에서는 그것도 파일을 열어 두고 있다.
             let still_ours = match (identity::at(&path, Kind::File), identity) {
@@ -457,16 +494,50 @@ mod tests {
         Ok(())
     }
 
-    /// 쓰다가 실패한 파일에는 쓰려던 내용의 앞부분만 있다. 그것은 이번 실행이 쓴 것이므로 지운다.
+    /// 24차 리뷰 1번. 다 쓴 파일을 다른 작업자가 줄이거나 비워 저장했다. 쓰려던 내용의 앞부분과 같다고 지우지 않는다.
     #[test]
-    fn undo_removes_a_file_that_holds_only_the_start_of_what_was_being_written() -> io::Result<()> {
+    fn undo_leaves_a_file_that_someone_else_cut_short_or_emptied() -> io::Result<()> {
         let tmp = tempfile::tempdir()?;
-        let path = tmp.path().join("partial.md");
+        let (cut, emptied, rewritten) = (
+            tmp.path().join("cut.md"),
+            tmp.path().join("emptied.md"),
+            tmp.path().join("rewritten.md"),
+        );
         let mut made = Made::default();
-        create_one(tmp.path(), &path, b"ours", &mut made)?;
-        OpenOptions::new().write(true).open(&path)?.set_len(2)?;
-        assert!(made.undo().is_empty());
-        assert!(!path.exists());
+        for path in [&cut, &emptied, &rewritten] {
+            create_one(tmp.path(), path, b"ours", &mut made)?;
+        }
+        OpenOptions::new().write(true).open(&cut)?.set_len(2)?;
+        fs::write(&emptied, "")?;
+        fs::write(&rewritten, "mine")?;
+        assert_eq!(vec![rewritten.clone(), emptied.clone(), cut.clone()], made.undo());
+        assert_eq!("ou", fs::read_to_string(&cut)?);
+        assert_eq!("", fs::read_to_string(&emptied)?);
+        assert_eq!("mine", fs::read_to_string(&rewritten)?, "길이가 같아도 내용이 다르면 남긴다");
+        Ok(())
+    }
+
+    /// 쓰다가 실패한 파일은 디스크에 든 만큼이 이번 실행이 쓴 것이다. 그 뒤로 손대지 않았으면 지우고, 누가 저장했으면 남긴다.
+    #[test]
+    fn undo_removes_a_half_written_file_unless_someone_saved_it_since() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (ours, theirs) = (tmp.path().join("ours.md"), tmp.path().join("theirs.md"));
+        let mut made = Made::default();
+        for path in [&ours, &theirs] {
+            let mut open = OpenOptions::new().read(true).write(true).create_new(true).open(path)?;
+            open.write_all(b"ou")?;
+            let mut file = MadeFile {
+                path: path.clone(),
+                identity: Some(identity::of_open(&open)?),
+                open,
+                written: None,
+            };
+            assert!(file.record(b"ours", Err(io::Error::from(io::ErrorKind::StorageFull))).is_err());
+            made.files.push(file);
+        }
+        fs::write(&theirs, "")?;
+        assert_eq!(vec![theirs.clone()], made.undo());
+        assert!(!ours.exists() && theirs.exists());
         Ok(())
     }
 
@@ -676,7 +747,7 @@ mod tests {
                 path: path.clone(),
                 identity: None,
                 open: File::create(&path)?,
-                content: Vec::new(),
+                written: None,
             }],
             dirs: Vec::new(),
         };
