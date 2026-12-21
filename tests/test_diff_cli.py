@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -32,26 +31,22 @@ def expected(approved: str, note: str = "", head: str = "") -> Path:
     return path
 
 
-def owners(text: str | None = "/parity/expected_diffs.toml @kyeongtae-kim @ghingtae\n") -> set[str]:
-    return diff_cli.approvers(text)
-
-
 class Approval(unittest.TestCase):
     """4차 리뷰 13번. approved 키가 있기만 하면 승인된 차이로 쳤다."""
 
-    def refused(self, approved: str, owned: str | None = None, **more: str) -> None:
-        with self.assertRaises(SystemExit, msg=f"{approved} {owned}") as stopped:
-            diff_cli.load_expected(expected(approved, **more), owners() if owned is None else owners(owned))
+    def refused(self, approved: str, **more: str) -> None:
+        with self.assertRaises(SystemExit, msg=approved) as stopped:
+            diff_cli.load_expected(expected(approved, **more))
         self.assertEqual(2, stopped.exception.code, approved)
 
     def test_an_entry_waiting_for_approval_is_not_approved(self):
-        diffs, _ = diff_cli.load_expected(expected("false", note='note = "B 단계가 기본값으로 정했다. 사용자 승인을 기다린다"'), owners())
+        diffs, _ = diff_cli.load_expected(expected("false", note='note = "B 단계가 기본값으로 정했다. 사용자 승인을 기다린다"'))
         self.assertEqual([False], [diff_cli.is_approved(d) for d in diffs])
         self.assertEqual(diffs, diff_cli.unapproved(diffs))
 
     def test_an_approval_names_the_day_and_an_owner_of_the_file(self):
         for approved in ('{ on = 2026-12-22, by = "kyeongtae-kim" }', '{ by = "ghingtae", on = 2026-12-22 }'):
-            diffs, _ = diff_cli.load_expected(expected(approved, note='note = "회의에서 정했다"'), owners())
+            diffs, _ = diff_cli.load_expected(expected(approved, note='note = "회의에서 정했다"'))
             self.assertEqual([True], [diff_cli.is_approved(d) for d in diffs], approved)
             self.assertEqual([], diff_cli.unapproved(diffs))
 
@@ -68,114 +63,27 @@ class Approval(unittest.TestCase):
             '{ by = "kyeongtae-kim" }',
             '{ on = "2026-12-22", by = "kyeongtae-kim" }',
             '{ on = 2026-12-22T10:00:00, by = "kyeongtae-kim" }',
-            '{ on = 2026-12-22, by = "someone-else" }',
             '{ on = 2026-12-22, by = "@kyeongtae-kim" }',
-            '{ on = 2026-12-22, by = "pending" }',
             '{ on = 2026-12-22, by = "" }',
             '{ on = 2026-12-22, by = ["kyeongtae-kim"] }',
             '{ on = 2026-12-22, by = "kyeongtae-kim", pending = true }',
         ):
             self.refused(approved)
 
-    def test_who_may_approve_is_not_written_in_the_file_of_exceptions(self):
-        """8차 리뷰 9번. 예외 파일의 approvers 목록에 올린 말이 이름인지 글의 뜻으로 가렸고, `미승인.` `pending.` `²` 가 이름으로 통했다.
-        승인할 수 있는 사람은 CODEOWNERS 에서 이 파일의 주인으로 적힌 GitHub 계정이다. 예외 파일에 적은 목록은 읽지 않는다."""
-        for name in ("미승인.", "pending.", "²", "pending", "미승인", "TBD", "김경태"):
-            approved = f'{{ on = 2026-12-21, by = "{name}" }}'
-            self.refused(approved, head=f'approvers = ["{name}"]\n')
-            self.refused(approved, owned=f"/parity/expected_diffs.toml @{name}.\n")
-            self.refused(approved, owned=f"/parity/expected_diffs.toml {name}\n")
-
-    def test_an_owner_is_a_github_account_on_the_last_line_that_matches_this_file(self):
-        """9차 리뷰 3번. 경로를 그대로 적은 줄만 보면 뒤의 줄이 소유권을 풀거나 바꿔도 앞 줄의 계정이 남는다. GitHub 은 마지막으로 일치한 줄만 쓴다."""
-        approved = '{ on = 2026-12-22, by = "kyeongtae-kim" }'
-        mine = "/parity/expected_diffs.toml @kyeongtae-kim\n"
-        for not_an_owner in (
-            "",
-            "/parity/expected_diffs.toml\n",
-            "/parity/expected_diffs.toml kyeongtae-kim\n",
-            "/parity/expected_diffs.toml @team/kyeongtae-kim kyeongtae-kim@example.com\n",
-            "/parity/expected_diffs.toml @-kyeongtae-kim @kyeongtae-kim- @kyeongtae--kim\n",
-            "# /parity/expected_diffs.toml @kyeongtae-kim\n",
-            "/parity/expected_diffs.toml # @kyeongtae-kim\n",
-            mine + "/parity/expected_diffs.toml @ghingtae\n",
-            mine + "/parity/\n",
-            mine + "/parity/* @bob\n",
-            mine + "*\n",
-            mine + "*.toml @bob\n",
-            mine + "expected_diffs.toml @bob\n",
-            mine + "**/expected_diffs.toml @bob\n",
-            mine + "/parity/** @bob\n",
-            mine + "/parity @bob\n",
-            mine + "/par*/expected_diffs.to?l @bob\n",
-            "/expected_diffs.toml @kyeongtae-kim\n",
-            "/parity/expected_diffs.toml/ @kyeongtae-kim\n",
-            "/parity/expected_diffs @kyeongtae-kim\n",
-            "/parity/*/expected_diffs.toml @kyeongtae-kim\n",
-            "parity/*.md @kyeongtae-kim\n",
-            "docs/ @kyeongtae-kim\n",
-            "diffs.toml @kyeongtae-kim\n",
-            # GitHub 이 받지 않거나 이 검사가 뜻을 정하지 못하는 줄은 소유권을 푼 줄로 본다.
-            mine + "/parity/[e]xpected_diffs.toml @bob\n",
-            mine + "!/parity/other @bob\n",
-            mine + "/parity/expected\\_diffs.toml @bob\n",
-            mine + "/parity/***/x @bob\n",
-        ):
-            self.refused(approved, owned=not_an_owner)
-        for an_owner in (
-            mine,
-            "* @kyeongtae-kim\n",
-            "/parity/ @kyeongtae-kim\n",
-            "parity/ @kyeongtae-kim\n",
-            "/parity/* @kyeongtae-kim\n",
-            "*.toml @kyeongtae-kim\n",
-            "**/*.toml @kyeongtae-kim\n",
-            "/** @kyeongtae-kim\n",
-            "/parity/**/expected_diffs.toml @kyeongtae-kim\n",
-            "expected_diffs.toml @kyeongtae-kim\n",
-            "/parity @bob @kyeongtae-kim # 주석\n",
-            "/parity/expected_diffs.toml @bob\n" + mine,
-            mine + "/parity/[e]xpected_diffs.toml @bob\n" + mine,
-            mine + "/parity/other.toml\n/docs/ @bob\n*.md @bob\n",
-        ):
-            diffs, _ = diff_cli.load_expected(expected(approved), owners(an_owner))
-            self.assertEqual([], diff_cli.unapproved(diffs), an_owner)
-        with self.assertRaises(SystemExit):
-            diff_cli.load_expected(expected(approved), owners(None))
-        diffs, _ = diff_cli.load_expected(expected("false"), owners(None))
-        self.assertEqual(diffs, diff_cli.unapproved(diffs), "주인이 없어도 미승인 예외는 읽는다")
-
-    def test_the_owners_are_read_from_the_base_branch_not_from_the_change(self):
-        """9차 리뷰 2번. 승인자 목록을 작업 폴더에서 읽으면 한 PR 이 CODEOWNERS 에 자기를 올리고 예외를 스스로 승인할 수 있다."""
-        repo = Path(tempfile.mkdtemp())
-
-        def git(*args: str) -> None:
-            subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
-
-        git("init", "-q", "-b", "main")
-        git("commit", "-q", "--allow-empty", "-m", "base")
-        self.assertIsNone(diff_cli.codeowners_at("main", repo), "기준 브랜치에 CODEOWNERS 가 없으면 승인할 수 있는 사람이 없다")
-        (repo / ".github").mkdir()
-        (repo / ".github/CODEOWNERS").write_text("/parity/expected_diffs.toml @ghingtae\n", encoding="utf-8")
-        git("add", ".")
-        git("commit", "-q", "-m", "owner")
-        git("checkout", "-q", "-b", "pr")
-        (repo / ".github/CODEOWNERS").write_text("/parity/expected_diffs.toml @mallory\n", encoding="utf-8")
-        git("commit", "-q", "-am", "self")
-        self.assertEqual({"ghingtae"}, diff_cli.approvers(diff_cli.codeowners_at("main", repo)))
-        self.assertEqual(set(), diff_cli.approvers(diff_cli.codeowners_at("main~1", repo)))
-        for unreadable in ("origin/main", "no-such-ref", "main:README.md", "--help", ""):
-            with self.assertRaises(SystemExit, msg=unreadable) as stopped:
-                diff_cli.codeowners_at(unreadable, repo)
-            self.assertEqual(2, stopped.exception.code)
-        with self.assertRaises(SystemExit):
-            diff_cli.codeowners_at("main", Path(tempfile.mkdtemp()))
+    def test_only_the_form_is_checked(self):
+        """10차 리뷰 5, 6, 7, 12, 13, 14번. CODEOWNERS 를 흉내 내 주인을 가리던 판은 GitHub 과 여섯 군데에서 어긋났다.
+        누가 승인할 수 있는지는 브랜치 보호와 CODEOWNERS 가 정하고, 여기서는 by 가 GitHub 계정 이름의 꼴인지만 본다."""
+        for name in ("미승인.", "pending.", "²", "미승인", "김경태", "team/someone", "a@example.com", "-a", "a-", "a--b", "a" * 40):
+            self.refused(f'{{ on = 2026-12-21, by = "{name}" }}')
+        for name in ("someone-else", "a", "a" * 39):
+            diffs, _ = diff_cli.load_expected(expected(f'{{ on = 2026-12-21, by = "{name}" }}'))
+            self.assertEqual([], diff_cli.unapproved(diffs), name)
 
     def test_the_note_is_text(self):
         self.refused("false", note="note = true")
 
     def test_a_scenario_that_used_an_unapproved_exception_is_counted_apart(self):
-        diffs, _ = diff_cli.load_expected(expected("false"), owners())
+        diffs, _ = diff_cli.load_expected(expected("false"))
         record = diff_cli.Record("A10", ".env", 0, "셸 명령이 보호된 파일을 다룬다")
         scenario = diff_cli.Scenario("hook:guard:x", False, None)
         scenario.results = {"python": diff_cli.Result(0, "", [], {}), "rust": diff_cli.Result(0, "", [record], {record: {"w"}})}
@@ -183,7 +91,7 @@ class Approval(unittest.TestCase):
         problems, _ = diff_cli.compare(scenario, diffs, [], used)
         self.assertEqual([], problems)
         self.assertEqual("미승인", diff_cli.standing(diffs, [], used, set()))
-        approved, _ = diff_cli.load_expected(expected('{ on = 2026-12-22, by = "kyeongtae-kim" }'), owners())
+        approved, _ = diff_cli.load_expected(expected('{ on = 2026-12-22, by = "kyeongtae-kim" }'))
         used = set()
         diff_cli.compare(scenario, approved, [], used)
         self.assertEqual("승인", diff_cli.standing(approved, [], used, set()))
