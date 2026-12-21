@@ -103,6 +103,8 @@ fn guard_judges_powershell_commands_too() -> Check {
         "Get-Content .env",
         "gc 'C:\\repo\\app\\keystore.properties'",
         "type .\\ios\\dist.p12",
+        // 23차 리뷰 3번. 블록 주석 뒤의 경로는 실행된다.
+        "Get-Content <# conf #> .env",
     ] {
         blocked_by(&hook("guard", &shell_event("PowerShell", command, &fixture("")))?, "A10");
     }
@@ -114,7 +116,16 @@ fn guard_judges_powershell_commands_too() -> Check {
 #[test]
 fn guard_reads_past_a_hash_inside_a_word() -> Check {
     blocked_by(&hook("guard", &shell_event("Bash", "echo a#b; cat .env", &fixture("")))?, "A10");
-    silent_pass(&hook("guard", &shell_event("Bash", "ls # cat .env", &fixture("")))?);
+    Ok(())
+}
+
+/// 주석 안의 글도 판정한다. 어디가 주석인지를 셸과 다르게 읽으면 그 뒤의 보호 경로를 놓친다(`cat ${x:-;#} .env`).
+#[test]
+fn guard_judges_the_words_of_a_comment_too() -> Check {
+    blocked_by(&hook("guard", &shell_event("Bash", "ls # cat .env", &fixture("")))?, "A10");
+    blocked_by(&hook("guard", &shell_event("Bash", "cat ${x:-;#} .env", &fixture("")))?, "A10");
+    blocked_by(&hook("guard", &shell_event("PowerShell", "ls # .env", &fixture("")))?, "A10");
+    silent_pass(&hook("guard", &shell_event("Bash", "ls # list the folder", &fixture("")))?);
     Ok(())
 }
 

@@ -201,9 +201,10 @@ fn a_hash_right_after_empty_quotes_is_part_of_the_word_not_a_comment() {
     assert_eq!(vec![".env"], shell(Dialect::Posix, "echo \"\"#x; cat .env"));
     assert_eq!(vec![".env"], shell(Dialect::Posix, "echo ''#x; cat .env"));
     assert_eq!(vec![".env"], shell(Dialect::Posix, "echo;\"\"#x; cat .env"));
-    assert!(
-        shell(Dialect::Posix, "echo \"\" #x; cat .env").is_empty(),
-        "낱말 사이의 # 는 주석이다"
+    assert_eq!(
+        vec![".env"],
+        shell(Dialect::Posix, "echo \"\" #x; cat .env"),
+        "낱말 사이의 # 는 주석이지만 주석 안의 글도 판정한다"
     );
 }
 

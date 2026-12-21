@@ -270,6 +270,7 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
         "hash-inside-word": "echo a#b; cat .env", "upper-case-name": "cat .ENV",
         "comment-after-semicolon": "cat .env;#note", "comment-after-pipe": "cat .env|#note\ncat", "hash-ends-word": "cat .env#x",
         "operator-glued-to-path": "true;cat<.claude/settings.json", "dot-segment-in-path": "cat .claude/./settings.json",
+        "hash-inside-parameter-default": "cat ${x:-;#} .env", "comment-without-a-secret": "ls # list the folder",
     }
     for name, command in commands.items():
         add("guard", f"bash-{name}", {"tool_name": "Bash", "cwd": str(FX), "tool_input": {"command": command}})
@@ -289,6 +290,10 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     (svc / "archcheck.toml").symlink_to("service.toml")
     add("guard", "broken-config-real-file", file_event("Edit", svc / "service.toml", svc))
     add("guard", "broken-config-other-file", file_event("Edit", svc / "src/a.ts", svc))
+    # BOM 이 두 번 붙은 설정은 두 판 모두 읽지 못한다(23차 리뷰 8번).
+    svc = copy(sandbox, "typescript", "guard-two-boms")
+    (svc / "archcheck.toml").write_bytes(b"\xef\xbb\xbf\xef\xbb\xbf" + (svc / "archcheck.toml").read_bytes())
+    add("guard", "config-with-two-boms", file_event("Edit", svc / "src/a.ts", svc))
 
     add("post-edit", "python-violation", file_event("Edit", FX / "python/src/ordering/domain/order.py"))
     add("post-edit", "typescript-violation", file_event("Edit", FX / "typescript/src/ordering/domain/order.ts"))
@@ -406,6 +411,10 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     svc = copy(sandbox, "typescript", "cli-unpaired-surrogate")
     (svc / "src/ordering/domain/surrogate.ts").write_text("/** @type {import('pg/\\uD800/x')} */\nexport const a = 1;\n", encoding="utf-8")
     check("cli:unpaired-surrogate-in-a-module-name", svc, ["src/ordering/domain/surrogate.ts"])
+    # 대상 버전(3.10)보다 뒤에 표준 라이브러리에 들어온 모듈(tomllib 은 3.11). Python 판은 돌리는 Python 의 표를 쓴다(23차 리뷰 5번).
+    svc = copy(sandbox, "python_old", "cli-stdlib-newer")
+    (svc / "src/ordering/domain/newer.py").write_text("import tomllib\n")
+    check("cli:python-module-newer-than-the-target", svc, ["src/ordering/domain/newer.py"])
     check("cli:config-from-another-folder", HARNESS / "tests", ["--config", str(FX / "python" / "archcheck.toml")])
     check("cli:no-config", sandbox / "lone", [])
     check("cli:self-check", HARNESS, [])
