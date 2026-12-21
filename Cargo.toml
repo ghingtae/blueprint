@@ -53,6 +53,7 @@ thiserror = "2"
 unicode-normalization = "0.1"
 caseless = "0.2"
 same-file = "1"
+libc = "0.2"
 lexopt = "0.3"
 # preserve_order: 템플릿 settings.json 의 키 순서를 지킨다.
 serde_json = { version = "1", features = ["preserve_order"] }

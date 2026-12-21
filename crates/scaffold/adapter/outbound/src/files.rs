@@ -50,9 +50,9 @@ pub(crate) fn existing(path: &Path, content: &[u8]) -> Result<Existing, String> 
 /// 열어서 물으면 남이 둔 링크를 따라가 "같은 파일"이라 답하고, FIFO 에서는 멈춘다.
 #[cfg(unix)]
 mod identity {
-    use std::fs::{self, File, Metadata};
+    use std::fs::{self, File, Metadata, OpenOptions};
     use std::io;
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     use std::path::Path;
 
     use super::Kind;
@@ -61,6 +61,34 @@ mod identity {
     pub(super) struct Identity {
         dev: u64,
         ino: u64,
+    }
+
+    /// 이번 실행이 만든 폴더를 열어 쥔 것. 쥐고 있는 동안은 파일시스템이 이 폴더의 번호를 다른 폴더에 다시 쓰지 않는다.
+    pub(super) struct HeldDir {
+        open: File,
+        identity: Identity,
+    }
+
+    impl HeldDir {
+        pub(super) fn identity(&self) -> &Identity {
+            &self.identity
+        }
+
+        /// 쥔 폴더가 어느 이름으로도 남아 있지 않다고 확인되는가. Linux 는 지워진 폴더의 링크 수를 0 으로 알린다.
+        /// macOS 는 지워진 폴더에도 2 를 알려(실측) 옮겨진 폴더와 가릴 수 없다. 그때는 남았을 수 있다고 본다.
+        pub(super) fn is_deleted(&self) -> bool {
+            is_deleted(&self.open)
+        }
+    }
+
+    /// `path` 의 폴더를 열어 쥔다. 그 자리의 것이 링크나 폴더가 아닌 것으로 바뀌었으면 오류다. 링크를 따라가지 않고 FIFO 에서 멈추지 않는다.
+    pub(super) fn hold_dir(path: &Path) -> io::Result<HeldDir> {
+        let open = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+            .open(path)?;
+        let identity = of_open(&open)?;
+        Ok(HeldDir { open, identity })
     }
 
     fn of(meta: &Metadata) -> Identity {
@@ -96,6 +124,33 @@ mod identity {
     pub(super) use same_file::Handle as Identity;
 
     use super::Kind;
+
+    /// 이번 실행이 만든 폴더를 열어 쥔 것. `same_file::Handle` 이 폴더를 열어 둔다.
+    pub(super) struct HeldDir {
+        identity: Identity,
+    }
+
+    impl HeldDir {
+        pub(super) fn identity(&self) -> &Identity {
+            &self.identity
+        }
+
+        /// 지워졌는지 옮겨졌는지 가릴 수 없다. 남았을 수 있다고 본다.
+        pub(super) fn is_deleted(&self) -> bool {
+            false
+        }
+    }
+
+    /// `path` 의 폴더를 열어 쥔다. 그 자리의 것이 링크나 폴더가 아닌 것으로 바뀌었으면 오류다.
+    pub(super) fn hold_dir(path: &Path) -> io::Result<HeldDir> {
+        match at(path, Kind::Dir)? {
+            Some(identity) => Ok(HeldDir { identity }),
+            None => Err(io::Error::new(
+                io::ErrorKind::NotADirectory,
+                "방금 만든 폴더가 다른 것으로 바뀌었다",
+            )),
+        }
+    }
 
     pub(super) fn of_open(file: &File) -> io::Result<Identity> {
         Identity::from_file(file.try_clone()?)
@@ -141,8 +196,8 @@ struct MadeFile {
 /// 이번 실행이 만든 폴더 하나.
 struct MadeDir {
     path: PathBuf,
-    /// 만든 직후의 신원. 얻지 못했으면 `None` 이고, 그런 폴더는 되돌릴 때 지우지 않고 남았다고 알린다.
-    identity: Option<identity::Identity>,
+    /// 만든 직후에 열어 쥔 폴더. 쥐지 못했으면 `None` 이고, 그런 폴더는 되돌릴 때 지우지 않고 남았다고 알린다.
+    held: Option<identity::HeldDir>,
 }
 
 /// 이번 실행이 만든 것. 실패하면 거꾸로 지운다.
@@ -234,10 +289,21 @@ impl Made {
 
     fn create_dir(&mut self, path: &Path) -> io::Result<()> {
         fs::create_dir(path)?;
+        self.hold_made_dir(path)
+    }
+
+    /// 방금 만든 폴더를 적고 열어 쥔다. 쥐지 못했으면 만들기를 그만둔다. 그 자리의 것이 이번 실행이 만든 폴더인지 알 수 없기 때문이다.
+    /// 만들기와 열기 사이에 다른 작업자가 폴더를 바꿔 놓는 것은 가리지 못한다. 만들면서 여는 호출이 운영체제에 없다.
+    fn hold_made_dir(&mut self, path: &Path) -> io::Result<()> {
+        // 만든 사실을 먼저 적는다. 쥐지 못해도 되돌리기가 이 폴더를 빠뜨리지 않는다.
         self.dirs.push(MadeDir {
             path: path.to_path_buf(),
-            identity: identity::at(path, Kind::Dir).ok().flatten(),
+            held: None,
         });
+        let held = identity::hold_dir(path)?;
+        if let Some(dir) = self.dirs.last_mut() {
+            dir.held = Some(held);
+        }
         Ok(())
     }
 
@@ -258,23 +324,42 @@ impl Made {
             if cfg!(windows) {
                 drop((identity, open.take()));
             }
-            if !still_ours || fs::remove_file(&path).is_err_and(|e| e.kind() != io::ErrorKind::NotFound) {
+            let is_deleted = || open.as_ref().is_some_and(identity::is_deleted);
+            if !(still_ours && removed(fs::remove_file(&path), is_deleted)) {
                 left.push(path);
             }
-            drop(open);
         }
-        for MadeDir { path, identity } in self.dirs.into_iter().rev() {
-            // 경로 중간의 폴더가 링크로 바뀌었으면 이 경로는 남의 폴더를 가리킨다. 신원이 같을 때만 지운다.
-            let still_ours = match (identity::at(&path, Kind::Dir), identity) {
-                (Ok(now), Some(made)) => now.is_some_and(|now| now == made),
-                (Err(e), _) if e.kind() == io::ErrorKind::NotFound => continue,
-                (Ok(_) | Err(_), _) => false,
+        for MadeDir { path, held } in self.dirs.into_iter().rev() {
+            let Some(held) = held else {
+                left.push(path);
+                continue;
             };
-            if !still_ours || fs::remove_dir(&path).is_err_and(|e| e.kind() != io::ErrorKind::NotFound) {
+            // 경로 중간의 폴더가 링크로 바뀌었으면 이 경로는 남의 폴더를 가리킨다. 신원이 같을 때만 지운다.
+            let still_ours = match identity::at(&path, Kind::Dir) {
+                Ok(now) => now.is_some_and(|now| now == *held.identity()),
+                Err(e) if e.kind() == io::ErrorKind::NotFound && held.is_deleted() => continue,
+                Err(_) => false,
+            };
+            let mut held = Some(held);
+            if cfg!(windows) {
+                held = None;
+            }
+            let is_deleted = || held.as_ref().is_some_and(identity::HeldDir::is_deleted);
+            if !(still_ours && removed(fs::remove_dir(&path), is_deleted)) {
                 left.push(path);
             }
         }
         left
+    }
+}
+
+/// 지우기의 결과로 보아 만든 것이 사라졌는가. 지우려는 순간에 그 자리가 비어 있었으면 지워진 것과 옮겨진 것을 가린다.
+/// 옮겨진 것은 다른 이름으로 남아 있다.
+fn removed(result: io::Result<()>, is_deleted: impl FnOnce() -> bool) -> bool {
+    match result {
+        Ok(()) => true,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => is_deleted(),
+        Err(_) => false,
     }
 }
 
@@ -373,6 +458,76 @@ mod tests {
         fs::create_dir(tmp.path().join("a"))?;
         assert_eq!(vec![tmp.path().join("a")], made.undo());
         assert!(tmp.path().join("a").is_dir());
+        Ok(())
+    }
+
+    /// 7차 리뷰 6번. 방금 만든 폴더를 쥐지 못하면 만들기를 그만두고, 그 폴더를 남았다고 알린다. 조회 실패를 삼키고 파일을 만들지 않는다.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_folder_that_cannot_be_held_stops_the_creation_and_is_reported() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (elsewhere, link, fifo) = (tmp.path().join("elsewhere"), tmp.path().join("a"), tmp.path().join("b"));
+        fs::create_dir(&elsewhere)?;
+        // 만든 직후에 다른 작업자가 폴더를 치우고 그 자리에 링크나 FIFO 를 둔 상태다.
+        std::os::unix::fs::symlink(&elsewhere, &link)?;
+        assert!(std::process::Command::new("mkfifo").arg(&fifo).status()?.success());
+        let mut made = Made::default();
+        assert!(made.hold_made_dir(&link).is_err(), "링크를 따라가 남의 폴더를 쥐지 않는다");
+        assert!(made.hold_made_dir(&fifo).is_err(), "FIFO 를 열고 멈추지 않는다");
+        assert!(made.hold_made_dir(&tmp.path().join("gone")).is_err(), "조회 실패는 오류다");
+        assert_eq!(vec![tmp.path().join("gone"), fifo, link], made.undo());
+        assert!(elsewhere.is_dir());
+        Ok(())
+    }
+
+    /// 7차 리뷰 8번. 만든 폴더가 지워진 뒤 같은 자리에 남이 만든 폴더는 이번 실행의 것이 아니다. 폴더를 쥐고 있어 번호가 다시 쓰이지 않는다.
+    #[cfg(unix)]
+    #[test]
+    fn undo_does_not_remove_a_folder_made_after_ours_was_deleted() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("a");
+        for _ in 0..200 {
+            let mut made = Made::default();
+            made.create_dirs(tmp.path(), &path)?;
+            fs::remove_dir(&path)?;
+            fs::create_dir(&path)?;
+            assert_eq!(vec![path.clone()], made.undo());
+            assert!(path.is_dir(), "남이 만든 폴더는 그대로다");
+            fs::remove_dir(&path)?;
+        }
+        Ok(())
+    }
+
+    /// 7차 리뷰 10번. 만든 폴더를 누가 옮겨 갔으면 그 폴더는 어딘가에 남아 있다. 지워진 것과 가려 알린다.
+    #[cfg(unix)]
+    #[test]
+    fn undo_reports_a_folder_that_was_moved_away_but_not_one_that_was_deleted() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (moved, deleted) = (tmp.path().join("moved"), tmp.path().join("deleted"));
+        let mut made = Made::default();
+        made.create_dirs(tmp.path(), &moved)?;
+        made.create_dirs(tmp.path(), &deleted)?;
+        fs::rename(&moved, tmp.path().join("elsewhere"))?;
+        fs::remove_dir(&deleted)?;
+        let left = made.undo();
+        assert!(left.contains(&moved), "{left:?}");
+        // macOS 는 지워진 폴더와 옮겨진 폴더를 가릴 수 없어 지워진 폴더도 남았을 수 있다고 알린다.
+        assert_eq!(!cfg!(target_os = "linux"), left.contains(&deleted), "{left:?}");
+        Ok(())
+    }
+
+    /// 7차 리뷰 9번. 신원을 확인한 뒤 지우려는 순간에 그 자리가 비어 있으면, 지워진 것인지 옮겨진 것인지 열어 둔 파일에 묻는다.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_vanished_just_before_its_removal_is_gone_only_if_it_was_deleted() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (moved, deleted) = (tmp.path().join("moved.md"), tmp.path().join("deleted.md"));
+        let (moved_open, deleted_open) = (File::create(&moved)?, File::create(&deleted)?);
+        fs::rename(&moved, tmp.path().join("elsewhere.md"))?;
+        fs::remove_file(&deleted)?;
+        assert!(!removed(fs::remove_file(&moved), || identity::is_deleted(&moved_open)));
+        assert!(removed(fs::remove_file(&deleted), || identity::is_deleted(&deleted_open)));
+        assert!(!removed(fs::remove_dir(tmp.path()), || true), "지우지 못한 것은 남았다");
         Ok(())
     }
 
