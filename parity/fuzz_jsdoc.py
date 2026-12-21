@@ -2,14 +2,16 @@
 """무작위 JSDoc 주석에서 Python 판(tsc)이 읽는 의존을 Rust 판도 모두 읽는지 본다(Python ⊆ Rust). 빈 catch 는 놓친 수만 센다.
 
     cargo build --release -p structure-outbound --example probe     먼저 비교용 실행 파일을 만든다
-    fuzz_jsdoc.py                       씨앗 1, 2, 3 으로 주석 3000개씩 본다
+    fuzz_jsdoc.py                       씨앗 1, 2, 3 으로 주석과 코드를 3000개씩 본다
     fuzz_jsdoc.py --seed N --count M    씨앗과 개수를 정한다(--seed 는 여러 번 줄 수 있다)
     fuzz_jsdoc.py --bin PATH            비교용 실행 파일(기본: target/release/examples/probe)
 
 주석은 조각을 무작위로 이어 붙여 만든다. 조각의 종류는 아래 표의 이름마다 하나다. 리뷰가 낸 반례가 속한 종류를 모두 둔다.
 tsc 는 JSDoc 안의 타입 식에서 식을, 식 안의 함수 본문에서 문장을 읽으므로(설계 7.4절) 주석의 절반은 본문을 그런 자리에 넣는다.
-이름을 이스케이프로 적은 코드도 같은 수만큼 만들어 .ts, .js 파일로 읽는다. Rust 판은 그런 파일을 읽지 않고 막는다(설계 7.4절). 막지 않은 파일(이스케이프가 하나도
-안 든 것)은 tsc 와 같은 의존을 읽어야 하고, tsc 가 진단을 냈는데 Rust 판이 읽었으면 놓친 것으로 센다.
+이름을 이스케이프로 적은 코드도 같은 수만큼 만들어 .ts, .js 파일로 읽는다. Rust 판은 그런 파일을 읽지 않고 막는다(설계 7.3절). 이스케이프가 든 파일을
+Rust 판이 막지 않았으면 tsc 가 그 파일을 어떻게 읽든 실패다. 이스케이프가 하나도 안 든 파일은 tsc 와 같은 의존을 읽어야 하고, tsc 가 진단을 냈는데 Rust 판이 읽었으면 놓친 것으로 센다.
+`/` 의 읽기가 앞 문맥에 달린 코드와 HTML 주석 표시가 든 코드도 같은 수만큼 만들어 여섯 확장자로 읽는다(설계 7.3절). Rust 판이 막거나, 막지 않았으면
+tsc 가 읽은 의존과 빈 catch 가 모두 있어야 한다. tsc 만 진단을 낸 파일은 세어 찍고 실패로 치지 않는다.
 같은 주석을 .ts, .js, .tsx 파일로 한 번씩 읽는다. tsc 가 읽은 (줄, 모듈)은 Rust 판에 같은 수만큼 있어야 한다.
 같은 줄에 같은 모듈이 두 번 나오면 둘 다 있어야 한다. Rust 만 더 읽은 것은 실패가 아니다.
 주석 뒤에는 늘 `let x;` 를 둔다. tsc 가 주석을 한 번만 붙이는 자리다. 여러 노드에 붙는 자리(`x => 0;`)에서는 tsc 가 같은 의존을 붙은 수만큼
@@ -108,6 +110,41 @@ def code(rng: random.Random) -> str:
     return frame.format(*(escaped(rng, rng.choice(WORDS)) for _ in range(frame.count("{}")))) + "\n"
 
 
+# `/` 의 읽기가 문맥에 달린 코드. oxc 와 tsc 가 문맥을 달리 읽으면 한쪽의 정규식이 다른 쪽의 나눗셈이 되고 그 뒤의 글이 통째로 달라진다(11차 리뷰 1, 2번).
+SLASH_ATOMS = [
+    "/", "/", "/", "/g", "/require('m1')/g", "/ require(", "/*", "*/", "//", "/=", "/[/]/", "/`/", "/'/", "\\/",
+    "await", "yield", "x", "a<b>", "f<T>", "this", "of", "async", "let", "0", "'s'", "require('m2')", "require(", "'m3')", "import('m4')",
+    "!", "(", ")", "{", "}", "[", "]", "++", "--", "<", ">", "+", "-", ",", ":", "?", "=", "=>", ";", ".", "?.", "<!--", "-->", "`", "${", "'", "\"",
+    "x =", "if (x)", "while (x)", "for (;;)", "for (x of", "do x; while (x)", "return", "typeof", "void", "case", "else", "in", "new", "as any", "satisfies T",
+    "function f() {", "async function f() {", "function* g() {", "class C {", "static", "import 'm5';", "export {};", "try {} catch {}", "<a>", "</a>", "\n", "\n", " ", " ",
+]
+SLASH_EXTS = ("ts", "js", "mjs", "cts", "tsx", "jsx")
+# 조각을 무작위로 이으면 거의 모두 문법 오류다. 대부분은 `앞 문맥` `/ 가 든 글` `뒤` 를 틀에 넣어 만든다.
+SLASH_BEFORE = [
+    "await", "await !", "await -", "yield", "yield !", "x", "a<b>", "f<T>", "x =", "x = !", "x = !!", "if (x)", "if (x) !", "while (x)", "for (;;)", "do x; while (x)", "x.if (a)",
+    "x = y!", "x = y!!", "x = (y)!", "x = y++", "x = y--", "x\n++", "x = {}", "x = {}\n", "function f() {}\n", "{}\n", "x = a <", "x = a >", "x = a >>", "return", "x = typeof",
+    "x = void", "x = (a)", "x = [a]", "for (x of", "x = () =>", "x = a ?", "x = a ? b :", "(", "x = a as any", "x = a in", "label:", "x = this", "x = 's'", "x = `a`", "x = `${",
+    "let", "of", "async", "static", "x = a,", "x = a &&", "x = 0", "case", "else", "new", "x = a satisfies T", "x = <T>", "x = <a>", "x = <a b={", "type", "x = <a b={x} />;\\n", "x = <a b={x} />",
+]
+SLASH_TEXT = [
+    "/a/g", "/require('m1')/g", "/ require('m1') / g", "/`/ + `+ require('m1') +`+ /`/g", "/require(/ / (1,\n'm1')/g", "/[/]/.test(require('m1')) / 2", "/ 2", "/= 2",
+    "/'/ + require('m1') + /'/g", "/function(){try{}catch{}}/g", "/import('m1')/g", "/require/*c*/('m1') / g", "/x/ + require('m1')", "/a/.test(b) / require('m1')",
+    "/[/** @type {import('m1')} */(x)]/g", "/\\u0072equire('m1')/g", "/a/g / /b/g", "/ /a/g", "/ x / /a/g", "/* c */ / 2", "/a/ // c\n",
+]
+SLASH_AFTER = ["", "", ";", ")", "}", "}`", "}>;", " / 2", ".x", "\n/b/g", "\n/ 2", ": 1", ") {}", "; require('m2')", "\nrequire('m2')"]
+SLASH_AROUND = [
+    "{}", "{}", "{}", "async function f() {{ {} }}", "function* g() {{ {} }}", "function f() {{ {} }}", "{}\nexport {{}};", "import 'm5';\n{}", "class C {{ m() {{ {} }} }}",
+    "x = async () => {{ {} }};", "switch (x) {{ {} }}", "<!-- {}", "x = 1 <!-- {}", "x\n--> {}", "/* */ --> {}", "{} <!-- require('m6')", "{}\n--> require('m6')", "'use strict';\n{}",
+]
+
+
+def slash_code(rng: random.Random) -> str:
+    if rng.random() < 0.2:
+        return " ".join(rng.choice(SLASH_ATOMS) for _ in range(rng.randint(2, 8))) + "\n"
+    text = f"{rng.choice(SLASH_BEFORE)} {rng.choice(SLASH_TEXT)}{rng.choice(SLASH_AFTER)}"
+    return rng.choice(SLASH_AROUND).format(text) + "\n"
+
+
 def body(rng: random.Random) -> str:
     # 닫히지 않은 같은 절을 되풀이하는 주석도 만든다. 읽는 시간이 길이의 제곱으로 느는 입력이 이 꼴이다.
     if rng.random() < 0.03:
@@ -183,24 +220,52 @@ def main() -> int:
                     path = Path(tmp) / f"d{n // 200}" / f"k{n}.{ext}"
                     path.write_text(text, encoding="utf-8", newline="")
                     paths.append(path)
+            slashes = [slash_code(rng) for _ in range(a.count)]
+            for n, text in enumerate(slashes):
+                for ext in SLASH_EXTS:
+                    path = Path(tmp) / f"d{n // 200}" / f"s{n}.{ext}"
+                    path.write_text(text, encoding="utf-8", newline="")
+                    paths.append(path)
             want, got = typescript(paths), rust(a.bin, paths)
         compared = with_imports = with_catches = refused = over_budget = unpaired = only_rust = extra = catches_missed = 0
         missed = []
         catch_samples = []
         code_files = code_refused = code_only_rust = 0
+        slash_files = slash_refused = slash_only_rust = slash_read = slash_only_tsc_refused = 0
+        slash_samples = []
         for path in paths:
             w, g = want[str(path)], got[str(path)]
             if path.name.startswith("k"):
-                # Rust 판이 막거나, 막지 않았으면 tsc 도 진단이 없고 tsc 가 읽은 의존과 빈 catch 가 모두 있어야 한다.
+                # 이름에 이스케이프가 있으면 Rust 판이 반드시 막아야 한다(11차 리뷰 6번). tsc 가 그 파일을 진단 없이 읽어도 같다.
+                # 이스케이프가 하나도 안 든 파일은 Rust 판이 막거나, tsc 도 진단이 없고 tsc 가 읽은 의존과 빈 catch 가 모두 있어야 한다.
                 code_files += 1
                 text = codes[int(path.stem[1:])]
                 if g.get("error") is not None:
                     code_refused += 1
                     code_only_rust += not w.get("diagnostics")
+                elif "\\" in text:
+                    missed.append((path.name, text, "이름에 이스케이프가 있는데 Rust 판이 막지 않았다"))
                 elif w.get("diagnostics"):
                     missed.append((path.name, text, w["diagnostics"][:1]))
                 elif gone := lost(w["imports"], g["imports"]) + lost(w["emptyCatches"], g["emptyCatches"]):
                     missed.append((path.name, text, gone))
+                continue
+            if path.name.startswith("s"):
+                # Rust 판이 막거나, 막지 않았으면 tsc 가 읽은 의존과 빈 catch 가 모두 있어야 한다.
+                # tsc 만 진단을 낸 파일은 세어 찍고 실패로 치지 않는다. Rust 판이 tsc 의 문법 진단을 모두 내지는 않는다(설계 7.3절).
+                slash_files += 1
+                text = slashes[int(path.stem[1:])]
+                if g.get("error") is not None:
+                    slash_refused += 1
+                    slash_only_rust += not w.get("diagnostics")
+                elif w.get("diagnostics"):
+                    slash_only_tsc_refused += 1
+                    if len(slash_samples) < 3:
+                        slash_samples.append((path.name, text, w["diagnostics"][:1]))
+                elif gone := lost(w["imports"], g["imports"]) + lost(w["emptyCatches"], g["emptyCatches"]):
+                    missed.append((path.name, text, gone))
+                else:
+                    slash_read += 1
                 continue
             if w.get("diagnostics") or "error" in w:
                 continue
@@ -225,8 +290,11 @@ def main() -> int:
         print(
             f"씨앗 {seed}, 파일 {len(paths)}개: tsc 가 진단 없이 읽은 파일 {compared}개(의존이 있는 파일 {with_imports}개, 빈 catch 가 있는 파일 {with_catches}개), "
             f"Rust 가 오류로 막음 {refused}(한도를 넘음 {over_budget}, 짝 없는 서로게이트 {unpaired}), Rust 만 더 읽은 파일 {only_rust}개({extra}건), 놓친 의존 {len(missed)}, 놓친 빈 catch {catches_missed}건. "
-            f"이스케이프로 이름을 적은 코드 파일 {code_files}개(Rust 가 오류로 막음 {code_refused}, 그 가운데 tsc 는 진단이 없는 파일 {code_only_rust})"
+            f"이스케이프로 이름을 적은 코드 파일 {code_files}개(Rust 가 오류로 막음 {code_refused}, 그 가운데 tsc 는 진단이 없는 파일 {code_only_rust}). "
+            f"`/` 가 든 코드 파일 {slash_files}개(Rust 가 오류로 막음 {slash_refused}, 그 가운데 tsc 는 진단이 없는 파일 {slash_only_rust}, 두 판이 같이 읽음 {slash_read}, tsc 만 진단을 냄 {slash_only_tsc_refused})"
         )
+        for name, text, why in slash_samples:
+            print(f"    tsc 만 진단(실패가 아니다) {name} {text!r} {why}")
         for name, text in catch_samples:
             print(f"    빈 catch 놓침(실패가 아니다) {name} {text!r}")
         for name, text, gone in missed[:10]:
