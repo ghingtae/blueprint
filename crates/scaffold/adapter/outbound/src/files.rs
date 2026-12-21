@@ -1,10 +1,9 @@
 //! 새 레포의 파일을 만든다. 덮어쓰지 않고, 만들다 실패하면 이번에 만든 것을 지운다.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use same_file::Handle;
 use scaffold_application::port::CreateFailure;
 use scaffold_domain::{Existing, PlannedFile, RelPath};
 
@@ -47,11 +46,73 @@ pub(crate) fn existing(path: &Path, content: &[u8]) -> Result<Existing, String> 
     }
 }
 
+/// 파일이 같은 파일인지 가리는 값. 되돌릴 때 그 자리의 것을 열지 않고 묻는다.
+/// 열어서 물으면 남이 둔 링크를 따라가 "같은 파일"이라 답하고, FIFO 에서는 멈춘다.
+#[cfg(unix)]
+mod identity {
+    use std::fs::{self, File};
+    use std::io;
+    use std::os::unix::fs::MetadataExt;
+    use std::path::Path;
+
+    #[derive(PartialEq)]
+    pub(super) struct Identity {
+        dev: u64,
+        ino: u64,
+    }
+
+    pub(super) fn of_open(file: &File) -> io::Result<Identity> {
+        let meta = file.metadata()?;
+        Ok(Identity {
+            dev: meta.dev(),
+            ino: meta.ino(),
+        })
+    }
+
+    /// 그 자리에 지금 있는 일반 파일의 신원. 링크, FIFO, 폴더면 `None`.
+    pub(super) fn at(path: &Path) -> io::Result<Option<Identity>> {
+        let meta = fs::symlink_metadata(path)?;
+        Ok(meta.is_file().then(|| Identity {
+            dev: meta.dev(),
+            ino: meta.ino(),
+        }))
+    }
+}
+
+/// Windows 에는 열지 않고 파일의 신원을 묻는 안정된 표준 API 가 없다. 일반 파일인지 먼저 묻고(링크를 따라가지 않는다) 그때만 연다.
+#[cfg(not(unix))]
+mod identity {
+    use std::fs::{self, File};
+    use std::io;
+    use std::path::Path;
+
+    pub(super) use same_file::Handle as Identity;
+
+    pub(super) fn of_open(file: &File) -> io::Result<Identity> {
+        Identity::from_file(file.try_clone()?)
+    }
+
+    pub(super) fn at(path: &Path) -> io::Result<Option<Identity>> {
+        if !fs::symlink_metadata(path)?.is_file() {
+            return Ok(None);
+        }
+        Identity::from_path(path).map(Some)
+    }
+}
+
+/// 이번 실행이 만든 파일 하나.
+struct MadeFile {
+    path: PathBuf,
+    /// 만들 때 연 파일의 신원. 얻지 못했으면 `None` 이고, 그런 파일은 되돌릴 때 지우지 않고 남았다고 알린다.
+    identity: Option<identity::Identity>,
+    /// 만들 때 연 파일. 열어 두는 동안은 파일시스템이 이 파일의 번호를 다른 파일에 다시 쓰지 않는다.
+    open: File,
+}
+
 /// 이번 실행이 만든 것. 실패하면 거꾸로 지운다.
 #[derive(Default)]
 struct Made {
-    /// 경로와, 만들 때 연 파일의 신원. 되돌릴 때 그 자리의 파일이 아직 이 파일인지 확인한다.
-    files: Vec<(PathBuf, Handle)>,
+    files: Vec<MadeFile>,
     dirs: Vec<PathBuf>,
 }
 
@@ -66,7 +127,7 @@ pub(crate) fn create(dir: &Path, planned: &[&PlannedFile]) -> Result<Vec<PathBuf
             });
         }
     }
-    Ok(made.files.into_iter().map(|(path, _)| path).collect())
+    Ok(made.files.into_iter().map(|file| file.path).collect())
 }
 
 /// `dir` 아래의 `path` 에 파일을 새로 만든다. 이미 있는 것(링크 포함)은 덮어쓰지 않는다.
@@ -74,10 +135,19 @@ fn create_one(dir: &Path, path: &Path, content: &[u8], made: &mut Made) -> io::R
     if let Some(parent) = path.parent() {
         made.create_dirs(dir, parent)?;
     }
-    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-    made.files.push((path.to_path_buf(), Handle::from_file(file.try_clone()?)?));
-    file.write_all(content)?;
-    file.flush()
+    let open = OpenOptions::new().write(true).create_new(true).open(path)?;
+    // 만든 사실을 먼저 적는다. 그 뒤의 어느 단계가 실패해도 되돌리기가 이 파일을 빠뜨리지 않는다.
+    made.files.push(MadeFile {
+        path: path.to_path_buf(),
+        identity: None,
+        open,
+    });
+    let Some(file) = made.files.last_mut() else {
+        return Ok(());
+    };
+    file.identity = Some(identity::of_open(&file.open)?);
+    file.open.write_all(content)?;
+    file.open.flush()
 }
 
 impl Made {
@@ -132,25 +202,34 @@ impl Made {
     /// 그 자리의 파일이 이번 실행이 만든 파일이 아니면(그 사이에 다른 작업자가 바꿔 놓았으면) 건드리지 않는다.
     fn undo(self) -> Vec<PathBuf> {
         let mut left = Vec::new();
-        for (file, made) in self.files.into_iter().rev() {
-            let still_ours = match Handle::from_path(&file) {
-                Ok(now) => now == made,
+        for MadeFile { path, identity, open } in self.files.into_iter().rev() {
+            let Some(made) = identity else {
+                left.push(path);
+                continue;
+            };
+            let still_ours = match identity::at(&path) {
+                Ok(now) => now.is_some_and(|now| now == made),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(_) => {
-                    left.push(file);
+                    left.push(path);
                     continue;
                 }
             };
             // Windows 는 열린 파일이 든 폴더를 지우지 못한다. 지우기 전에 닫는다.
-            drop(made);
+            // 그 밖에서는 지울 때까지 열어 둔다. 닫으면 그 사이에 남이 만든 파일이 같은 번호를 받을 수 있다.
+            let mut open = Some(open);
+            if cfg!(windows) {
+                drop((made, open.take()));
+            }
             if !still_ours {
                 continue;
             }
-            match fs::remove_file(&file) {
+            match fs::remove_file(&path) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(_) => left.push(file),
+                Err(_) => left.push(path),
             }
+            drop(open);
         }
         for dir in self.dirs.into_iter().rev() {
             match fs::remove_dir(&dir) {
@@ -181,6 +260,58 @@ mod tests {
         assert!(!ours.exists(), "이번 실행이 만든 파일은 지운다");
         assert_eq!("다른 작업자의 파일", fs::read_to_string(&theirs)?);
         assert_eq!(vec![tmp.path().join("a")], left, "남의 파일이 든 폴더는 지우지 못해 남는다");
+        Ok(())
+    }
+
+    /// 5차 리뷰 11번. 다른 작업자가 만든 파일을 옮기고 그 자리에 옮긴 파일을 가리키는 링크를 두었다. 링크를 따라가 "같은 파일"이라고 보고 링크를 지웠다.
+    #[cfg(unix)]
+    #[test]
+    fn undo_does_not_follow_a_link_someone_put_where_the_file_was() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (made_at, moved_to) = (tmp.path().join("a.md"), tmp.path().join("moved.md"));
+        let mut made = Made::default();
+        create_one(tmp.path(), &made_at, b"ours", &mut made)?;
+        fs::rename(&made_at, &moved_to)?;
+        std::os::unix::fs::symlink(&moved_to, &made_at)?;
+        made.undo();
+        assert!(fs::symlink_metadata(&made_at)?.file_type().is_symlink(), "남이 둔 링크는 그대로다");
+        assert_eq!("ours", fs::read_to_string(&moved_to)?);
+        Ok(())
+    }
+
+    /// 5차 리뷰 11번. 그 자리에 FIFO 가 놓였으면 열어 보는 것만으로 멈춘다. 열지 않고 묻는다.
+    #[cfg(unix)]
+    #[test]
+    fn undo_does_not_open_a_fifo_someone_put_where_the_file_was() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let made_at = tmp.path().join("a.md");
+        let mut made = Made::default();
+        create_one(tmp.path(), &made_at, b"ours", &mut made)?;
+        fs::remove_file(&made_at)?;
+        assert!(std::process::Command::new("mkfifo").arg(&made_at).status()?.success());
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(made.undo()));
+        let left = finished.recv_timeout(std::time::Duration::from_secs(10));
+        assert!(left.is_ok(), "되돌리기가 FIFO 를 열고 멈췄다");
+        assert!(fs::symlink_metadata(&made_at).is_ok(), "남이 둔 FIFO 는 그대로다");
+        Ok(())
+    }
+
+    /// 5차 리뷰 10번. 만든 직후에 신원을 얻지 못한 파일도 되돌리기 목록에 있다. 확인할 수 없어 지우지는 않고, 남았다고 알린다.
+    #[test]
+    fn undo_reports_a_file_whose_identity_was_never_learned() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("a.md");
+        let made = Made {
+            files: vec![MadeFile {
+                path: path.clone(),
+                identity: None,
+                open: File::create(&path)?,
+            }],
+            dirs: Vec::new(),
+        };
+        assert_eq!(vec![path.clone()], made.undo());
+        assert!(path.exists());
         Ok(())
     }
 }
