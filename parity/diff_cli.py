@@ -1,38 +1,31 @@
 #!/usr/bin/env python3
-"""Python 판과 Rust 판(bcode)을 같은 입력으로 돌려 종료 코드, stdout, stderr 를 비교한다(설계 9절의 3층과 4층).
+"""Python 판과 Rust 판(bcode)을 같은 입력으로 돌려 종료 코드, stdout, stderr 를 바이트 그대로 비교한다(설계 9절의 3층과 4층).
 
     cargo build -p bcode                    먼저 실행 파일을 만든다
     diff_cli.py                             fixture, 훅, new-service 시나리오를 전부 비교한다
     diff_cli.py REPO...                     4층. 주어진 레포에서 check 만 비교한다
     diff_cli.py --bin PATH                  비교할 실행 파일(기본: target/debug/bcode)
-    diff_cli.py --expected FILE             승인된 차이 목록(기본: parity/expected_diffs.toml)
+    diff_cli.py --expected FILE             의도된 차이 목록(기본: parity/expected_diffs.toml)
     diff_cli.py --min-scenarios N           비교한 시나리오가 N개보다 적으면 실패한다(기본 1)
     diff_cli.py --only TEXT                 이름에 TEXT 가 든 시나리오만 돌린다. 쓰이지 않은 예외는 보지 않는다
     diff_cli.py --suggest                   예외에 없는 차이를 expected_diffs.toml 에 붙일 수 있는 꼴로 찍는다
     diff_cli.py --unapproved                두 판을 돌리지 않고 expected_diffs.toml 의 미승인 예외만 센다. 하나라도 있으면 1 로 끝난다
 
-시나리오 하나는 두 판을 같은 입력으로 한 번씩 돌린 것이다. 종료 코드, stdout, stderr 를 바이트로 받아 UTF-8 로 풀고
-(줄바꿈은 바꾸지 않는다) 글자 그대로 비교한다. stderr 는 예외와 맞추려고 기록으로 쪼갠다. 위반 하나가 기록 하나다. 머리 줄 뒤의
-규칙 줄과 고치는 법 줄이 rules.toml 의 그 규칙 문구와 글자까지 같아야 위반이다. 그 밖의 줄은 빈 줄까지 줄마다 기록 하나다.
-기록은 원문을 품고 원문까지 같아야 같은 기록이며 순서까지 본다. 그래서 예외로 설명된 기록을 빼면 두 판의 stderr 는 글자까지 같다.
+시나리오 하나는 두 판을 같은 입력으로 돌린 것이다. 판마다 실행(단계)마다 (종료 코드, stdout 바이트, stderr 바이트)를 받아
+바이트 그대로 비교한다. 출력을 풀거나 줄로 쪼개거나 자르거나 순서를 무시하지 않는다. 출력 글을 해석하는 정규화는 모듈 이름 같은
+입력에 끌려 실제 차이를 숨겼다(17~20차 리뷰). new-service 는 만든 파일의 내용, 폴더, 링크가 가리키는 곳까지 바이트로 비교한다.
 
-정규화는 시나리오가 정의에 선언한 것뿐이다. 출력에서 문구를 찾아 자르거나 순서를 무시하는 공통 정규화는 두지 않는다.
-모듈 이름이 출력에 그대로 찍혀 줄바꿈, CR, 가짜 위반 문구를 담을 수 있고, 공통 정규화는 그 이름에 끌려 실제 차이를 숨겼다(17~19차 리뷰).
-  1. 잘라 비교하는 줄 머리(cuts). 그 머리로 시작하는 stderr 줄은 머리까지만 비교한다. 머리는 파일과 줄 번호까지 적은 고정 글이고
-     입력이 고정된 시나리오에만 적는다. 다른 도구가 지은 문장이 붙는 줄(ast 대신 ruff 나 bcode 의 문장, 운영체제의 오류 문장 대신
-     Rust 의 문장)과 실행마다 다른 node 의 덤프가 그렇다. 쓰는 곳은 fixture python_edge, python_old 의 A12 줄(FIXTURE_CUTS),
-     new-service:folder-cannot-be-made, cli:file-that-crashes-the-compiler 뿐이다.
-  2. new-service 시나리오는 판마다 다른 임시 폴더에 만들므로 출력 속의 그 폴더 경로를 <DIR> 로 바꾼다. 만든 파일은 내용까지,
-     폴더와 링크는 있는지까지 비교한다. 여러 번 돌리는 시나리오는 실행마다의 종료 코드를 기록으로 남겨 비교한다.
+바꾸는 것은 하나다. 그 시나리오가 실행 때 만든 임시 폴더의 정확한 경로(바이트)를 TOKEN 으로 바꾼다. 바꾸기 전 출력에 TOKEN 이
+이미 있으면 그 시나리오는 실패다(바꾼 것과 원래 있던 것을 가리지 못한다).
 
-이 밖의 차이는 expected_diffs.toml 의 [[diff]] 하나가 기록 하나와 정확히 맞아야 인정한다. 종료 코드나 stdout 이 다르면
-그 시나리오의 [[exit]] 가 양쪽 값을 그대로 적어야 하고, 그 시나리오에 [[diff]] 가 있어야 한다.
+두 판이 다르면 expected_diffs.toml 에 그 시나리오의 [[diff]] 가 있고, 거기 적힌 두 판의 단계별 출력이 실제와 바이트까지 같아야
+설명된 차이다. 바이트는 UTF-8 글이면 TOML 문자열로, 아니면 { base64 = "..." } 로 적는다. --suggest 가 그 꼴을 그대로 낸다.
 
 [[diff]] 의 approved 는 둘 중 하나다. `false` 면 승인을 기다리는 예외이고, `{ on = 2026-12-28, by = "계정" }` 이면 승인 기록이다.
 on 은 TOML 의 날짜 값이고 by 는 GitHub 계정 이름의 꼴이어야 한다. 글은 받지 않는다. 사정을 적는 글은 note 에 둔다.
 여기서 보는 것은 형식뿐이다. by 에 적힌 계정이 승인할 자격이 있는지는 보지 않는다. 레포 안의 스크립트는 그것을 확인할 수 없다
 (PR 은 이 스크립트도 워크플로도 고친다). 승인의 통제는 GitHub 의 브랜치 보호("Require review from Code Owners")와
-`.github/CODEOWNERS` 이고, 그 파일의 해석은 GitHub 이 한다(설계 9.3절. 9차의 CODEOWNERS 흉내는 10차 리뷰에서 여섯 건을 낳아 지웠다).
+`.github/CODEOWNERS` 이고, 그 파일의 해석은 GitHub 이 한다(설계 9.3절).
 미승인 예외로 설명되는 차이는 "예외 밖의 차이"는 아니지만 승인된 차이도 아니다. 따로 세어 알리고,
 --unapproved 가 그 수로 실패한다. 미승인 예외를 통과로 바꾸는 옵션은 없다.
 종료 코드: 0 예외 밖의 차이도 쓰이지 않은 예외도 없음(--unapproved 에서는 미승인 예외가 없음), 1 있음, 2 비교하지 못함.
@@ -40,7 +33,7 @@ on 은 TOML 의 날짜 값이고 by 는 GitHub 계정 이름의 꼴이어야 한
 from __future__ import annotations
 
 import argparse
-import hashlib
+import base64
 import json
 import os
 import re
@@ -52,31 +45,19 @@ import tomllib
 import unicodedata
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent
 FX = HARNESS / "tests" / "fixtures"
-RULES = {r["id"]: r for r in tomllib.loads((HARNESS / "rules" / "rules.toml").read_text(encoding="utf-8"))["rule"]}
+TOKEN = b"<TMP>"
 
 # 의도된 차이의 분류(설계 9.3절). 여기 없는 분류는 예외로 받지 않는다.
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
-    "toml-newer", "depth-limit", "stdlib-table",
+    "toml-newer", "a12-wording", "os-error-wording", "stdlib-table",
     "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
-}
-
-
-def syntax_error_at(where: str) -> str:
-    """Python 파일의 A12 줄 머리. 뒤에 붙는 문장은 Python 판은 ast, Rust 판은 ruff 나 bcode 가 짓는다."""
-    return f"위반 [A12] {RULES['A12']['title']}: {where} 구문을 해석하지 못했다: "
-
-
-# fixture 이름 -> 그 fixture 의 check 시나리오가 잘라 비교하는 줄 머리. 이 밖의 fixture 는 글자 그대로 비교한다.
-FIXTURE_CUTS = {
-    "python_edge": (syntax_error_at("src/ordering/domain/broken.py:1"), syntax_error_at("src/ordering/domain/indent100.py:101")),
-    "python_old": (syntax_error_at("src/ordering/domain/match.py:1"),),
 }
 
 HOOK_SCRIPTS = {"guard": "guard.py", "post-edit": "post_edit.py", "post-bash": "post_bash.py", "session-start": "session_start.py"}
@@ -89,64 +70,42 @@ def stop(message: str) -> None:
 
 
 @dataclass(frozen=True)
-class Record:
-    rule: str  # 규칙 번호. 위반이 아닌 줄은 "line", 만든 파일은 "tree"
-    file: str
-    line: int
-    detail: str
-    text: str  # 원문. 같은 기록은 원문까지 같다
+class Step:
+    """실행 하나의 결과. stdout, stderr 는 받은 바이트 그대로다(임시 폴더 경로만 TOKEN 으로 바꾼 것)."""
 
-    def toml(self) -> str:
-        return f"rule = {json.dumps(self.rule)}\nfile = {json.dumps(self.file, ensure_ascii=False)}\nline = {self.line}\ndetail = {json.dumps(self.detail, ensure_ascii=False)}"
-
-
-@dataclass
-class Result:
     code: int
-    stdout: str
-    records: list[Record]
+    stdout: bytes
+    stderr: bytes
+
+
+@dataclass(frozen=True)
+class Outcome:
+    steps: tuple[Step, ...]
+    tree: tuple[tuple[str, str, bytes], ...] = ()  # new-service 가 만든 것. (경로, 종류, 파일 내용이나 링크가 가리키는 곳)
+    token_was_there: bool = False  # 바꾸기 전 출력에 TOKEN 이 이미 있었다
 
 
 @dataclass
 class Scenario:
     name: str
-    run: object  # (판 이름) -> Result
-    results: dict[str, Result] = field(default_factory=dict)
+    run: object  # (판 이름) -> Outcome
+    results: dict[str, Outcome] | None = None
 
 
-def records_of(stderr: str) -> list[Record]:
-    lines = stderr.split("\n")
-    out: list[Record] = []
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        m = re.match(r"위반 \[(\w+)\] ", line)
-        r = RULES.get(m[1]) if m else None
-        block = lines[i : i + 3]
-        if r and line[m.end() :].startswith(f"{r['title']}: ") and block[1:] == [f"  규칙: {r['rule']} (근거: {r['doc']})", f"  고치는 법: {r['fix']}"]:
-            where, _, detail = line[m.end() + len(r["title"]) + 2 :].partition(" ")
-            at = re.fullmatch(r"(.*):([1-9]\d{0,8})", where)
-            file, number = (at[1], int(at[2])) if at else (where, 0)
-            out.append(Record(m[1], file, number, detail, "\n".join(block)))
-            i += 3
-            continue
-        out.append(Record("line", "", 0, line, line))
-        i += 1
-    return out
-
-
-def cut(text: str, cuts: tuple[str, ...]) -> str:
-    """cuts 의 머리로 시작하는 줄을 그 머리까지 줄인다."""
-    return "\n".join(next((c for c in cuts if line.startswith(c)), line) for line in text.split("\n"))
-
-
-def execute(cmd: list[str], cwd: Path, stdin: str | None = None, env: dict | None = None) -> tuple[int, str, str]:
-    """출력을 바이트로 받아 줄바꿈을 바꾸지 않고 푼다. UTF-8 이 아닌 바이트는 surrogateescape 로 남겨 서로 다른 바이트가 같은 글이 되지 않게 한다."""
+def execute(cmd: list[str], cwd: Path, stdin: bytes | None = None, env: dict | None = None) -> Step:
     try:
-        r = subprocess.run(cmd, cwd=cwd, input=None if stdin is None else stdin.encode(), env=env, capture_output=True, timeout=300)
+        r = subprocess.run(cmd, cwd=cwd, input=stdin, env=env, capture_output=True, timeout=300)
     except (OSError, subprocess.TimeoutExpired) as e:
         stop(f"실행하지 못했다: {' '.join(map(str, cmd))}: {e}")
-    return r.returncode, r.stdout.decode("utf-8", "surrogateescape"), r.stderr.decode("utf-8", "surrogateescape")
+    return Step(r.returncode, r.stdout, r.stderr)
+
+
+def outcome(steps: list[Step], temp: Path, tree: tuple = ()) -> Outcome:
+    """temp 는 그 시나리오가 그 판을 위해 만든 임시 폴더다. 출력 속의 그 경로(바이트)만 TOKEN 으로 바꾼다."""
+    path = os.fsencode(temp)
+    clash = any(TOKEN in s.stdout or TOKEN in s.stderr for s in steps)
+    swapped = tuple(Step(s.code, s.stdout.replace(path, TOKEN), s.stderr.replace(path, TOKEN)) for s in steps)
+    return Outcome(swapped, tree, clash)
 
 
 class Sides:
@@ -165,74 +124,54 @@ class Sides:
         return [sys.executable, str(HARNESS / "scripts" / "new_service.py"), *args] if side == "python" else [self.bcode, "new-service", *args]
 
 
-def check_scenario(sides: Sides, name: str, cwd: Path, args: list[str], env: dict | None = None, cuts: tuple[str, ...] = ()) -> Scenario:
-    """cuts 는 입력이 고정된 시나리오에만 적는다(맨 위의 정규화 1)."""
-
-    def run(side: str) -> Result:
-        code, out, err = execute(sides.check(side, args), cwd, env=env)
-        return Result(code, out, records_of(cut(err, cuts)))
-
-    return Scenario(name, run)
+def check_scenario(sides: Sides, name: str, cwd: Path, args: list[str], temp: Path, env: dict | None = None) -> Scenario:
+    return Scenario(name, lambda side: outcome([execute(sides.check(side, args), cwd, env=env)], temp))
 
 
-def hook_scenario(sides: Sides, name: str, hook: str, event: dict, env: dict | None = None) -> Scenario:
-    text = json.dumps(event, ensure_ascii=False)
-
-    def run(side: str) -> Result:
-        code, out, err = execute(sides.hook(side, hook), HARNESS, text, env)
-        return Result(code, out, records_of(err))
-
-    return Scenario(f"hook:{hook}:{name}", run)
+def hook_scenario(sides: Sides, name: str, hook: str, event: dict, temp: Path, env: dict | None = None) -> Scenario:
+    # 경로는 운영체제가 준 바이트 그대로 보낸다. UTF-8 로 쓸 수 없는 경로도 이벤트에 들어간다(20차 리뷰 5번).
+    stdin = json.dumps(event, ensure_ascii=False).encode("utf-8", "surrogateescape")
+    return Scenario(f"hook:{hook}:{name}", lambda side: outcome([execute(sides.hook(side, hook), HARNESS, stdin, env)], temp))
 
 
-def tree_records(top: Path) -> list[Record]:
-    """top 아래에 있는 것 전부. 파일은 내용의 해시, 링크는 가리키는 곳, 폴더는 있다는 사실. 읽지 못한 것이 있으면 비교하지 않는다."""
+def tree_of(top: Path) -> tuple[tuple[str, str, bytes], ...]:
+    """top 아래에 있는 것 전부. 파일은 내용, 링크는 가리키는 곳, 폴더는 있다는 사실. 읽지 못한 것이 있으면 비교하지 않는다."""
     found = []
     failed: list[str] = []
     for folder, dirs, names in os.walk(top, onerror=lambda e: failed.append(f"{e.filename}: {e.strerror}")):
         for n in dirs + names:
             p = Path(folder) / n
             try:
-                detail = f"link:{os.readlink(p)}" if p.is_symlink() else "dir" if p.is_dir() else f"file:{hashlib.sha256(p.read_bytes()).hexdigest()}"
+                entry = ("link", os.fsencode(os.readlink(p))) if p.is_symlink() else ("dir", b"") if p.is_dir() else ("file", p.read_bytes())
             except OSError as e:
                 failed.append(f"{p}: {e.strerror}")
                 continue
-            found.append(Record("tree", p.relative_to(top).as_posix(), 0, detail, detail))
+            found.append((p.relative_to(top).as_posix(), *entry))
     if failed:
         stop("만든 결과를 읽지 못해 비교하지 않았다: " + "; ".join(failed[:5]))
-    return sorted(found, key=lambda r: r.file)
+    return tuple(sorted(found))
 
 
-def new_service_scenario(sides: Sides, sandbox: Path, name: str, steps: list[list[str]], prepare=None, cuts: tuple[str, ...] = ()) -> Scenario:
-    """steps 를 차례로 돌린다. 판마다 새 폴더에 만들고, 출력 속의 그 경로를 <DIR> 로 바꿔 비교한다."""
+def new_service_scenario(sides: Sides, sandbox: Path, name: str, steps: list[list[str]], prepare=None) -> Scenario:
+    """steps 를 차례로 돌린다. 판마다 새 폴더에 만들고 단계마다의 출력과 만든 결과를 비교한다."""
 
-    def run(side: str) -> Result:
+    def run(side: str) -> Outcome:
         repo = sandbox / "new-service" / name / side / "repo"
         repo.mkdir(parents=True)
         if prepare:
             prepare(repo)
-        code, out, err = 0, "", ""
-        codes = []
-        for args in steps:
-            code, o, e = execute(sides.new_service(side, [str(repo), *args]), repo.parent)
-            out, err = out + o, err + e
-            codes.append(code)
-        r = Result(code, out.replace(str(repo), "<DIR>"), records_of(cut(err.replace(str(repo), "<DIR>"), cuts)))
-        # 마지막 실행의 종료 코드는 Result.code 가 비교한다. 그 앞 실행의 것은 기록으로 남긴다.
-        r.records += [Record("step", "", number, f"종료 코드 {c}", f"종료 코드 {c}") for number, c in enumerate(codes[:-1], 1)]
-        r.records += tree_records(repo)
-        return r
+        done = [execute(sides.new_service(side, [str(repo), *args]), repo.parent) for args in steps]
+        return outcome(done, repo, tree_of(repo))
 
     return Scenario(f"new-service:{name}", run)
 
 
-def fixture_scenarios(sides: Sides) -> list[Scenario]:
+def fixture_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     if not FX.is_dir():
         stop(f"fixture 폴더가 없다: {FX}")
     out = []
     for fx in sorted(p for p in FX.iterdir() if p.is_dir()):
-        cuts = FIXTURE_CUTS.get(fx.name, ())
-        out.append(check_scenario(sides, f"fixture:{fx.name}/check-all", fx, [], cuts=cuts))
+        out.append(check_scenario(sides, f"fixture:{fx.name}/check-all", fx, [], sandbox))
         failed: list[str] = []
         files = [Path(folder) / n for folder, _, names in os.walk(fx, onerror=lambda e: failed.append(str(e))) for n in names]
         if failed:
@@ -240,7 +179,7 @@ def fixture_scenarios(sides: Sides) -> list[Scenario]:
         for f in sorted(files):
             rel = f.relative_to(fx).as_posix()
             if rel != "expect.toml":
-                out.append(check_scenario(sides, f"fixture:{fx.name}/check-file:{rel}", fx, [rel], cuts=cuts))
+                out.append(check_scenario(sides, f"fixture:{fx.name}/check-file:{rel}", fx, [rel], sandbox))
     return out
 
 
@@ -270,7 +209,10 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
         return {"hook_event_name": "X", "tool_name": tool, "cwd": str(cwd), "tool_input": {"file_path": str(path)}}
 
     def add(hook: str, name: str, event: dict, env: dict | None = None) -> None:
-        out.append(hook_scenario(sides, name, hook, event, env))
+        out.append(hook_scenario(sides, name, hook, event, sandbox, env))
+
+    def check(name: str, cwd: Path, args: list[str], env: dict | None = None) -> None:
+        out.append(check_scenario(sides, name, cwd, args, sandbox, env))
 
     # node 가 없는 장비. 두 판 모두 TypeScript 의 의존을 검사하지 못했다고 알리고 통과시키지 않는다.
     (sandbox / "no-node").mkdir()
@@ -367,37 +309,37 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
 
     svc = copy(sandbox, "python", "cli-link")
     (svc / "src/ordering/domain/notes.txt").symlink_to("order.py")
-    out.append(check_scenario(sides, "cli:file-and-its-link-once", svc, ["src/ordering/domain/order.py", "src/ordering/domain/notes.txt"]))
-    out.append(check_scenario(sides, "cli:typescript-without-node", FX / "typescript", [], without_node))
-    out.append(check_scenario(sides, "cli:typescript-file-without-node", FX / "typescript", ["src/ordering/domain/order.ts", "src/utils/format.ts"], without_node))
+    check("cli:file-and-its-link-once", svc, ["src/ordering/domain/order.py", "src/ordering/domain/notes.txt"])
+    check("cli:typescript-without-node", FX / "typescript", [], without_node)
+    check("cli:typescript-file-without-node", FX / "typescript", ["src/ordering/domain/order.ts", "src/utils/format.ts"], without_node)
     # 아래 TypeScript 시나리오는 Rust 판이 컴파일러를 흉내 내던 때(5~13차 리뷰) 두 판이 갈린 꼴이다. 지금은 두 판이 같은 스크립트로
-    # 같은 컴파일러를 돌리므로 전부 같아야 한다(설계 7.3절). 예외는 짝 없는 서로게이트 하나뿐이다.
+    # 같은 컴파일러를 돌리므로 전부 같아야 한다(설계 7.3절).
     # JSDoc: tsc 는 타입과 @import 의 모듈 자리만 읽는다. 설명 글과 @example 속의 import("x") 는 의존이 아니다.
     svc = copy(sandbox, "typescript", "cli-jsdoc-prose")
     (svc / "src/ordering/domain/prose.ts").write_text('/**\n * @returns 저장은 import("../infrastructure/db") 가 맡는다.\n * @example\n * const pg = await import("pg");\n */\nexport const a = 1;\n', encoding="utf-8")
-    out.append(check_scenario(sides, "cli:jsdoc-import-outside-a-type", svc, ["src/ordering/domain/prose.ts"]))
+    check("cli:jsdoc-import-outside-a-type", svc, ["src/ordering/domain/prose.ts"])
     # 내보내는 이름, 템플릿 타입 안팎의 문자열, 이스케이프로 적은 모듈 이름.
     svc = copy(sandbox, "typescript", "cli-jsdoc-strings")
     strings = "/** @import { 'a-b' as A } from './order.js' */\nlet a;\n/** @type {`id-${import(\"../infrastructure/template.js\").ID}`} */\nlet b;\n/** @type {`${`}` | import('../infrastructure/nested.js').T}`} */\nlet c;\nexport { a, b, c };\n"
     (svc / "src/ordering/domain/strings.ts").write_text(strings, encoding="utf-8")
     escaped = "/** @type {import('\\u{2e}\\u002e/infrastructure/escape.js').T} */\nlet d;\n/** @import { E } from \"../infra\\u{0000073}tructure/escape.js\" */\nexport { d };\n"
     (svc / "src/ordering/domain/escaped.ts").write_text(escaped, encoding="utf-8")
-    out.append(check_scenario(sides, "cli:jsdoc-string-that-is-not-a-module", svc, ["src/ordering/domain/strings.ts", "src/ordering/domain/escaped.ts"]))
+    check("cli:jsdoc-string-that-is-not-a-module", svc, ["src/ordering/domain/strings.ts", "src/ordering/domain/escaped.ts"])
     # JSDoc 안의 빈 catch. tsc 가 빈 것으로 읽는 깨진 catch 는 L01 이고, tsc 가 읽지 않는 @example 의 빈 catch 는 아니다.
     svc = copy(sandbox, "typescript", "cli-jsdoc-catch")
     (svc / "src/ordering/domain/broken.ts").write_text("/** @import X from () => { try {} catch (e) { private foo } } */\nexport const a = 1;\n", encoding="utf-8")
     (svc / "src/ordering/domain/example.ts").write_text("/**\n * @example\n * try { f() } catch (e) {}\n */\nexport const b = 1;\n", encoding="utf-8")
-    out.append(check_scenario(sides, "cli:jsdoc-empty-catch", svc, ["src/ordering/domain/broken.ts", "src/ordering/domain/example.ts"]))
+    check("cli:jsdoc-empty-catch", svc, ["src/ordering/domain/broken.ts", "src/ordering/domain/example.ts"])
     # tsc 는 JSDoc 하나를 같은 자리에서 시작하는 노드마다 붙인다(문장, 화살표 함수, 매개변수). 두 판 모두 붙은 수만큼 같은 위반을 낸다.
     svc = copy(sandbox, "typescript", "cli-jsdoc-nodes")
     (svc / "src/ordering/domain/nodes.ts").write_text("/** @type {import('pg')} */\nx => 0;\n", encoding="utf-8")
-    out.append(check_scenario(sides, "cli:jsdoc-on-several-nodes", svc, ["src/ordering/domain/nodes.ts"]))
+    check("cli:jsdoc-on-several-nodes", svc, ["src/ordering/domain/nodes.ts"])
     # 이름을 이스케이프로 적은 코드. tsc 는 `\\u{...}` 앞의 글자를 버리고 읽는다.
     svc = copy(sandbox, "typescript", "cli-escaped-name")
     (svc / "src/ordering/domain/escaped_name.ts").write_text("re\\u0071bad\\u{75}ire('pg');\n", encoding="utf-8")
-    out.append(check_scenario(sides, "cli:require-written-with-escapes", svc, ["src/ordering/domain/escaped_name.ts"]))
+    check("cli:require-written-with-escapes", svc, ["src/ordering/domain/escaped_name.ts"])
     (svc / "src/ordering/domain/escaped_binding.ts").write_text("export const \\u0061 = 1;\n", encoding="utf-8")
-    out.append(check_scenario(sides, "cli:name-written-with-escapes", svc, ["src/ordering/domain/escaped_binding.ts"]))
+    check("cli:name-written-with-escapes", svc, ["src/ordering/domain/escaped_binding.ts"])
     # 파서마다 다르게 읽는 코드(11차 리뷰 1, 2번, 12차 리뷰 1, 2, 3, 5번). `/` 가 정규식인지 나눗셈인지, HTML 주석, JSX 글, 타입 인자.
     svc = copy(sandbox, "typescript", "cli-two-readings")
     two_readings = {
@@ -413,29 +355,25 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
             "written_in_text.ts",
             "// const a = require('pg')\n/* import b from 'pg' */\nexport const c = 1; // 예전에는 require('pg') 를 썼다\nexport const d = 'try { f() } catch (e) {}';\n",
         ),
-        "cli:name-letter-tsc-does-not-know": ("new_letter.ts", "export const a\u1c89 = 1;\n"),
-        "cli:name-letter-tsc-does-not-know-in-jsdoc": ("new_letter_in_jsdoc.js", "/** @type {A\u1c89} */\nexport const a = 1;\n"),
+        "cli:name-letter-tsc-does-not-know": ("new_letter.ts", "export const aᲉ = 1;\n"),
+        "cli:name-letter-tsc-does-not-know-in-jsdoc": ("new_letter_in_jsdoc.js", "/** @type {AᲉ} */\nexport const a = 1;\n"),
     }
     for scenario, (name, text) in two_readings.items():
         (svc / "src/ordering/domain" / name).write_text(text, encoding="utf-8")
-        out.append(check_scenario(sides, scenario, svc, [f"src/ordering/domain/{name}"]))
+        check(scenario, svc, [f"src/ordering/domain/{name}"])
     # 태그가 1400개인 JSDoc 주석(32 KiB 초과). 길이 한도는 없다.
     svc = copy(sandbox, "typescript", "cli-jsdoc-long")
     (svc / "src/ordering/domain/long_comment.js").write_text("/**\n" + " * @param {string} a 설명\n" * 1400 + " */\nexport const a = 1;\n", encoding="utf-8")
-    out.append(check_scenario(sides, "cli:jsdoc-comment-past-the-limit", svc, ["src/ordering/domain/long_comment.js"]))
-    # 컴파일러가 스택을 다 써서 죽는 파일. 실행이 실패하면 두 판 모두 파일마다 다시 물어, 죽는 파일만 검사하지 못한 것으로 남긴다.
-    # node 가 남긴 글은 넘친 자리에 따라 실행마다 다르다(같은 판을 두 번 돌려도 다르다). 그 줄만 node 의 글 앞까지 비교한다.
-    svc = copy(sandbox, "typescript", "cli-compiler-crash")
-    (svc / "src/ordering/domain/deep.ts").write_text("x = " + "(" * 200_000 + "1" + ")" * 200_000 + ";\n", encoding="utf-8")
-    crashed = "archcheck: 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: "
-    out.append(check_scenario(sides, "cli:file-that-crashes-the-compiler", svc, [], cuts=(crashed,)))
+    check("cli:jsdoc-comment-past-the-limit", svc, ["src/ordering/domain/long_comment.js"])
+    # 컴파일러가 스택을 다 써서 죽는 파일은 여기서 비교하지 않는다. node 가 남기는 글이 실행마다 달라(같은 판을 두 번 돌려도 다르다)
+    # 바이트 비교가 되지 않는다. 같은 계약을 두 판의 테스트가 본다(Rust crates/app/tests/check.rs, Python tests/test_archcheck.py).
     # 짝 없는 서로게이트가 든 모듈 이름. Rust 의 문자열은 그 값을 담지 못한다. 두 판 모두 그 파일만 A12 로 알린다.
     svc = copy(sandbox, "typescript", "cli-unpaired-surrogate")
     (svc / "src/ordering/domain/surrogate.ts").write_text("/** @type {import('pg/\\uD800/x')} */\nexport const a = 1;\n", encoding="utf-8")
-    out.append(check_scenario(sides, "cli:unpaired-surrogate-in-a-module-name", svc, ["src/ordering/domain/surrogate.ts"]))
-    out.append(check_scenario(sides, "cli:config-from-another-folder", HARNESS / "tests", ["--config", str(FX / "python" / "archcheck.toml")]))
-    out.append(check_scenario(sides, "cli:no-config", sandbox / "lone", []))
-    out.append(check_scenario(sides, "cli:self-check", HARNESS, []))
+    check("cli:unpaired-surrogate-in-a-module-name", svc, ["src/ordering/domain/surrogate.ts"])
+    check("cli:config-from-another-folder", HARNESS / "tests", ["--config", str(FX / "python" / "archcheck.toml")])
+    check("cli:no-config", sandbox / "lone", [])
+    check("cli:self-check", HARNESS, [])
     return out
 
 
@@ -473,24 +411,23 @@ def new_service_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
         ("unsafe-harness-ref", [swapped("--harness-ref", 'v1"x')], None),
         ("bad-context-name", [swapped("--context", "Ordering")], None),
         ("existing-file", [base], existing_guide),
-        ("folder-cannot-be-made", [base], github_is_a_file, ("new_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: ",)),
+        ("folder-cannot-be-made", [base], github_is_a_file),
         ("check-fails-after-creation", [base], existing_violation),
     ]
     return [new_service_scenario(sides, sandbox, *plan) for plan in plans]
 
 
-def repo_scenarios(sides: Sides, repos: list[Path]) -> list[Scenario]:
+def repo_scenarios(sides: Sides, repos: list[Path], sandbox: Path) -> list[Scenario]:
     out = []
     for repo in repos:
         if not (repo / "archcheck.toml").is_file():
             stop(f"archcheck.toml 이 없는 레포다: {repo}")
         head = subprocess.run(["git", "-C", str(repo), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
         commit = head.stdout.strip() if head.returncode == 0 else "커밋없음"
-        out.append(check_scenario(sides, f"repo:{repo.resolve().name}@{commit}/check-all", repo, []))
+        out.append(check_scenario(sides, f"repo:{repo.resolve().name}@{commit}/check-all", repo, [], sandbox))
     return out
 
 
-UNAPPROVED = "미승인"
 # GitHub 계정 이름의 꼴. 영문자와 숫자, 사이의 하이픈 하나씩이고 하이픈까지 세어 39자까지다.
 LOGIN = re.compile(r"(?=.{1,39}\Z)[A-Za-z0-9](?:-?[A-Za-z0-9])*\Z")
 
@@ -512,103 +449,115 @@ def unapproved(diffs: list[dict]) -> list[dict]:
     return [d for d in diffs if not is_approved(d)]
 
 
-def standing(diffs: list[dict], exits: list[dict], used: set[int], before: set[int]) -> str | None:
-    """before 뒤로 쓰인 예외가 전부 승인된 것이면 "승인", 하나라도 미승인이면 "미승인", 쓰인 것이 없으면 None.
-    [[exit]] 는 같은 시나리오의 [[diff]] 로 설명되므로 따로 승인하지 않는다."""
-    new = [d for d in diffs if id(d) in used and id(d) not in before]
-    if not new and not any(id(e) in used and id(e) not in before for e in exits):
+def toml_bytes(data: bytes) -> str:
+    """바이트를 TOML 값으로. UTF-8 글이면 한 줄 문자열(제어 문자는 이스케이프), 아니면 base64. 읽으면 같은 바이트가 된다."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return f'{{ base64 = "{base64.b64encode(data).decode()}" }}'
+    escapes = {'"': '\\"', "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+    return '"' + "".join(escapes.get(c) or (f"\\u{ord(c):04X}" if ord(c) < 0x20 or ord(c) == 0x7F else c) for c in text) + '"'
+
+
+def bytes_of(value: object) -> bytes | None:
+    if isinstance(value, str):
+        return value.encode("utf-8")
+    if isinstance(value, dict) and value.keys() == {"base64"} and isinstance(value["base64"], str):
+        try:
+            return base64.b64decode(value["base64"], validate=True)
+        except ValueError:
+            return None
+    return None
+
+
+def steps_of(value: object) -> tuple[Step, ...] | None:
+    """[{ code = 0, stdout = "...", stderr = "..." }, ...] 를 단계 목록으로. 꼴이 아니면 None."""
+    if not isinstance(value, list) or not value:
         return None
-    return "승인" if all(is_approved(d) for d in new) else UNAPPROVED
+    out = []
+    for s in value:
+        if not isinstance(s, dict) or s.keys() != {"code", "stdout", "stderr"} or type(s["code"]) is not int:
+            return None
+        stdout, stderr = bytes_of(s["stdout"]), bytes_of(s["stderr"])
+        if stdout is None or stderr is None:
+            return None
+        out.append(Step(s["code"], stdout, stderr))
+    return tuple(out)
 
 
-def load_expected(path: Path) -> tuple[list[dict], list[dict]]:
+def load_expected(path: Path) -> list[dict]:
+    """[[diff]] 목록. python, rust 는 Step 의 튜플로 바꿔 둔다."""
     if not path.is_file():
-        stop(f"승인된 차이 목록이 없다: {path}")
+        stop(f"의도된 차이 목록이 없다: {path}")
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         stop(f"{path.name} 를 읽을 수 없다: {e}")
-    diffs, exits = data.get("diff", []), data.get("exit", [])
+    if data.keys() - {"diff"}:
+        stop(f"{path.name} 에는 [[diff]] 만 둔다: {sorted(data.keys() - {'diff'})}")
+    diffs = data.get("diff", [])
     for d in diffs:
-        missing = {"scenario", "side", "rule", "file", "detail", "class", "approved"} - d.keys()
-        if missing or d["side"] not in ("rust-only", "python-only", "changed") or d["class"] not in CLASSES:
-            stop(f"{path.name} 의 [[diff]] 가 형식에 맞지 않는다(빠진 키 {sorted(missing)}, side 와 class 를 확인한다): {d}")
-        if d["side"] == "changed" and not {"python_line", "rust_line"} <= d.keys() or d["side"] != "changed" and "line" not in d:
-            stop(f"{path.name} 의 [[diff]] 에 줄이 없다. changed 는 python_line 과 rust_line, 그 밖은 line 이다: {d}")
-        if not approval_is_well_formed(d["approved"]) or not isinstance(d.get("note", ""), str):
-            stop(f'{path.name} 의 [[diff]] 의 approved 는 false 이거나 {{ on = 2026-12-28, by = "계정" }} 이다. on 은 날짜 값, by 는 GitHub 계정 이름이다. 사정은 note 에 글로 적는다: {d}')
-    for e in exits:
-        if {"scenario", "python", "rust", "because"} - e.keys() or not e["because"] or not set(e["because"]) <= CLASSES:
-            stop(f"{path.name} 의 [[exit]] 가 형식에 맞지 않는다: {e}")
-    return diffs, exits
+        if d.keys() != {"scenario", "class", "approved", "note", "python", "rust"} or d["class"] not in CLASSES or not isinstance(d["note"], str):
+            stop(f"{path.name} 의 [[diff]] 는 scenario, class, approved, note, python, rust 를 갖는다(class 는 정한 분류, note 는 글): {d}")
+        if not approval_is_well_formed(d["approved"]):
+            stop(f'{path.name} 의 [[diff]] 의 approved 는 false 이거나 {{ on = 2026-12-28, by = "계정" }} 이다. on 은 날짜 값, by 는 GitHub 계정 이름이다. 사정은 note 에 글로 적는다: {d["scenario"]}')
+        for side in ("python", "rust"):
+            steps = steps_of(d[side])
+            if steps is None:
+                stop(f'{path.name} 의 [[diff]] {d["scenario"]} 의 {side} 는 [{{ code = 정수, stdout = 바이트, stderr = 바이트 }}, ...] 이다. 바이트는 UTF-8 글이거나 {{ base64 = "..." }} 다')
+            d[side] = steps
+        if d["python"] == d["rust"]:
+            stop(f'{path.name} 의 [[diff]] {d["scenario"]} 는 두 판의 출력이 같다')
+    names = Counter(d["scenario"] for d in diffs)
+    if any(n > 1 for n in names.values()):
+        stop(f"{path.name} 에 시나리오 하나에 [[diff]] 가 둘 이상이다: {[n for n, c in names.items() if c > 1]}")
+    return diffs
 
 
-def compare(s: Scenario, diffs: list[dict], exits: list[dict], used: set[int]) -> tuple[list[str], list[str]]:
-    """(예외 밖의 차이, 붙여 넣을 수 있는 예외 후보)를 돌려준다. 쓴 예외는 used 에 id 로 남긴다."""
+def suggestion(s: Scenario) -> str:
+    def side(steps: tuple[Step, ...]) -> str:
+        return "[\n" + "".join(f"  {{ code = {x.code}, stdout = {toml_bytes(x.stdout)}, stderr = {toml_bytes(x.stderr)} }},\n" for x in steps) + "]"
+
+    return f'[[diff]]\nscenario = {toml_bytes(s.name.encode())}\nclass = "?"\napproved = false\nnote = "?"\npython = {side(s.results["python"].steps)}\nrust = {side(s.results["rust"].steps)}\n'
+
+
+def where_they_part(py: tuple[Step, ...], rs: tuple[Step, ...], left: str = "python", right: str = "rust") -> str:
+    """사람이 읽을 차이 위치. 판정에는 쓰지 않는다."""
+    if len(py) != len(rs):
+        return f"단계 수가 다르다: {left} {len(py)}, {right} {len(rs)}"
+    for number, (a, b) in enumerate(zip(py, rs), 1):
+        if a.code != b.code:
+            return f"단계 {number} 의 종료 코드: {left} {a.code}, {right} {b.code}"
+        for stream in ("stdout", "stderr"):
+            x, y = getattr(a, stream), getattr(b, stream)
+            if x != y:
+                at = next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y)))
+                start = max(0, at - 40)
+                return f"단계 {number} 의 {stream} {at}번째 바이트부터: {left} {x[start:at + 80]!r}, {right} {y[start:at + 80]!r}"
+    return ""
+
+
+def compare(s: Scenario, diffs: list[dict], used: set[int]) -> list[str]:
+    """예외 밖의 차이를 돌려준다. 쓴 예외는 used 에 id 로 남긴다."""
     py, rs = s.results["python"], s.results["rust"]
-    problems: list[str] = []
-    suggestions: list[str] = []
-    only_py, only_rs = Counter(py.records) - Counter(rs.records), Counter(rs.records) - Counter(py.records)
-
-    found: list[tuple[str, Record, dict]] = []  # (side, 기록, 줄 정보)
-    for r in list(only_py.elements()):
-        # 같은 규칙, 파일, 상세에서 줄만 다르면 한 건의 changed 다.
-        twin = next((x for x in only_rs if (x.rule, x.file, x.detail) == (r.rule, r.file, r.detail) and x.line != r.line), None)
-        if twin and only_py[r] > 0:
-            found.append(("changed", r, {"python_line": r.line, "rust_line": twin.line}))
-            only_py[r] -= 1
-            only_rs[twin] -= 1
-            only_rs += Counter()
-    found += [("python-only", r, {"line": r.line}) for r in (+only_py).elements()]
-    found += [("rust-only", r, {"line": r.line}) for r in (+only_rs).elements()]
-
-    classes: set[str] = set()
-    for side, r, lines in found:
-        want = {"scenario": s.name, "side": side, "rule": r.rule, "file": r.file, "detail": r.detail, **lines}
-        hit = next((i for i, d in enumerate(diffs) if id(d) not in used and all(d.get(k) == v for k, v in want.items())), None)
+    problems = [f"{side} 판의 출력에 원래 {TOKEN.decode()} 가 있어 임시 폴더 경로를 바꾼 것과 가리지 못한다" for side, o in (("python", py), ("rust", rs)) if o.token_was_there]
+    if py.tree != rs.tree:
+        problems.append("만든 파일, 폴더, 링크가 다르다")
+    if py.steps != rs.steps:
+        hit = next((d for d in diffs if d["scenario"] == s.name), None)
         if hit is None:
-            where = f"{r.file}:{lines['line']}" if "line" in lines else f"{r.file}:{lines['python_line']}→{lines['rust_line']}"
-            problems.append(f"{side} [{r.rule}] {where} {r.detail}")
-            line_keys = "\n".join(f"{k} = {v}" for k, v in lines.items())
-            body = "\n".join(x for x in r.toml().split("\n") if not x.startswith("line = "))
-            suggestions.append(f'[[diff]]\nscenario = {json.dumps(s.name, ensure_ascii=False)}\nside = "{side}"\n{body}\n{line_keys}\nclass = "?"\napproved = false\nnote = "?"\n')
-        else:
-            used.add(id(diffs[hit]))
-            classes.add(diffs[hit]["class"])
-
-    common = Counter(py.records) & Counter(rs.records)
-
-    def kept(records: list[Record]) -> list[Record]:
-        left, out = Counter(common), []
-        for r in records:
-            if left[r] > 0:
-                left[r] -= 1
-                out.append(r)
-        return out
-
-    if kept(py.records) != kept(rs.records):
-        problems.append("기록의 순서가 다르다")
-
-    if (py.code, py.stdout) != (rs.code, rs.stdout):
-        want = {"scenario": s.name, "python": py.code, "rust": rs.code}
-        if py.stdout != rs.stdout:
-            want |= {"python_stdout": py.stdout, "rust_stdout": rs.stdout}
-        hit = next((e for e in exits if id(e) not in used and {k: v for k, v in e.items() if k != "because"} == want), None)
-        if hit is None:
-            problems.append(f"종료 코드나 stdout 이 다르다: python {py.code} {py.stdout!r}, rust {rs.code} {rs.stdout!r}")
-            outs = "".join(f"{k} = {json.dumps(want[k], ensure_ascii=False)}\n" for k in ("python_stdout", "rust_stdout") if k in want)
-            suggestions.append(f'[[exit]]\nscenario = {json.dumps(s.name, ensure_ascii=False)}\npython = {py.code}\nrust = {rs.code}\n{outs}because = ["?"]\n')
+            problems.append(where_they_part(py.steps, rs.steps))
+        elif (hit["python"], hit["rust"]) != (py.steps, rs.steps):
+            for side, written, actual in (("python", hit["python"], py.steps), ("rust", hit["rust"], rs.steps)):
+                if written != actual:
+                    problems.append(f"[[diff]] 에 적힌 {side} 판의 출력이 실제와 바이트까지 같지 않다. " + where_they_part(written, actual, "적힌 것", "실제"))
         else:
             used.add(id(hit))
-            if not found:
-                problems.append("기록 차이 없이 종료 코드나 stdout 만 다른 것은 예외로 받지 않는다")
-            elif not set(hit["because"]) <= classes:
-                problems.append(f"[[exit]] 의 because {hit['because']} 가 이 시나리오의 [[diff]] 분류 {sorted(classes)} 로 설명되지 않는다")
-    return problems, suggestions
+    return problems
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="두 판의 CLI 와 훅 출력을 비교한다")
+    ap = argparse.ArgumentParser(description="두 판의 CLI 와 훅 출력을 바이트 그대로 비교한다")
     ap.add_argument("repos", nargs="*", type=Path)
     ap.add_argument("--bin", type=Path, default=HARNESS / "target" / "debug" / "bcode")
     ap.add_argument("--expected", type=Path, default=HARNESS / "parity" / "expected_diffs.toml")
@@ -617,11 +566,10 @@ def main() -> int:
     ap.add_argument("--suggest", action="store_true")
     ap.add_argument("--unapproved", action="store_true")
     a = ap.parse_args()
-    sys.stdout.reconfigure(errors="backslashreplace")  # 출력에 UTF-8 이 아닌 바이트가 있으면 surrogateescape 로 남아 있다
     if a.unapproved:
-        waiting = unapproved(load_expected(a.expected)[0])
+        waiting = unapproved(load_expected(a.expected))
         for d in waiting:
-            print(f"미승인 예외 {d['scenario']}: {d['side']} [{d['rule']}] {d['file']} ({d['class']})")
+            print(f"미승인 예외 {d['scenario']} ({d['class']})")
         print(f"미승인 예외 {len(waiting)}건. 승인하면 approved 를 {{ on = 날짜, by = \"GitHub 계정\" }} 으로 고쳐 적는다. 누가 승인할 수 있는지는 브랜치 보호와 CODEOWNERS 가 정한다(설계 9.3절).")
         return 1 if waiting else 0
     if not a.bin.is_file():
@@ -630,15 +578,15 @@ def main() -> int:
         stop("이 비교는 macOS 와 Linux 에서만 돌린다. 시나리오가 심볼릭 링크를 만든다")
     if not shutil.which("node") or not (HARNESS / "node_modules" / "typescript").is_dir() or not shutil.which("git"):
         stop("Python 판이 TypeScript 를 읽으려면 node 와 node_modules/typescript 가, 훅 시나리오에는 git 이 필요하다(npm ci)")
-    diffs, exits = load_expected(a.expected)
+    diffs = load_expected(a.expected)
     sides = Sides(a.bin.resolve())
 
     with tempfile.TemporaryDirectory() as tmp:
         sandbox = Path(tmp).resolve()
         if a.repos:
-            scenarios = repo_scenarios(sides, a.repos)
+            scenarios = repo_scenarios(sides, a.repos, sandbox)
         else:
-            scenarios = fixture_scenarios(sides) + hook_scenarios(sides, sandbox) + new_service_scenarios(sides, sandbox)
+            scenarios = fixture_scenarios(sides, sandbox) + hook_scenarios(sides, sandbox) + new_service_scenarios(sides, sandbox)
         names = Counter(s.name for s in scenarios)
         if any(n > 1 for n in names.values()):
             stop(f"이름이 겹치는 시나리오가 있다: {[n for n, c in names.items() if c > 1]}")
@@ -657,23 +605,24 @@ def main() -> int:
     failed = approved = waiting = 0
     suggestions: list[str] = []
     for s in scenarios:
-        before = set(used)
-        problems, more = compare(s, diffs, exits, used)
-        suggestions += more
+        problems = compare(s, diffs, used)
         if problems:
             failed += 1
             print(f"다르다 {s.name}")
             for p in problems:
                 print(f"    {p}")
-        elif (stands := standing(diffs, exits, used, before)) == UNAPPROVED:
-            waiting += 1
-            print(f"미승인 차이 {s.name}")
-        elif stands:
-            approved += 1
+            if s.results["python"].steps != s.results["rust"].steps:
+                suggestions.append(suggestion(s))
+        elif hit := next((d for d in diffs if id(d) in used and d["scenario"] == s.name), None):
+            if is_approved(hit):
+                approved += 1
+            else:
+                waiting += 1
+                print(f"미승인 차이 {s.name}")
     ran = {s.name for s in scenarios}
-    stale = [x for x in diffs + exits if id(x) not in used and (not a.only and not a.repos or x["scenario"] in ran)]
-    for x in stale:
-        print(f"쓰이지 않은 예외 {x['scenario']}: {x.get('side', 'exit')} {x.get('rule', '')} {x.get('file', '')}")
+    stale = [d for d in diffs if id(d) not in used and (not a.only and not a.repos or d["scenario"] in ran)]
+    for d in stale:
+        print(f"쓰이지 않은 예외 {d['scenario']}")
     print(
         f"시나리오 {len(scenarios)}개: 같다 {len(scenarios) - failed - approved - waiting}, 승인된 차이만 있다 {approved}, "
         f"미승인 예외로만 설명되는 차이가 있다 {waiting}, 예외 밖의 차이 {failed}. 쓰인 예외 {len(used)}, 쓰이지 않은 예외 {len(stale)}"

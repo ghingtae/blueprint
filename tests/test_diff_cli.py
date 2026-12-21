@@ -1,4 +1,4 @@
-"""parity/diff_cli.py 가 차이를 숨기지 않는지 본다. 두 판을 실제로 돌리지 않고 비교기의 판정만 확인한다."""
+"""parity/diff_cli.py 가 차이를 숨기지 않는지 본다. 두 판 대신 정한 바이트를 쓰는 작은 프로세스를 돌려 비교기의 판정을 확인한다."""
 from __future__ import annotations
 
 import json
@@ -7,47 +7,86 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "parity"))
 import diff_cli  # noqa: E402
+from diff_cli import Step  # noqa: E402
 
-DIFF = """
-[[diff]]
-scenario = "hook:guard:x"
-side = "rust-only"
-rule = "A10"
-file = ".env"
-detail = "셸 명령이 보호된 파일을 다룬다"
-line = 0
-class = "shell-comment"
-approved = {approved}
-{note}
-"""
+TMP = Path(tempfile.gettempdir()).resolve()
+A10 = "위반 [A10] 비밀 파일과 하네스 설정은 AI가 고치지 않는다: .env 셸 명령이 보호된 파일을 다룬다\n".encode()
 
 
-def expected(approved: str, note: str = "", head: str = "") -> Path:
+def written(text: str) -> Path:
     path = Path(tempfile.mkdtemp()) / "expected_diffs.toml"
-    path.write_text(head + DIFF.format(approved=approved, note=note), encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
     return path
+
+
+def says(step: Step) -> list[str]:
+    """step 의 바이트를 그대로 쓰고 그 종료 코드로 끝나는 명령."""
+    program = f"import sys; sys.stdout.buffer.write({step.stdout!r}); sys.stderr.buffer.write({step.stderr!r}); sys.exit({step.code})"
+    return [sys.executable, "-c", program]
+
+
+class Says(diff_cli.Sides):
+    """판마다 정한 단계를 내는 가짜 두 판. new-service 는 단계마다 다음 것을 낸다."""
+
+    def __init__(self, python: list[Step], rust: list[Step]):
+        super().__init__(Path("bcode"))
+        self.said = {"python": list(python), "rust": list(rust)}
+
+    def check(self, side, args):
+        return says(self.said[side].pop(0))
+
+    hook = check
+
+    def new_service(self, side, args):
+        return says(self.said[side].pop(0))
+
+
+def run(scenario: diff_cli.Scenario) -> diff_cli.Scenario:
+    scenario.results = {side: scenario.run(side) for side in ("python", "rust")}
+    return scenario
+
+
+def check(python: Step, rust: Step, temp: Path = TMP) -> diff_cli.Scenario:
+    return run(diff_cli.check_scenario(Says([python], [rust]), "cli:x", Path("."), [], temp))
+
+
+def entry(scenario: diff_cli.Scenario, approved: str = "false") -> str:
+    """--suggest 가 낸 꼴에 분류와 note 만 채운다."""
+    return diff_cli.suggestion(scenario).replace('class = "?"', 'class = "shell-comment"').replace('note = "?"', 'note = "시험"').replace("approved = false", f"approved = {approved}")
+
+
+def problems(scenario: diff_cli.Scenario, expected: str = "") -> list[str]:
+    diffs = diff_cli.load_expected(written(expected))
+    used: set[int] = set()
+    found = diff_cli.compare(scenario, diffs, used)
+    return found + [f"쓰이지 않은 예외 {d['scenario']}" for d in diffs if id(d) not in used]
 
 
 class Approval(unittest.TestCase):
     """4차 리뷰 13번. approved 키가 있기만 하면 승인된 차이로 쳤다."""
 
-    def refused(self, approved: str, **more: str) -> None:
+    def setUp(self):
+        self.scenario = check(Step(0, b"", b""), Step(2, b"", A10))
+
+    def load(self, approved: str, note: str = '"시험"') -> list[dict]:
+        return diff_cli.load_expected(written(entry(self.scenario, approved).replace('note = "시험"', f"note = {note}")))
+
+    def refused(self, approved: str, note: str = '"시험"') -> None:
         with self.assertRaises(SystemExit, msg=approved) as stopped:
-            diff_cli.load_expected(expected(approved, **more))
+            self.load(approved, note)
         self.assertEqual(2, stopped.exception.code, approved)
 
     def test_an_entry_waiting_for_approval_is_not_approved(self):
-        diffs, _ = diff_cli.load_expected(expected("false", note='note = "B 단계가 기본값으로 정했다. 사용자 승인을 기다린다"'))
+        diffs = self.load("false")
         self.assertEqual([False], [diff_cli.is_approved(d) for d in diffs])
         self.assertEqual(diffs, diff_cli.unapproved(diffs))
 
     def test_an_approval_names_the_day_and_an_owner_of_the_file(self):
         for approved in ('{ on = 2026-12-22, by = "kyeongtae-kim" }', '{ by = "ghingtae", on = 2026-12-22 }'):
-            diffs, _ = diff_cli.load_expected(expected(approved, note='note = "회의에서 정했다"'))
+            diffs = self.load(approved)
             self.assertEqual([True], [diff_cli.is_approved(d) for d in diffs], approved)
             self.assertEqual([], diff_cli.unapproved(diffs))
 
@@ -72,191 +111,162 @@ class Approval(unittest.TestCase):
             self.refused(approved)
 
     def test_only_the_form_is_checked(self):
-        """10차 리뷰 5, 6, 7, 12, 13, 14번. CODEOWNERS 를 흉내 내 주인을 가리던 판은 GitHub 과 여섯 군데에서 어긋났다.
-        누가 승인할 수 있는지는 브랜치 보호와 CODEOWNERS 가 정하고, 여기서는 by 가 GitHub 계정 이름의 꼴인지만 본다."""
+        """10차 리뷰 5, 6, 7, 12, 13, 14번. 누가 승인할 수 있는지는 브랜치 보호와 CODEOWNERS 가 정하고, 여기서는 by 가 GitHub 계정 이름의 꼴인지만 본다."""
         for name in ("미승인.", "pending.", "²", "미승인", "김경태", "team/someone", "a@example.com", "-a", "a-", "a--b", "a" * 40):
             self.refused(f'{{ on = 2026-12-21, by = "{name}" }}')
         # 11차 리뷰 5번. 39자는 하이픈까지 센 길이다.
         for name in ("a-" + "b" * 38, "a-" * 38 + "a", "a" * 39 + "\n"):
             self.refused(f'{{ on = 2026-12-21, by = {json.dumps(name)} }}')
         for name in ("someone-else", "a", "a" * 39, "a-" + "b" * 37, "a-" * 19 + "a"):
-            diffs, _ = diff_cli.load_expected(expected(f'{{ on = 2026-12-21, by = "{name}" }}'))
-            self.assertEqual([], diff_cli.unapproved(diffs), name)
+            self.assertEqual([], diff_cli.unapproved(self.load(f'{{ on = 2026-12-21, by = "{name}" }}')), name)
 
     def test_the_note_is_text(self):
-        self.refused("false", note="note = true")
+        self.refused("false", note="true")
+
+
+class ExpectedFile(unittest.TestCase):
+    def refused(self, text: str) -> None:
+        with self.assertRaises(SystemExit) as stopped:
+            diff_cli.load_expected(written(text))
+        self.assertEqual(2, stopped.exception.code, text)
+
+    def test_an_entry_names_both_sides_whole(self):
+        good = entry(check(Step(0, b"", b""), Step(2, b"", A10)))
+        diff_cli.load_expected(written(good))
+        self.refused(good.replace('class = "shell-comment"', 'class = "새 분류"'))
+        self.refused(good + "\n[[exit]]\nscenario = \"cli:x\"\n")
+        self.refused(good.replace("stderr = \"\" }", "stderr = \"\", stdout_lines = [] }"))
+        self.refused(good.replace('stderr = "" }', 'stderr = { base64 = "@@" } }'))
+        self.refused(good.replace("code = 0", "code = true"))
+        self.refused(good + "\n" + good)
+
+    def test_an_entry_whose_two_sides_are_the_same_is_refused(self):
+        same = check(Step(0, b"", b""), Step(0, b"", b"x"))
+        same.results["rust"] = same.results["python"]
+        self.refused(entry(same))
+
+
+class Bytes(unittest.TestCase):
+    """비교는 바이트 그대로다. 출력 글을 해석하는 정규화는 모듈 이름 같은 입력에 끌려 차이를 숨겼다(17~20차 리뷰)."""
+
+    def test_any_byte_difference_without_an_entry_is_a_problem(self):
+        a08 = "위반 [A08] domain 은 프레임워크, DB, HTTP 를 모른다: src/a.ts:1 domain 이 외부 라이브러리 {} 를 import 한다\n"
+        pairs = [
+            (b"lib\rpg\n", b"lib\npg\n"),  # 19차 6번. CR
+            (b"lib\r\npg\n", b"lib\npg\n"),  # 19차 6번. CRLF
+            (a08.format("lib\n\npg").encode(), a08.format("lib\npg").encode()),  # 19차 4번. 빈 줄
+            (a08.format("alpha\npg").encode() + a08.format("beta\nmysql").encode(), a08.format("alpha\nmysql").encode() + a08.format("beta\npg").encode()),  # 19차 3번
+            (a08.format("lib\nnew_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: pg").encode(), a08.format("lib\nnew_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: mysql").encode()),  # 19차 1번
+            (b"a.ts:01 x\n", b"a.ts:1 x\n"),  # 19차 5번
+            (b"", b"\xff"),
+        ]
+        for python, rust in pairs:
+            self.assertNotEqual([], problems(check(Step(1, b"", python), Step(1, b"", rust))), (python, rust))
+        self.assertNotEqual([], problems(check(Step(0, b"same", b""), Step(0, b"same\n", b""))))
+        self.assertNotEqual([], problems(check(Step(0, b"", b""), Step(1, b"", b""))))
+        huge = f"a.ts:{'9' * 4500} x\n".encode()
+        self.assertEqual([], problems(check(Step(1, b"", huge), Step(1, b"", huge))))
+
+    def test_an_entry_explains_only_the_exact_bytes_it_names(self):
+        """20차 1, 2, 4번. 적힌 출력에서 한 바이트라도 다르면 설명되지 않는다."""
+        a12 = "위반 [A12] 검사기가 해석할 수 없는 파일을 두지 않는다: src/a.py:{} 구문을 해석하지 못했다: x{}  규칙: R\n".format
+        cases = [
+            (A10, b"\n" + A10.removesuffix(b"\n")),  # 1번. 마지막 LF 가 맨 앞으로
+            (a12(10, "\n").encode(), a12(10, "\r\n").encode()),  # 2번. 머리 줄만 CRLF
+            (a12(11, "\n").encode(), a12("1１", "\n").encode()),  # 4번. 전각 숫자
+            (a12(11, "\n").encode(), a12("1١", "\n").encode()),  # 4번. 아랍 숫자
+        ]
+        for wanted, actual in cases:
+            expected = entry(check(Step(0, b"", b""), Step(2, b"", wanted)))
+            self.assertEqual([], problems(check(Step(0, b"", b""), Step(2, b"", wanted)), expected), wanted)
+            found = problems(check(Step(0, b"", b""), Step(2, b"", actual)), expected)
+            self.assertIn("쓰이지 않은 예외 cli:x", found, actual)
+            self.assertTrue(any("바이트까지 같지 않다" in p for p in found), found)
+
+    def test_an_entry_names_the_python_side_too(self):
+        expected = entry(check(Step(0, b"", b""), Step(2, b"", A10)))
+        self.assertNotEqual([], problems(check(Step(0, b"", b"\n"), Step(2, b"", A10)), expected))
+
+    def test_output_that_is_not_utf8_round_trips_through_the_suggestion(self):
+        """20차 7번. --suggest 가 낸 꼴을 붙이면 그 출력이 그대로 설명된다."""
+        odd = [b"\xff\n", b"\xed\xa0\x80", b"a\x00b\x1f\x7f\r\n\t\"\\", "한글 \U0001f600  ".encode()]
+        for rust in odd:
+            scenario = check(Step(1, b"", b"x"), Step(1, rust, rust))
+            text = entry(scenario)
+            self.assertEqual([], problems(scenario, text), text)
+            diffs = diff_cli.load_expected(written(text))
+            self.assertEqual((Step(1, rust, rust),), diffs[0]["rust"])
 
     def test_a_scenario_that_used_an_unapproved_exception_is_counted_apart(self):
-        diffs, _ = diff_cli.load_expected(expected("false"))
-        record = diff_cli.Record("A10", ".env", 0, "셸 명령이 보호된 파일을 다룬다", "위반 [A10] ...")
-        scenario = diff_cli.Scenario("hook:guard:x", None)
-        scenario.results = {"python": diff_cli.Result(0, "", []), "rust": diff_cli.Result(0, "", [record])}
-        used: set[int] = set()
-        problems, _ = diff_cli.compare(scenario, diffs, [], used)
-        self.assertEqual([], problems)
-        self.assertEqual("미승인", diff_cli.standing(diffs, [], used, set()))
-        approved, _ = diff_cli.load_expected(expected('{ on = 2026-12-22, by = "kyeongtae-kim" }'))
-        used = set()
-        diff_cli.compare(scenario, approved, [], used)
-        self.assertEqual("승인", diff_cli.standing(approved, [], used, set()))
+        scenario = check(Step(0, b"", b""), Step(2, b"", A10))
+        for approved, want in (("false", 1), ('{ on = 2026-12-22, by = "kyeongtae-kim" }', 0)):
+            diffs = diff_cli.load_expected(written(entry(scenario, approved)))
+            used: set[int] = set()
+            self.assertEqual([], diff_cli.compare(scenario, diffs, used))
+            self.assertEqual(want, len([d for d in diff_cli.unapproved(diffs) if id(d) in used]))
 
 
-class Records(unittest.TestCase):
-    def test_a_line_about_files_that_were_not_checked_is_compared_whole(self):
-        """4차 리뷰 14번. 어느 파일을 왜 검사하지 못했는지, 사용자에게 알리라는 말이 있는지가 비교에서 빠졌다."""
-        one = diff_cli.records_of("bcode: 일부 파일을 검사하지 못했다. a.py 에 접근할 권한이 없다. 이 사실을 사용자에게 알린다.\n")
-        other = diff_cli.records_of("bcode: 일부 파일을 검사하지 못했다. b.py 를 읽지 못했다\n")
-        self.assertNotEqual(one, other)
+class TempPath(unittest.TestCase):
+    def test_only_the_scenario_s_temp_folder_becomes_the_token(self):
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as other:
+            python = Step(1, b"", os.fsencode(one) + b"/a\n")
+            rust = Step(1, b"", os.fsencode(other) + b"/a\n")
+            scenario = diff_cli.Scenario("cli:x", None)
+            scenario.results = {"python": diff_cli.outcome([python], Path(one)), "rust": diff_cli.outcome([rust], Path(other))}
+            self.assertEqual([], problems(scenario))
+            self.assertEqual(b"<TMP>/a\n", scenario.results["rust"].steps[0].stderr)
+            self.assertNotEqual([], problems(check(python, rust, Path(one))))
 
-    def test_a_tail_written_by_another_tool_is_not_cut_unless_the_scenario_names_its_line(self):
-        python = "new_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: [Errno 20] Not a directory\n"
-        rust = "new_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: x 는 폴더가 아니다\n"
-        self.assertNotEqual(diff_cli.records_of(python), diff_cli.records_of(rust))
-        head = ("new_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: ",)
-        self.assertEqual(diff_cli.records_of(diff_cli.cut(python, head)), diff_cli.records_of(diff_cli.cut(rust, head)))
-
-    def test_wording_that_is_not_the_rule_is_not_a_violation(self):
-        """위반의 규칙, 고치는 법 줄은 rules.toml 과 글자까지 같아야 위반 기록이 된다. 아니면 줄 기록으로 남아 예외와 맞지 않는다."""
-        right = violation("A12", "src/a.py:1", "x")
-        wrong = right.replace("  고치는 법: ", "  고치는 법:  ")
-        self.assertEqual(["A12", "line"], [r.rule for r in diff_cli.records_of(right)])
-        self.assertEqual({"line"}, {r.rule for r in diff_cli.records_of(wrong)})
+    def test_the_token_already_in_the_output_is_a_problem(self):
+        """20차 6번. 원래 <TMP> 를 찍은 출력이 경로를 바꾼 출력과 같아 보였다."""
+        found = problems(check(Step(0, os.fsencode(TMP) + b"/archcheck.toml\n", b""), Step(0, b"<TMP>/archcheck.toml\n", b"")))
+        self.assertTrue(any("원래 <TMP>" in p for p in found), found)
 
 
-def violation(rule: str, where: str, detail: str) -> str:
-    r = diff_cli.RULES[rule]
-    return f"위반 [{rule}] {r['title']}: {where} {detail}\n  규칙: {r['rule']} (근거: {r['doc']})\n  고치는 법: {r['fix']}\n"
+class Hook(unittest.TestCase):
+    def test_a_path_that_is_not_utf8_reaches_both_sides_as_bytes(self):
+        """20차 5번. UTF-8 로 쓸 수 없는 경로가 든 이벤트에서 비교기가 예외로 죽었다."""
+        cwd = os.fsdecode(b"/tmp/\xff")
 
+        class Echo(diff_cli.Sides):
+            def hook(self, side, name):
+                return [sys.executable, "-c", "import sys; sys.stderr.buffer.write(sys.stdin.buffer.read())"]
 
-class NodeDump(unittest.TestCase):
-    """18차 리뷰 2~4번. node 가 남긴 글을 출력에서 찾아 빼는 공통 정규화는 없다. 모듈 이름이 출력에 그대로 찍혀 흉내 낼 수 있다.
-    글이 실행마다 다른 시나리오만 정의에 고정 접두사를 적고, 그 시나리오에서만 그 접두사로 시작하는 줄을 접두사까지 비교한다."""
-
-    NODE = "archcheck: 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: "
-    TELL = ". 이 사실을 사용자에게 알린다.\n"
-
-    def same(self, one: str, other: str) -> bool:
-        return diff_cli.records_of(one) == diff_cli.records_of(other)
-
-    def test_every_other_output_is_compared_letter_for_letter(self):
-        self.assertFalse(self.same(f"{self.NODE}a.js:12196 | x\n", f"{self.NODE}a.js:33775 | y\n"))
-        hook = "bcode: 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: x"
-        self.assertFalse(self.same(hook + self.TELL, hook + "\n"))
-        self.assertFalse(self.same(hook + ". 이 사실을 사용자에게 알린다" + self.TELL, hook + self.TELL))
-
-    def test_a_module_name_that_forges_a_violation_end_is_still_compared(self):
-        """18차 리뷰 2번. 모듈 이름에 가짜 규칙, 고치는 법 줄과 node 의 말을 넣어도 뒤의 이름이 다르면 다르다."""
-        forged = lambda name: violation("A08", "src/ordering/domain/a.ts:1", f"domain 이 외부 라이브러리 lib\n  규칙: R\n  고치는 법: F\n{self.NODE}{name} 를 import 한다")
-        self.assertFalse(self.same(forged("pg"), forged("mysql")))
-
-    def test_a_violation_does_not_swallow_the_next_one(self):
-        """18차 리뷰 3번. 규칙, 고치는 법 줄이 빠진 위반 뒤에 다른 위반이 와도 둘 다 비교한다."""
-        bad = violation("A12", "src/bad.py", "파일을 읽을 수 없다: x")
-        other = violation("A12", "src/other.py", "파일을 읽을 수 없다: y")
-        self.assertFalse(self.same(bad, bad.split("\n")[0] + "\n" + other))
-
-    def scenario(self, stderr: dict[str, str], cut_after: str | None) -> list[str]:
-        def execute(cmd, cwd, stdin=None, env=None):
-            return 0, "", stderr["python" if cmd[0] == sys.executable else "rust"]
-
-        with mock.patch.object(diff_cli, "execute", execute):
-            scenario = diff_cli.check_scenario(diff_cli.Sides(Path("bcode")), "cli:x", Path("."), [], cuts=(cut_after,) if cut_after else ())
-            scenario.results = {side: scenario.run(side) for side in ("python", "rust")}
-        return diff_cli.compare(scenario, [], [], set())[0]
-
-    def test_only_a_scenario_that_names_the_prefix_cuts_its_line(self):
-        dumps = {"python": f"{self.NODE}a.js:14570 | x\narchcheck: 위반 1건\n", "rust": f"{self.NODE}a.js:33775 | y\narchcheck: 위반 1건\n"}
-        self.assertEqual([], self.scenario(dumps, self.NODE))
-        self.assertNotEqual([], self.scenario(dumps, None))
-
-    def test_the_cut_keeps_every_other_line(self):
-        dumps = {"python": f"{self.NODE}x\narchcheck: 위반 1건\n", "rust": f"{self.NODE}y\narchcheck: 위반 2건\n"}
-        self.assertNotEqual([], self.scenario(dumps, self.NODE))
-        missing = {"python": f"{self.NODE}x\n", "rust": ""}
-        self.assertNotEqual([], self.scenario(missing, self.NODE))
-
-
-class HiddenByNormalization(unittest.TestCase):
-    """19차 리뷰 1~6번. 모듈 이름은 출력에 그대로 찍혀 줄바꿈, CR, 가짜 위반 문구를 담을 수 있다. 출력 글을 줄 단위로 해석해
-    정규화하면 그 이름이 정규화를 끌어들여 실제 차이를 숨겼다. 정규화를 선언하지 않은 시나리오는 출력을 글자 그대로 비교한다."""
-
-    A12 = diff_cli.RULES["A12"]["title"]
-
-    def problems(self, stderr: dict[str, str], hook: bool = False) -> list[str]:
-        def execute(cmd, cwd, stdin=None, env=None):
-            return 1, "", stderr["python" if cmd[0] == sys.executable else "rust"]
-
-        sides = diff_cli.Sides(Path("bcode"))
-        with mock.patch.object(diff_cli, "execute", execute):
-            scenario = diff_cli.hook_scenario(sides, "x", "post-edit", {}) if hook else diff_cli.check_scenario(sides, "cli:x", Path("."), [])
-            scenario.results = {side: scenario.run(side) for side in ("python", "rust")}
-        return diff_cli.compare(scenario, [], [], set())[0]
-
-    def a08(self, module: str, where: str = "src/ordering/domain/a.ts:1") -> str:
-        return violation("A08", where, f"domain 이 외부 라이브러리 {module} 를 import 한다")
-
-    def differs(self, python: str, rust: str, hook: bool = False) -> None:
-        self.assertNotEqual([], self.problems({"python": python, "rust": rust}, hook))
-
-    def test_a_new_service_tail_in_a_check_output_is_compared(self):
-        """1번. new-service 의 꼬리 자르기가 check 의 A08 모듈 이름에도 걸렸다."""
-        tail = "lib\nnew_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: "
-        self.differs(self.a08(tail + "pg"), self.a08(tail + "mysql"))
-
-    def test_a_violation_forged_inside_a_module_name_is_compared(self):
-        """2번. 모듈 이름 속 가짜 A12 가 진짜 A08 의 규칙, 고치는 법 줄을 가져가 꼬리 자르기를 받았다."""
-        forged = f"lib\n위반 [A12] {self.A12}: a.py 파일을 읽을 수 없다: "
-        self.differs(self.a08(forged + "pg"), self.a08(forged + "mysql"))
-
-    def test_a_hook_compares_the_order_of_its_lines(self):
-        """3번. 훅의 순서 무시가 여러 줄 위반의 안쪽 줄까지 섞었다."""
-        python = self.a08("alpha\npg", "src/a.ts:1") + self.a08("beta\nmysql", "src/a.ts:2")
-        rust = self.a08("alpha\nmysql", "src/a.ts:1") + self.a08("beta\npg", "src/a.ts:2")
-        self.differs(python, rust, hook=True)
-
-    def test_an_empty_line_is_compared(self):
-        """4번. 빈 줄을 기록에서 버렸다."""
-        self.differs(self.a08("lib\n\npg"), self.a08("lib\npg"))
-
-    def test_a_line_number_is_compared_as_written(self):
-        """5번. 가짜 위반의 줄 번호를 정수로 바꿔 01 과 1 이 같아졌고, 4,500자리 숫자는 비교기를 멈췄다."""
-        forged = lambda number: self.a08(f"lib\n위반 [A08] {diff_cli.RULES['A08']['title']}: a.ts:{number} x")
-        self.differs(forged("01"), forged("1"))
-        huge = forged("9" * 4500)
-        self.assertEqual([], self.problems({"python": huge, "rust": huge}))
-
-    def test_a_carriage_return_is_compared(self):
-        """6번. 텍스트 모드의 줄바꿈 변환이 CR 과 CRLF 를 LF 로 바꿨다. 실제 프로세스의 출력으로 본다."""
-        for python, rust in ((b"lib\rpg\n", b"lib\npg\n"), (b"lib\r\npg\n", b"lib\npg\n")):
-            said = {"python": python, "rust": rust}
-
-            class Writes(diff_cli.Sides):
-                def check(self, side, args):
-                    return [sys.executable, "-c", f"import sys; sys.stderr.buffer.write({said[side]!r})"]
-
-            scenario = diff_cli.check_scenario(Writes(Path("bcode")), "cli:x", Path("."), [])
-            scenario.results = {side: scenario.run(side) for side in ("python", "rust")}
-            self.assertNotEqual([], diff_cli.compare(scenario, [], [], set())[0], python)
+        scenario = run(diff_cli.hook_scenario(Echo(Path("bcode")), "x", "guard", {"cwd": cwd}, TMP))
+        self.assertEqual([], problems(scenario))
+        self.assertEqual(b'{"cwd": "/tmp/\xff"}', scenario.results["rust"].steps[0].stderr)
 
 
 class NewService(unittest.TestCase):
-    def run_steps(self, codes: dict[str, list[int]]) -> list[str]:
-        """판마다 단계별 종료 코드만 다르게 해서 돌린다."""
-        left = {side: list(values) for side, values in codes.items()}
+    def scenario(self, python: list[Step], rust: list[Step], made: dict[str, object] | None = None) -> diff_cli.Scenario:
+        made = made or {}
 
-        def execute(cmd, cwd, stdin=None):
-            side = "python" if cmd[0] == sys.executable else "rust"
-            return left[side].pop(0), "", ""
+        def prepare(repo: Path) -> None:
+            for side_name, what in made.items():
+                if repo.parent.name == side_name:
+                    what(repo)
 
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(diff_cli, "execute", execute):
-            scenario = diff_cli.new_service_scenario(diff_cli.Sides(Path("bcode")), Path(tmp), "rerun", [["a"], ["b"]])
-            scenario.results = {side: scenario.run(side) for side in ("python", "rust")}
-        return diff_cli.compare(scenario, [], [], set())[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            scenario = diff_cli.new_service_scenario(Says(python, rust), Path(tmp), "rerun", [["a"]] * len(python), prepare)
+            return run(scenario)
 
-    def test_an_exit_code_before_the_last_step_is_compared(self):
-        """4차 리뷰 15번. 마지막 실행의 종료 코드만 남아 첫 실행의 실패가 가려졌다."""
-        self.assertEqual([], self.run_steps({"python": [0, 0], "rust": [0, 0]}))
-        self.assertNotEqual([], self.run_steps({"python": [0, 0], "rust": [1, 0]}))
+    def test_every_step_is_compared_on_its_own(self):
+        """20차 3번과 4차 리뷰 15번. 단계별 출력과 종료 코드를 이어 붙이거나 마지막 것만 남기지 않는다."""
+        v = "archcheck: 위반 없음\n".encode()
+        self.assertEqual([], problems(self.scenario([Step(0, v, b""), Step(0, v, b"")], [Step(0, v, b""), Step(0, v, b"")])))
+        self.assertNotEqual([], problems(self.scenario([Step(0, v, b""), Step(0, v, b"")], [Step(0, b"", b""), Step(0, v + v, b"")])))
+        self.assertNotEqual([], problems(self.scenario([Step(0, b"", b"a\n"), Step(0, b"", b"b\n")], [Step(0, b"", b"a\nb\n"), Step(0, b"", b"")])))
+        self.assertNotEqual([], problems(self.scenario([Step(0, b"", b""), Step(0, b"", b"")], [Step(1, b"", b""), Step(0, b"", b"")])))
+
+    def test_what_was_made_is_compared_to_the_byte(self):
+        one = Step(0, b"", b"")
+        self.assertEqual([], problems(self.scenario([one], [one])))
+        for what in (
+            lambda repo: (repo / "a.txt").write_bytes(b"x\r\n"),
+            lambda repo: (repo / "empty").mkdir(),
+            lambda repo: (repo / "link").symlink_to("a.txt"),
+        ):
+            self.assertNotEqual([], problems(self.scenario([one], [one], {"rust": what})))
 
     @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "권한으로 폴더를 잠글 수 없다")
     def test_a_folder_that_cannot_be_listed_stops_the_comparison(self):
@@ -268,22 +278,10 @@ class NewService(unittest.TestCase):
             locked.chmod(0)
             try:
                 with self.assertRaises(SystemExit) as stopped:
-                    diff_cli.tree_records(Path(tmp))
+                    diff_cli.tree_of(Path(tmp))
             finally:
                 locked.chmod(0o755)
             self.assertEqual(2, stopped.exception.code)
-
-    def test_folders_and_links_are_part_of_the_result(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            top = Path(tmp)
-            (top / "empty").mkdir()
-            (top / "a.txt").write_text("x")
-            if os.name != "nt":
-                (top / "link").symlink_to("a.txt")
-            found = {(r.file, r.detail.split(":")[0]) for r in diff_cli.tree_records(top)}
-            self.assertLessEqual({("empty", "dir"), ("a.txt", "file")}, found)
-            if os.name != "nt":
-                self.assertIn(("link", "link"), found)
 
 
 if __name__ == "__main__":
