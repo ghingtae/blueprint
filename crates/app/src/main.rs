@@ -3,6 +3,13 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    eprintln!("bcode: 아직 뼈대뿐이다. 검사는 python3 archcheck/archcheck.py 가 한다.");
-    ExitCode::from(2)
+    let mut args = std::env::args_os().skip(1);
+    let command = args.next();
+    match command.as_deref().and_then(|c| c.to_str()) {
+        Some("check") => ExitCode::from(structure_infrastructure::check_command(args.collect())),
+        _ => {
+            eprintln!("bcode: 지금 쓸 수 있는 명령은 check 뿐이다. hook, new-service, version 은 아직 Python 판이 한다.");
+            ExitCode::from(2)
+        }
+    }
 }

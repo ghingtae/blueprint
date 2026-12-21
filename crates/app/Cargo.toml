@@ -18,5 +18,8 @@ guard-infrastructure.workspace = true
 scaffold-application.workspace = true
 scaffold-infrastructure.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

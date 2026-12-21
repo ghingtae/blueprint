@@ -40,6 +40,7 @@ dependencies = [
  "scaffold-infrastructure",
  "structure-application",
  "structure-infrastructure",
+ "tempfile",
 ]
 
 [[package]]
@@ -426,6 +427,12 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "lexopt"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "803ec87c9cfb29b9d2633f20cba1f488db3fd53f2158b1024cbefb47ba05d413"
 
 [[package]]
 name = "libc"
@@ -1132,6 +1139,8 @@ dependencies = [
  "core-platform",
  "core-types",
  "structure-domain",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]
@@ -1147,6 +1156,7 @@ version = "0.3.0-dev"
 dependencies = [
  "core-platform",
  "core-types",
+ "lexopt",
  "structure-application",
  "structure-domain",
 ]
@@ -1161,6 +1171,8 @@ dependencies = [
  "structure-domain",
  "structure-inbound",
  "structure-outbound",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]

@@ -9,6 +9,10 @@ publish.workspace = true
 core-types.workspace = true
 core-platform.workspace = true
 structure-domain.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
