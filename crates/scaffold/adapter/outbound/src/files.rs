@@ -112,6 +112,11 @@ mod identity {
     pub(super) fn is_deleted(open: &File) -> bool {
         open.metadata().is_ok_and(|meta| meta.nlink() == 0)
     }
+
+    /// 열어 둔 파일이 어떤 이름으로든 남아 있는가. 만든 이름을 지운 뒤에 묻는다. 링크 수를 읽지 못하면 남았다고 보지 않는다.
+    pub(super) fn has_a_name(open: &File) -> bool {
+        open.metadata().is_ok_and(|meta| meta.nlink() > 0)
+    }
 }
 
 /// Windows 에는 열지 않고 신원을 묻는 안정된 표준 API 가 없다. 종류를 먼저 묻고(링크를 따라가지 않는다) 그때만 연다.
@@ -165,6 +170,11 @@ mod identity {
 
     /// 지워졌는지 옮겨졌는지 가릴 수 없다. 남았을 수 있다고 본다.
     pub(super) fn is_deleted(_open: &File) -> bool {
+        false
+    }
+
+    /// 표준 라이브러리로는 링크 수를 묻지 못한다. 남이 건 하드 링크는 가리지 못한다(설계 12절).
+    pub(super) fn has_a_name(_open: &File) -> bool {
         false
     }
 }
@@ -295,12 +305,15 @@ impl Made {
     /// 방금 만든 폴더를 적고 열어 쥔다. 쥐지 못했으면 만들기를 그만둔다. 그 자리의 것이 이번 실행이 만든 폴더인지 알 수 없기 때문이다.
     /// 만들기와 열기 사이에 다른 작업자가 폴더를 바꿔 놓는 것은 가리지 못한다. 만들면서 여는 호출이 운영체제에 없다.
     fn hold_made_dir(&mut self, path: &Path) -> io::Result<()> {
+        // 끝의 구분자를 뗀 표기로 적는다. `repo/` 로 물으면 운영체제가 마지막 조각의 링크를 따라가,
+        // 링크로 바뀐 자리를 방금 만든 폴더로 쥐고 되돌릴 때 그 대상을 지운다.
+        let path: PathBuf = path.components().collect();
         // 만든 사실을 먼저 적는다. 쥐지 못해도 되돌리기가 이 폴더를 빠뜨리지 않는다.
         self.dirs.push(MadeDir {
-            path: path.to_path_buf(),
+            path: path.clone(),
             held: None,
         });
-        let held = identity::hold_dir(path)?;
+        let held = identity::hold_dir(&path)?;
         if let Some(dir) = self.dirs.last_mut() {
             dir.held = Some(held);
         }
@@ -325,7 +338,9 @@ impl Made {
                 drop((identity, open.take()));
             }
             let is_deleted = || open.as_ref().is_some_and(identity::is_deleted);
-            if !(still_ours && removed(fs::remove_file(&path), is_deleted)) {
+            // 이름을 지웠어도 남이 걸어 둔 하드 링크가 있으면 파일은 그 이름으로 남아 있다.
+            let gone = still_ours && removed(fs::remove_file(&path), is_deleted) && !open.as_ref().is_some_and(identity::has_a_name);
+            if !gone {
                 left.push(path);
             }
         }
@@ -477,6 +492,43 @@ mod tests {
         assert!(made.hold_made_dir(&tmp.path().join("gone")).is_err(), "조회 실패는 오류다");
         assert_eq!(vec![tmp.path().join("gone"), fifo, link], made.undo());
         assert!(elsewhere.is_dir());
+        Ok(())
+    }
+
+    /// 8차 리뷰 7번. `new-service repo/` 처럼 끝에 구분자를 붙여 준 경로는 운영체제가 마지막 조각의 링크를 따라간다.
+    /// 만든 직후에 링크로 바뀐 폴더를 쥐지도, 되돌리며 그 링크의 대상을 지우지도 않는다.
+    #[cfg(unix)]
+    #[test]
+    fn a_trailing_separator_does_not_make_a_swapped_link_pass_as_the_new_folder() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (elsewhere, link) = (tmp.path().join("elsewhere"), tmp.path().join("repo"));
+        fs::create_dir(&elsewhere)?;
+        std::os::unix::fs::symlink(&elsewhere, &link)?;
+        let mut spelled = link.clone().into_os_string();
+        spelled.push("/");
+        let mut made = Made::default();
+        assert!(
+            made.hold_made_dir(Path::new(&spelled)).is_err(),
+            "링크를 따라가 남의 폴더를 쥐지 않는다"
+        );
+        assert_eq!(vec![link], made.undo());
+        assert!(elsewhere.is_dir(), "링크의 대상은 그대로다");
+        Ok(())
+    }
+
+    /// 8차 리뷰 8번. 만든 파일에 다른 작업자가 하드 링크를 걸어 두었으면 이름 하나를 지워도 파일은 남는다.
+    #[cfg(unix)]
+    #[test]
+    fn undo_reports_a_file_that_lives_on_under_a_hard_link() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (linked, plain, backup) = (tmp.path().join("linked.md"), tmp.path().join("plain.md"), tmp.path().join("backup"));
+        let mut made = Made::default();
+        create_one(tmp.path(), &linked, b"ours", &mut made)?;
+        create_one(tmp.path(), &plain, b"ours", &mut made)?;
+        fs::hard_link(&linked, &backup)?;
+        assert_eq!(vec![linked.clone()], made.undo(), "다른 이름으로 남은 파일의 자리를 알린다");
+        assert!(!linked.exists() && !plain.exists(), "이번 실행이 만든 이름은 지운다");
+        assert_eq!("ours", fs::read_to_string(&backup)?);
         Ok(())
     }
 
