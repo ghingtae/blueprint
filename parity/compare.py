@@ -9,6 +9,7 @@
     compare.py --min-files N           구문을 해석해 비교한 파일이 묶음마다 N개보다 적으면 실패한다(기본 1)
     compare.py --expect FILE           묶음마다 다르게 판정된 파일과 그 판정이 FILE 에 적힌 표와 같아야 한다
     compare.py --print-expected        이번 실행의 판정을 FILE 에 붙일 수 있는 꼴로 찍는다
+    compare.py --not-looser            Rust 판이 Python 판보다 덜 막는 파일이 없으면 통과다(Rust 판만 오류, 둘 다 오류인데 줄이 다른 것은 통과)
     compare.py --skip-dir NAME         말뭉치에서 그 이름의 폴더를 건너뛴다(여러 번 줄 수 있다. 표준 라이브러리 폴더 안의 site-packages)
 
 기준은 Python 판이다. archcheck.parse_python 이 쓰는 ast 순회를 그대로 쓴다.
@@ -136,13 +137,21 @@ def against_expected(verdicts: dict[str, str], table: dict) -> list[str]:
     return problems
 
 
+NOT_LOOSER = (SAME, BOTH_UNREADABLE, "둘 다 오류, 줄 번호가 다르다", "Rust 판만 오류")
+
+
+def looser(verdicts: dict[str, str]) -> list[str]:
+    """Rust 판이 Python 판보다 덜 막거나 다르게 읽은 파일. 두 판이 모두 거절하거나 Rust 판만 거절한 파일은 덜 막은 것이 아니다."""
+    return sorted(rel for rel, v in verdicts.items() if v not in NOT_LOOSER)
+
+
 def expected_toml(key: str, verdicts: dict[str, str]) -> str:
     """이번 판정을 stdlib_expected.toml 에 붙일 수 있는 꼴로. min_same 은 사람이 정한다."""
     rows = "".join(f"{json.dumps(rel, ensure_ascii=False)} = {json.dumps(v, ensure_ascii=False)}\n" for rel, v in sorted(verdicts.items()) if v not in (SAME, BOTH_UNREADABLE))
     return f'[[group]]\nkey = "{key}"\nmin_same = 1900\n\n[group.different]\n{rows}'
 
 
-def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], base: Path, show: int, min_files: int, expected: dict | None, print_expected: bool = False) -> bool:
+def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], base: Path, show: int, min_files: int, expected: dict | None, print_expected: bool = False, not_looser: bool = False) -> bool:
     verdicts = {f: verdict(want[f], got[f]) for f in want}
     by_rel = {Path(f).relative_to(base).as_posix(): v for f, v in verdicts.items()}
     if print_expected:
@@ -187,6 +196,10 @@ def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], ba
                 for side, r in (("Python", want[f]), ("Rust", got[f])):
                     print(f"    {side}: {r.get('error')} {r.get('message') or r.get('crash') or r.get('unreadable') or ''}"[:300])
         return not problems
+    if not_looser:
+        for rel in looser(by_rel):
+            print(f"  실패: {rel}: Rust 판이 덜 막는다({by_rel[rel]})")
+        return not looser(by_rel)
     return counts.keys() <= {SAME, BOTH_UNREADABLE}
 
 
@@ -243,6 +256,7 @@ def main() -> int:
     ap.add_argument("--min-files", type=int, default=1)
     ap.add_argument("--expect", type=Path)
     ap.add_argument("--print-expected", action="store_true")
+    ap.add_argument("--not-looser", action="store_true")
     ap.add_argument("--skip-dir", action="append", default=[])
     a = ap.parse_args()
     skip = tuple(a.skip_dir)
@@ -263,7 +277,7 @@ def main() -> int:
         want = {str(p): python_baseline(p, version) for p in group}
         got = rust(a.bin, [{"path": str(p), "python": version} for p in group])
         title = f"Python · python = {version or '지정 없음'} · 기준 CPython {sys.version.split()[0]}"
-        ok &= report(title, f"python-{version or 'any'}", want, got, base, a.show, a.min_files, expected, a.print_expected)
+        ok &= report(title, f"python-{version or 'any'}", want, got, base, a.show, a.min_files, expected, a.print_expected, a.not_looser)
     return 0 if ok else 1
 
 

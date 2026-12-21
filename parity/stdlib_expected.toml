@@ -12,13 +12,12 @@
 #   python3 parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-files 1900 --python 3.9 --python 3.11 --python 3.13 --expect parity/stdlib_expected.toml
 cpython = "3.15.0"
 
-# 일부러 만든 잘못된 문법 자료다.
+# 버전을 적지 않으면 두 판이 같은 문법(CPython 3.15)으로 읽는다. 다르게 판정되는 파일이 없다.
 [[group]]
 key = "python-any"
 min_same = 1900
 
 [group.different]
-"test/test_lazy_import/data/badsyntax/lazy_future_import.py" = "Python 판만 오류"
 
 # 대상 버전을 주면 ruff 가 CPython 의 feature_version 보다 더 많은 문법을 거른다(분류 py-version-strict).
 [[group]]

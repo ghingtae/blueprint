@@ -1,10 +1,10 @@
 //! Python 읽기. ruff 의 파서를 쓴다. 파서 타입은 이 파일 밖으로 나가지 않는다.
 
 use ruff_python_ast::statement_visitor::{StatementVisitor, walk_stmt};
-use ruff_python_ast::token::TokenKind;
+use ruff_python_ast::token::{TokenKind, Tokens};
 use ruff_python_ast::{Mod, PythonVersion, Stmt};
-use ruff_python_parser::{Mode, ParseOptions, lexer, parse_unchecked};
-use ruff_text_size::Ranged;
+use ruff_python_parser::{Mode, ParseOptions, UnsupportedSyntaxErrorKind, lexer, parse_unchecked};
+use ruff_text_size::{Ranged, TextSize};
 use structure_domain::{PythonMinor, RawImport, SourceFacts, Unparseable};
 
 use crate::text::LineIndex;
@@ -27,7 +27,8 @@ const FUTURE_FEATURES: [&str; 10] = [
     "annotations",
 ];
 
-/// `version` 이 있으면 그 버전에 없는 문법도 오류로 본다.
+/// `version` 의 문법으로 읽는다. 그 버전에 없는 문법은 오류다.
+/// 버전이 없으면 해석기가 아는 가장 새 문법으로 읽는다. Python 판이 `ast.parse` 를 버전 없이 부르는 것과 같다(기준 CPython 3.15).
 pub(crate) fn facts(source: &str, version: Option<PythonMinor>) -> Result<SourceFacts, Unparseable> {
     // CPython 은 NUL 이 든 소스를 줄 번호 없이 거절한다. ruff 는 주석 안의 NUL 을 통과시킨다.
     if source.contains('\0') {
@@ -37,30 +38,41 @@ pub(crate) fn facts(source: &str, version: Option<PythonMinor>) -> Result<Source
     if let Some((offset, message)) = too_deep(source) {
         return Err(unparseable(lines.line_of(offset), message));
     }
-    let mut options = ParseOptions::from(Mode::Module);
-    if let Some(version) = version {
-        options = options.with_target_version(PythonVersion {
-            major: 3,
-            minor: version.get(),
-        });
-    }
-    let parsed = parse_unchecked(source, options);
+    let minor = version.map_or(PythonMinor::MAX, PythonMinor::get);
+    let options = |minor| ParseOptions::from(Mode::Module).with_target_version(PythonVersion { major: 3, minor });
+    let parsed = parse_unchecked(source, options(minor));
+    // 3.8 에 없어진 문법(`f((a)=1)`)은 대상이 3.7 이어도 오류다. CPython 은 `feature_version` 이 무엇이든 지금 문법에 없는 것을 읽지 않는다.
+    let removed: Vec<_> = if minor < 8 {
+        parse_unchecked(source, options(PythonMinor::MAX))
+            .unsupported_syntax_errors()
+            .iter()
+            .filter(|e| e.kind == UnsupportedSyntaxErrorKind::ParenthesizedKeywordArgumentName)
+            .map(|e| (e.range().start(), e.to_string()))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let syntax = parsed.errors().iter().map(|e| (e.range().start(), e.error.to_string()));
     let unsupported = parsed
         .unsupported_syntax_errors()
         .iter()
-        .filter(|_| version.is_some())
         .map(|e| (e.range().start(), e.to_string()));
-    if let Some((offset, message)) = syntax.chain(unsupported).min_by_key(|(offset, _)| *offset) {
+    if let Some((offset, message)) = syntax.chain(unsupported).chain(removed).min_by_key(|(offset, _)| *offset) {
         return Err(unparseable(lines.line_of(offset.to_usize()), message));
     }
     let mut collector = Collector {
         lines,
         found: Vec::new(),
         bad_future: None,
+        minor,
+        tokens: parsed.tokens(),
+        missed: None,
     };
     if let Mod::Module(module) = parsed.syntax() {
         collector.visit_body(&module.body);
+    }
+    if let Some((offset, message)) = collector.missed {
+        return Err(unparseable(collector.lines.line_of(offset.to_usize()), message));
     }
     if let Some((line, name)) = collector.bad_future {
         return Err(unparseable(line, format!("future feature {name} is not defined")));
@@ -108,18 +120,65 @@ fn too_deep(source: &str) -> Option<(usize, String)> {
     }
 }
 
-struct Collector {
+struct Collector<'a> {
     lines: LineIndex,
     found: Vec<RawImport>,
     bad_future: Option<(u32, String)>,
+    minor: u8,
+    tokens: &'a Tokens,
+    /// CPython 은 거절하는데 ruff 의 해석기가 오류로 내지 않는 문법 가운데 가장 앞의 것.
+    missed: Option<(TextSize, &'static str)>,
+}
+
+impl Collector<'_> {
+    fn miss(&mut self, at: TextSize, message: &'static str) {
+        if self.missed.is_none_or(|(first, _)| at < first) {
+            self.missed = Some((at, message));
+        }
+    }
+
+    /// ruff_python_parser 0.0.25 가 받아들이는 것을 CPython 3.15.0 의 `ast.parse` 와 맞춘다.
+    /// 해석기의 시험 자료(resources/)를 두 판에 넣어 Python 판만 거절한 파일에서 나온 목록이다(설계 부록 W).
+    fn check_what_the_parser_misses(&mut self, stmt: &Stmt) {
+        let type_params = match stmt {
+            Stmt::Try(node) if node.handlers.is_empty() && !node.orelse.is_empty() => {
+                let body_end = node.body.last().map_or(node.range.start(), Ranged::end);
+                let at_else = self.tokens.iter().find(|t| t.start() >= body_end && t.kind() == TokenKind::Else);
+                self.miss(at_else.map_or(body_end, Ranged::start), "except 가 없는 try 에 else 가 있다");
+                None
+            }
+            // 앞 줄이 `;` 로 끝나면 해석기가 그 뒤의 match 문을 버전과 견주지 않는다.
+            Stmt::Match(node) if self.minor < 10 => {
+                self.miss(node.range.start(), "match 문은 Python 3.10 부터 쓸 수 있다");
+                None
+            }
+            Stmt::ImportFrom(node)
+                if node.is_lazy && node.level == 0 && node.module.as_ref().is_some_and(|m| m.as_str() == "__future__") =>
+            {
+                self.miss(node.range.start(), "__future__ 는 lazy 로 import 할 수 없다");
+                None
+            }
+            Stmt::FunctionDef(node) => node.type_params.as_deref(),
+            Stmt::ClassDef(node) => node.type_params.as_deref(),
+            Stmt::TypeAlias(node) => node.type_params.as_deref(),
+            _ => None,
+        };
+        // 해석기는 `T = int` 의 기본값만 버전과 견주고 `*Ts = int`, `**P = int` 는 견주지 않는다.
+        if self.minor < 13
+            && let Some(param) = type_params.and_then(|params| params.iter().find(|p| p.default().is_some()))
+        {
+            self.miss(param.range().start(), "타입 매개변수의 기본값은 Python 3.13 부터 쓸 수 있다");
+        }
+    }
 }
 
 fn dotted(name: &str) -> impl Iterator<Item = String> + '_ {
     name.split('.').map(str::to_owned)
 }
 
-impl<'a> StatementVisitor<'a> for Collector {
+impl<'a> StatementVisitor<'a> for Collector<'_> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        self.check_what_the_parser_misses(stmt);
         match stmt {
             Stmt::Import(node) => {
                 let line = self.lines.line_of(node.range.start().to_usize());
@@ -222,6 +281,55 @@ mod tests {
         );
         assert!(imports("from __future__ import annotations\n", None).is_ok());
         assert_eq!(Some(0), imports("# a\0b\n", None).err().map(|e| e.line));
+    }
+
+    /// 23차 리뷰 7번. 기대값은 CPython 3.15.0 의 ast.parse 다(45행의 else 에서 expected 'except' or 'finally' block).
+    #[test]
+    fn a_try_with_else_needs_an_except() {
+        let source = "try:\n    pass\n\n# c\nelse:\n    pass\nfinally:\n    pass\n";
+        for minor in [None, Some(11), Some(15)] {
+            assert_eq!(Some(5), imports(source, minor).err().map(|e| e.line), "{minor:?}");
+        }
+        assert!(imports("try:\n    pass\nexcept E:\n    pass\nelse:\n    pass\nfinally:\n    pass\n", None).is_ok());
+        assert!(imports("try:\n    pass\nfinally:\n    pass\n", None).is_ok());
+        assert_eq!(
+            Some(4),
+            imports(
+                "def f():\n    try:\n        pass\n    else:\n        pass\n    finally:\n        pass\n",
+                None
+            )
+            .err()
+            .map(|e| e.line)
+        );
+    }
+
+    /// 23차 리뷰 6번. Python 판은 버전을 적지 않으면 실행 중인 Python(기준 3.15)의 문법으로 읽는다. 3.8 에 없어진 문법은 오류다.
+    #[test]
+    fn without_a_target_version_the_newest_grammar_is_used() {
+        assert_eq!(Some(1), imports("f((a)=1)\n", None).err().map(|e| e.line));
+        assert_eq!(Some(1), imports("f((a)=1)\n", Some(15)).err().map(|e| e.line));
+        assert_eq!(Some(1), imports("f((a)=1)\n", Some(7)).err().map(|e| e.line));
+        assert!(imports("lazy import os\ntype X[T = int] = int\n", None).is_ok());
+    }
+
+    /// ruff 의 해석기가 대상 버전을 주어도 놓치는 문법. 기대값은 CPython 3.15.0 의 ast.parse(feature_version=...) 다.
+    #[test]
+    fn version_gated_syntax_the_parser_misses_is_an_error() {
+        let after_semicolon = "first();\nmatch (value):\n    case _: pass\n";
+        assert!(imports(after_semicolon, Some(9)).is_err());
+        assert!(imports(after_semicolon, Some(10)).is_ok());
+        for source in [
+            "type X[**P = int] = int\n",
+            "type X[*Ts = int] = int\n",
+            "def f[**P = int](): pass\n",
+            "class C[*Ts = int]: pass\n",
+        ] {
+            assert_eq!(Some(1), imports(source, Some(12)).err().map(|e| e.line), "{source}");
+            assert!(imports(source, Some(13)).is_ok(), "{source}");
+        }
+        let lazy_future = "import os\nlazy from __future__ import annotations\n";
+        assert_eq!(Some(2), imports(lazy_future, None).err().map(|e| e.line));
+        assert_eq!(Some(2), imports(lazy_future, Some(15)).err().map(|e| e.line));
     }
 
     #[test]

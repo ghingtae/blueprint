@@ -82,6 +82,12 @@ jobs:
           STD=$(python3 -c "import sysconfig;print(sysconfig.get_paths()['stdlib'])")
           python3 parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-files 1900 --expect parity/stdlib_expected.toml
           python3 parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-files 1900 --python 3.9 --python 3.11 --python 3.13 --expect parity/stdlib_expected.toml
+      # 해석기(ruff_python_parser)가 받아들이는 것 가운데 CPython 이 거절하는 문법을 찾는 자료다(23차 리뷰 6번, 7번). 해석기를 올리면 여기서 새 놓침이 드러난다.
+      - name: 1층. Python 구문 읽기(해석기의 시험 자료). Rust 판이 Python 판보다 덜 막는 파일이 없어야 한다
+        run: |
+          RUFF=$(cargo metadata --format-version 1 --locked | python3 -c "import json,os,sys;print(next(os.path.dirname(p['manifest_path']) for p in json.load(sys.stdin)['packages'] if p['name']=='ruff_python_parser'))")
+          python3 parity/compare.py --py-corpus "$RUFF/resources" --min-files 400 --not-looser
+          python3 parity/compare.py --py-corpus "$RUFF/resources" --min-files 400 --not-looser --python 3.7 --python 3.8 --python 3.9 --python 3.10 --python 3.11 --python 3.12 --python 3.13 --python 3.14 --python 3.15
       - name: Python 표준 라이브러리 이름 표가 이 Python 의 것과 같은가
         run: python3 scripts/gen_python_stdlib.py --check
       # 시나리오 수는 macOS 가 Linux 보다 둘 많다(대소문자와 정규화를 구분하지 않는 볼륨의 둘은 macOS 에서만 생긴다).

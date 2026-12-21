@@ -46,6 +46,15 @@ class Expected(unittest.TestCase):
         self.assertIn("2", found[0])
 
 
+class NotLooser(unittest.TestCase):
+    def test_only_a_file_the_rust_side_reads_more_leniently_or_differently_fails(self):
+        """23차 6번, 7번. 해석기의 시험 자료에서 Python 판만 거절한 파일이 Rust 판의 놓침이었다."""
+        strict = {"a.py": SAME, "enc.py": SKIPPED, "old.py": "Rust 판만 오류", "bad.py": "둘 다 오류, 줄 번호가 다르다"}
+        self.assertEqual([], compare.looser(strict))
+        loose = strict | {"try.py": "Python 판만 오류", "imp.py": "import 목록이 다르다", "x.py": "읽기 여부가 다르다", "c.py": "Python 판이 예외로 죽는다"}
+        self.assertEqual(["c.py", "imp.py", "try.py", "x.py"], compare.looser(loose))
+
+
 
 class Corpus(unittest.TestCase):
     """6차 리뷰 8번. 말뭉치의 파일을 조회하지 못한 것을 없는 파일로 읽으면, 표에 있는 파일의 차이를 견주지 않고 통과한다."""
