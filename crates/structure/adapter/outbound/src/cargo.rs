@@ -92,17 +92,22 @@ fn workspace_of(crate_dir: &DiskDir, manifest: &Table) -> Result<(DiskDir, Table
             continue;
         }
         let file = dir.join_raw(MANIFEST).file_ends().map_err(|e| e.to_string())?.here;
-        let text = match read_text(&file) {
-            Ok(text) => text,
-            Err(ReadError::Absent) => continue,
-            Err(e) => return Err(format!("{}: {e}", file.as_path().display())),
-        };
+        let text = text_of_confirmed(&file, read_text(&file))?;
         let data = parse(&text).map_err(|e| format!("상위 {} 를 해석하지 못했다: {e}", file.as_path().display()))?;
         if let Some(deps) = deps_of(&data) {
             return Ok((dir, deps));
         }
     }
     Ok((crate_dir.clone(), Table::new()))
+}
+
+/// 방금 있다고 확인한 상위 Cargo.toml 의 글. 그 사이에 사라진 것도 실패다.
+/// 없는 것으로 넘기면 workspace 가 없다고 보고 상속한 path 의존을 조용히 버린다.
+fn text_of_confirmed(file: &DiskFile, read: Result<String, ReadError>) -> Result<String, String> {
+    read.map_err(|e| match e {
+        ReadError::Absent => format!("{}: 있다고 확인한 뒤 읽는 사이에 사라졌다", file.as_path().display()),
+        e => format!("{}: {e}", file.as_path().display()),
+    })
 }
 
 /// 이 의존을 적은 줄. `name = ...`, `name.workspace = true`, `[dependencies.name]` 중 처음 나오는 줄이고 못 찾으면 0 이다.
@@ -188,6 +193,16 @@ mod tests {
             vec![(4, "out".to_owned(), None, false, false)],
             summary(dependencies(&manifest, &[root]).unwrap())
         );
+    }
+
+    /// 3차 리뷰 12번. 있다고 확인한 상위 Cargo.toml 이 읽는 사이에 사라지면 workspace 가 없는 것으로 보고 상속한 path 의존을 버렸다.
+    #[test]
+    fn a_manifest_above_that_vanishes_between_the_check_and_the_read_is_a_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let manifest = crate_at(tmp.path(), "crates/ordering/domain", "[package]\nname = \"x\"\n");
+        let vanished = text_of_confirmed(&manifest, Err(ReadError::Absent));
+        assert!(vanished.is_err_and(|e| e.contains("사라졌다") && e.contains("Cargo.toml")));
+        assert_eq!(Ok("a".to_owned()), text_of_confirmed(&manifest, Ok("a".to_owned())));
     }
 
     /// Python 판은 깨진 상위 Cargo.toml 을 건너뛰고 더 위를 찾았다. cargo 는 이 상태에서 빌드하지 못한다.
