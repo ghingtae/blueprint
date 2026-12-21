@@ -1,0 +1,164 @@
+# 초안이다. 한 번도 돌리지 않았다(설계 design/bcode-rust.md 8절, 11절의 3단계에서 시험판 태그로 확인한다).
+# 소스 태그 src-v* 의 커밋에서만 빌드한다. 리뷰가 끝난 main 의 커밋에 사람이 그 태그를 붙인다.
+# 아직 없는 것: launcher/bcode.sh(선택 스크립트), launcher/windows-selector(32비트 x86 선택기 crate), scripts/verify_release.sh.
+# 셋 다 3단계에서 만든다. 없으면 아래 "3단계 준비물" 단계가 이유를 쓰고 실패한다. 반쯤 된 배포를 내지 않는다.
+name: release
+
+on:
+  push:
+    tags: ["src-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 3단계 준비물이 있는가
+        run: |
+          missing=""
+          for path in launcher/bcode.sh launcher/windows-selector/Cargo.toml scripts/verify_release.sh; do
+            [ -e "$path" ] || missing="$missing $path"
+          done
+          if [ -n "$missing" ]; then
+            echo "배포에 필요한 파일이 없다:$missing" >&2
+            exit 1
+          fi
+      - name: 태그가 main 에 든 커밋인가
+        run: |
+          git fetch --quiet origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+  build:
+    needs: preflight
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest, name: bcode-Darwin-arm64 }
+          - { target: x86_64-apple-darwin, os: macos-latest, name: bcode-Darwin-x86_64 }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, name: bcode-Linux-x86_64 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, name: bcode-Linux-aarch64 }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, name: bcode-Windows-x64.exe }
+          - { target: aarch64-pc-windows-msvc, os: windows-latest, name: bcode-Windows-arm64.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust 도구와 대상
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+      - name: musl 링커
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools
+      - run: cargo build --release --locked -p bcode --target ${{ matrix.target }}
+      - name: 배포 이름으로 옮긴다
+        shell: bash
+        run: |
+          mkdir -p out
+          built="target/${{ matrix.target }}/release/bcode"
+          [ -f "$built.exe" ] && built="$built.exe"
+          cp "$built" "out/${{ matrix.name }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: out/${{ matrix.name }}
+          if-no-files-found: error
+
+  # Windows 에서 장비를 보고 x64 나 ARM64 실행 파일을 고르는 선택기. 32비트 x86 은 두 아키텍처의 Windows 10, 11 에서 모두 돈다.
+  selector:
+    needs: preflight
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust 도구와 대상
+        run: |
+          rustup toolchain install
+          rustup target add i686-pc-windows-msvc
+      - run: cargo build --release --locked --manifest-path launcher/windows-selector/Cargo.toml --target i686-pc-windows-msvc
+      - shell: bash
+        run: mkdir -p out && cp launcher/windows-selector/target/i686-pc-windows-msvc/release/bcode.exe out/bcode.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bcode.exe
+          path: out/bcode.exe
+          if-no-files-found: error
+
+  # Linux 두 대상은 한 번 더 빌드해 해시가 같은지 본다(보조 수단. 주된 보증은 출처 증명이다).
+  reproduce:
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, name: bcode-Linux-x86_64 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, name: bcode-Linux-aarch64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+          sudo apt-get update && sudo apt-get install --yes musl-tools
+      - run: cargo build --release --locked -p bcode --target ${{ matrix.target }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: first
+      - run: cmp "first/${{ matrix.name }}" "target/${{ matrix.target }}/release/bcode"
+
+  publish:
+    needs: [build, selector, reproduce]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: bin
+          merge-multiple: true
+      - name: 선택 스크립트는 리뷰한 원본을 그대로 복사한다
+        run: |
+          cp launcher/bcode.sh bin/bcode
+          chmod +x bin/bcode bin/bcode-Darwin-* bin/bcode-Linux-*
+          ls -l bin
+          [ "$(ls bin | wc -l)" -eq 8 ]
+      - name: bin/ 의 모든 파일에 빌드 출처 증명을 만든다
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: bin/*
+      - name: 배포 트리(부모 없는 커밋)와 배포 태그
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#src-}"
+          (cd bin && sha256sum * > ../SHA256SUMS)
+          # 배포 트리의 마켓플레이스는 자기 자신("./")을 가리킨다. 소스 태그와 다른 값은 이 하나뿐이고 검증이 그것을 확인한다.
+          python3 - <<'PY'
+          import json, pathlib
+          path = pathlib.Path(".claude-plugin/marketplace.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+          for plugin in data["plugins"]:
+              plugin["source"] = "./"
+          path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan "release-$version"
+          git add --force bin
+          git add --all
+          git commit --quiet --message "bcode $version (소스 $GITHUB_REF_NAME, $GITHUB_SHA)"
+          git tag "$version"
+          git push origin "$version"
+          gh release create "$version" bin/* SHA256SUMS --title "bcode $version" --notes "소스 태그 $GITHUB_REF_NAME ($GITHUB_SHA) 에서 빌드했다."
+      - name: 바이너리와 리뷰한 소스의 대응을 확인한다
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/verify_release.sh "${GITHUB_REF_NAME#src-}"
+      # main 의 marketplace.json 이 새 배포 태그와 커밋을 가리키게 하는 PR 은 사람이 verify_release.sh 를 다시 돌려 본 뒤 병합한다(설계 8.4절).
+      # 그 PR 을 여는 단계는 3단계에서 더한다.

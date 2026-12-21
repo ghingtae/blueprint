@@ -4,10 +4,33 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  # Rust 판. Claude Code 가 도는 세 운영체제에서 같은 테스트를 돌린다. unix 전용 테스트(심볼릭 링크, 권한)는 cfg 로 가려져 있다.
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust 도구(rust-toolchain.toml 에 적힌 버전)
+        run: rustup toolchain install
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: bcode 가 bcode 를 검사한다(archcheck.toml, 소스 루트 crates/)
+        run: cargo run --quiet --locked -p bcode -- check
+
+  # Python 판. 4단계에서 지울 때까지 테스트를 계속 돌린다.
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,9 +41,40 @@ jobs:
           node-version: "22"
       - run: npm ci --no-audit --no-fund
       - run: python3 -m unittest discover -s tests -v
-      - name: bcode 가 bcode 를 검사한다(archcheck.toml, 소스 루트 crates/)
+      - name: Python 검사기도 bcode 를 검사한다
         run: python3 archcheck/archcheck.py
-      - name: crate 뼈대가 빌드되는지 확인
+
+  # 두 판의 동등성(설계 9절). Python 은 표준 라이브러리 말뭉치의 승인된 표(parity/stdlib_expected.toml)가 적은 버전으로 고정한다.
+  parity:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15.0"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - name: Rust 도구(rust-toolchain.toml 에 적힌 버전)
+        run: rustup toolchain install
+      - run: cargo build --locked -p bcode
+      - run: cargo build --locked --release -p structure-outbound --example probe
+      - name: 1층. 구문 읽기(fixture)
+        run: python3 parity/compare.py
+      - name: 1층. 구문 읽기(CPython 표준 라이브러리, 버전 지정 없음과 3.9, 3.11, 3.13)
         run: |
-          rustup toolchain install
-          cargo check --workspace --locked
+          STD=$(python3 -c "import sysconfig;print(sysconfig.get_paths()['stdlib'])")
+          python3 parity/compare.py --py-corpus "$STD" --min-files 1900 --expect parity/stdlib_expected.toml
+          python3 parity/compare.py --py-corpus "$STD" --min-files 1900 --python 3.9 --python 3.11 --python 3.13 --expect parity/stdlib_expected.toml
+      - name: 1층. 구문 읽기(typescript/lib)
+        run: python3 parity/compare.py --ts-corpus node_modules/typescript/lib --min-files 100
+      - name: Python 표준 라이브러리 이름 표가 이 Python 의 것과 같은가
+        run: python3 scripts/gen_python_stdlib.py --check
+      # 시나리오는 macOS 에서 235개, Linux 에서 233개다(대소문자와 정규화를 구분하지 않는 볼륨의 둘은 macOS 에서만 생긴다).
+      - name: 3층. CLI 와 훅의 종료 코드, stdout, stderr
+        run: python3 parity/diff_cli.py --min-scenarios 230
