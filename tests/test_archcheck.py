@@ -140,6 +140,23 @@ class CliTest(unittest.TestCase):
         self.assertIn("[A02]", r.stderr)
         self.assertIn("검사하지 못했다", r.stderr)
 
+    def test_a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged(self):
+        """node 가 남기는 글은 넘친 자리에 따라 실행마다 달라 parity/diff_cli.py 가 바이트로 비교하지 못한다. 그 계약을 여기서 본다.
+        Rust 판은 crates/app/tests/check.rs 의 같은 이름 테스트가 같은 것을 본다."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            web = Path(d) / "typescript"
+            shutil.copytree(HERE / "fixtures" / "typescript", web)
+            before = subprocess.run(CLI, cwd=web, capture_output=True)
+            (web / "src/ordering/domain/deep.ts").write_text("x = " + "(" * 200_000 + "1" + ")" * 200_000 + ";\n")
+            after = subprocess.run(CLI, cwd=web, capture_output=True)
+        self.assertEqual((1, b""), (before.returncode, before.stdout), before.stderr.decode())
+        self.assertEqual((1, b""), (after.returncode, after.stdout), after.stderr.decode())
+        gap = "archcheck: 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: ".encode()
+        self.assertTrue(after.stderr.startswith(before.stderr + gap), after.stderr.decode())
+        self.assertEqual(1, after.stderr[len(before.stderr):].count(b"\n"), after.stderr.decode())
+
     def test_missing_config_exits_three(self):
         r = subprocess.run(CLI, cwd="/", capture_output=True, text=True)
         self.assertEqual(3, r.returncode)

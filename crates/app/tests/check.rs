@@ -231,22 +231,27 @@ fn a_chain_a_million_deep_does_not_kill_the_process() -> Check {
 }
 
 /// 컴파일러가 스택을 다 써서 죽는 파일. 그 실행은 실패하고, 파일마다 다시 물어 다른 파일은 판정한다. 통과로 치지 않는다.
+/// node 가 남기는 글은 실행마다 달라 `parity/diff_cli.py` 가 바이트로 비교하지 못한다. Python 판은
+/// `tests/test_archcheck.py` 의 같은 이름 테스트가 같은 것을 본다.
 #[test]
 fn a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged() -> Check {
     let (_tmp, web) = common::copy_fixture("typescript")?;
+    let before = bcode(&web, &[])?;
     let nested = format!("x = {}1{};\n", "(".repeat(200_000), ")".repeat(200_000));
     fs::write(web.join("src/ordering/domain/deep.ts"), nested)?;
-    let output = bcode(&web, &[])?;
-    let shown = stderr(&output);
-    assert_eq!(Some(1), output.status.code(), "{shown}");
-    assert!(
-        shown.contains("archcheck: 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: "),
-        "{shown}"
+    let after = bcode(&web, &[])?;
+    let shown = stderr(&after);
+    assert_eq!(
+        (Some(1), &b""[..]),
+        (before.status.code(), &before.stdout[..]),
+        "{}",
+        stderr(&before)
     );
-    assert!(
-        shown.contains("src/ordering/domain/order.ts:1") && shown.contains("위반 5건"),
-        "{shown}"
-    );
+    assert_eq!((Some(1), &b""[..]), (after.status.code(), &after.stdout[..]), "{shown}");
+    let gap = "archcheck: 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: ".as_bytes();
+    assert!(after.stderr.starts_with(&[&before.stderr[..], gap].concat()), "{shown}");
+    let tail = &after.stderr[before.stderr.len()..];
+    assert_eq!(1, tail.iter().filter(|&&b| b == b'\n').count(), "{shown}");
     Ok(())
 }
 
