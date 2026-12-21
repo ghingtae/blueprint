@@ -1,7 +1,7 @@
 //! 새 레포의 파일을 만든다. 덮어쓰지 않고, 만들다 실패하면 이번에 만든 것을 지운다.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use scaffold_application::port::CreateFailure;
@@ -215,6 +215,17 @@ struct MadeFile {
     identity: Option<identity::Identity>,
     /// 만들 때 연 파일. 열어 두는 동안은 파일시스템이 이 파일의 번호를 다른 파일에 다시 쓰지 않는다.
     open: File,
+    /// 이 파일에 쓰려던 내용. 되돌릴 때 파일의 내용이 이것(쓰다 실패했으면 그 앞부분)이 아니면 다른 작업자가 저장한 것이라 지우지 않는다.
+    content: Vec<u8>,
+}
+
+impl MadeFile {
+    /// 파일에 든 것이 이번 실행이 쓴 것뿐인가. 읽지 못했으면 아니라고 본다.
+    fn holds_only_what_was_written(&mut self) -> bool {
+        let mut now = Vec::new();
+        let read = self.open.seek(SeekFrom::Start(0)).and_then(|_| self.open.read_to_end(&mut now));
+        read.is_ok() && self.content.starts_with(&now)
+    }
 }
 
 /// 이번 실행이 만든 폴더 하나.
@@ -250,12 +261,13 @@ fn create_one(dir: &Path, path: &Path, content: &[u8], made: &mut Made) -> io::R
     if let Some(parent) = path.parent() {
         made.create_dirs(dir, parent)?;
     }
-    let open = OpenOptions::new().write(true).create_new(true).open(path)?;
+    let open = OpenOptions::new().read(true).write(true).create_new(true).open(path)?;
     // 만든 사실을 먼저 적는다. 그 뒤의 어느 단계가 실패해도 되돌리기가 이 파일을 빠뜨리지 않는다.
     made.files.push(MadeFile {
         path: path.to_path_buf(),
         identity: None,
         open,
+        content: content.to_vec(),
     });
     let Some(file) = made.files.last_mut() else {
         return Ok(());
@@ -336,17 +348,20 @@ impl Made {
 
     /// 만든 것을 거꾸로 지우고, 남았거나 남았을 수 있는 것의 자리를 돌려준다.
     /// 그 자리의 것이 이번 실행이 만든 것이 아니면(그 사이에 다른 작업자가 바꿔 놓았으면) 건드리지 않고 그 자리를 알린다.
-    /// 만든 것이 다른 이름으로 옮겨져 남아 있기 때문이다.
+    /// 만든 것이 다른 이름으로 옮겨져 남아 있기 때문이다. 만든 파일이라도 다른 작업자가 제자리에서 고쳐 저장했으면 지우지 않고 알린다.
+    /// 내용을 확인한 뒤 지우기 전에 저장된 것은 가리지 못한다. 확인과 지우기를 한 번에 하는 호출이 운영체제에 없다.
     fn undo(self) -> Vec<PathBuf> {
         let mut left = Vec::new();
-        for MadeFile { path, identity, open } in self.files.into_iter().rev() {
+        for mut file in self.files.into_iter().rev() {
+            let unchanged = file.holds_only_what_was_written();
+            let MadeFile { path, identity, open, .. } = file;
             // 만들 때의 신원은 여기서 놓는다. Windows 에서는 그것도 파일을 열어 두고 있다.
             let still_ours = match (identity::at(&path, Kind::File), identity) {
                 (Ok(now), Some(made)) => now.is_some_and(|now| now == made),
                 (Err(e), _) if e.kind() == io::ErrorKind::NotFound && identity::is_deleted(&open) => continue,
                 (Ok(_) | Err(_), _) => false,
             };
-            if !(still_ours && identity::remove_file(&path, open)) {
+            if !(still_ours && unchanged && identity::remove_file(&path, open)) {
                 left.push(path);
             }
         }
@@ -416,6 +431,42 @@ mod tests {
             left,
             "옮겨진 파일의 자리와, 남의 파일이 들어 지우지 못한 폴더를 알린다"
         );
+        Ok(())
+    }
+
+    /// 23차 리뷰 9번. 만든 파일을 다른 작업자가 제자리에서 고쳐 저장하면 파일의 신원은 그대로다. 내용이 바뀐 파일은 지우지 않는다.
+    #[test]
+    fn undo_leaves_a_file_that_someone_else_saved_over_in_place() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (edited, appended, untouched) = (
+            tmp.path().join("edited.md"),
+            tmp.path().join("appended.md"),
+            tmp.path().join("untouched.md"),
+        );
+        let mut made = Made::default();
+        for path in [&edited, &appended, &untouched] {
+            create_one(tmp.path(), path, b"ours", &mut made)?;
+        }
+        fs::write(&edited, "다른 작업자의 저장")?;
+        OpenOptions::new().append(true).open(&appended)?.write_all(b" and theirs")?;
+        let left = made.undo();
+        assert_eq!("다른 작업자의 저장", fs::read_to_string(&edited)?);
+        assert_eq!("ours and theirs", fs::read_to_string(&appended)?);
+        assert!(!untouched.exists(), "만든 그대로인 파일은 지운다");
+        assert_eq!(vec![appended, edited], left, "남긴 파일의 자리를 알린다");
+        Ok(())
+    }
+
+    /// 쓰다가 실패한 파일에는 쓰려던 내용의 앞부분만 있다. 그것은 이번 실행이 쓴 것이므로 지운다.
+    #[test]
+    fn undo_removes_a_file_that_holds_only_the_start_of_what_was_being_written() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("partial.md");
+        let mut made = Made::default();
+        create_one(tmp.path(), &path, b"ours", &mut made)?;
+        OpenOptions::new().write(true).open(&path)?.set_len(2)?;
+        assert!(made.undo().is_empty());
+        assert!(!path.exists());
         Ok(())
     }
 
@@ -625,6 +676,7 @@ mod tests {
                 path: path.clone(),
                 identity: None,
                 open: File::create(&path)?,
+                content: Vec::new(),
             }],
             dirs: Vec::new(),
         };
