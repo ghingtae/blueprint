@@ -10,8 +10,11 @@
 tsc 는 JSDoc 안의 타입 식에서 식을, 식 안의 함수 본문에서 문장을 읽으므로(설계 7.4절) 주석의 절반은 본문을 그런 자리에 넣는다.
 이름을 이스케이프로 적은 코드도 같은 수만큼 만들어 .ts, .js 파일로 읽는다. Rust 판은 그런 파일을 읽지 않고 막는다(설계 7.3절). 이스케이프가 든 파일을
 Rust 판이 막지 않았으면 tsc 가 그 파일을 어떻게 읽든 실패다. 이스케이프가 하나도 안 든 파일은 tsc 와 같은 의존을 읽어야 하고, tsc 가 진단을 냈는데 Rust 판이 읽었으면 놓친 것으로 센다.
-`/` 의 읽기가 앞 문맥에 달린 코드와 HTML 주석 표시가 든 코드도 같은 수만큼 만들어 여섯 확장자로 읽는다(설계 7.3절). Rust 판이 막거나, 막지 않았으면
-tsc 가 읽은 의존과 빈 catch 가 모두 있어야 한다. tsc 만 진단을 낸 파일은 세어 찍고 실패로 치지 않는다.
+두 파서가 다르게 읽는 코드(`/` 가 정규식인가 나눗셈인가, JSX 의 글, 타입 인자, HTML 주석 표시)도 같은 수만큼 만들어 일곱 확장자로 읽는다(설계 7.3절).
+Rust 판은 그런 파일을 막지 않고 원문에서 의존을 다시 찾는다. tsc 가 진단 없이 읽은 의존은 Rust 판에 모두 있어야 하고, 빈 catch 는 `catch [(...)] {}` 꼴이면 있어야 한다.
+tsc 만 진단을 낸 파일은 Rust 판이 덜 막는 쪽이다(예외 분류 `oxc-looser`). 실패로 치지 않고 진단 문장별로 세어 찍는다. 수가 늘었는지는 사람이 본다.
+import, export, require 문장을 낱말로 갈라 사이에 공백과 주석을 끼운 코드도 같은 수만큼 만든다. 원문 읽기는 모듈 이름 앞의 글이 어떤 꼴인지에 기댄다(`raw_scan.rs`).
+tsc 가 진단 없이 읽은 의존이 Rust 판에 없으면 실패다.
 같은 주석을 .ts, .js, .tsx 파일로 한 번씩 읽는다. tsc 가 읽은 (줄, 모듈)은 Rust 판에 같은 수만큼 있어야 한다.
 같은 줄에 같은 모듈이 두 번 나오면 둘 다 있어야 한다. Rust 만 더 읽은 것은 실패가 아니다.
 주석 뒤에는 늘 `let x;` 를 둔다. tsc 가 주석을 한 번만 붙이는 자리다. 여러 노드에 붙는 자리(`x => 0;`)에서는 tsc 가 같은 의존을 붙은 수만큼
@@ -118,18 +121,22 @@ SLASH_ATOMS = [
     "x =", "if (x)", "while (x)", "for (;;)", "for (x of", "do x; while (x)", "return", "typeof", "void", "case", "else", "in", "new", "as any", "satisfies T",
     "function f() {", "async function f() {", "function* g() {", "class C {", "static", "import 'm5';", "export {};", "try {} catch {}", "<a>", "</a>", "\n", "\n", " ", " ",
 ]
-SLASH_EXTS = ("ts", "js", "mjs", "cts", "tsx", "jsx")
+SLASH_EXTS = ("ts", "js", "mjs", "mts", "cts", "tsx", "jsx")
 # 조각을 무작위로 이으면 거의 모두 문법 오류다. 대부분은 `앞 문맥` `/ 가 든 글` `뒤` 를 틀에 넣어 만든다.
 SLASH_BEFORE = [
     "await", "await !", "await -", "yield", "yield !", "x", "a<b>", "f<T>", "x =", "x = !", "x = !!", "if (x)", "if (x) !", "while (x)", "for (;;)", "do x; while (x)", "x.if (a)",
     "x = y!", "x = y!!", "x = (y)!", "x = y++", "x = y--", "x\n++", "x = {}", "x = {}\n", "function f() {}\n", "{}\n", "x = a <", "x = a >", "x = a >>", "return", "x = typeof",
     "x = void", "x = (a)", "x = [a]", "for (x of", "x = () =>", "x = a ?", "x = a ? b :", "(", "x = a as any", "x = a in", "label:", "x = this", "x = 's'", "x = `a`", "x = `${",
-    "let", "of", "async", "static", "x = a,", "x = a &&", "x = 0", "case", "else", "new", "x = a satisfies T", "x = <T>", "x = <a>", "x = <a b={", "type", "x = <a b={x} />;\\n", "x = <a b={x} />",
+    "let", "of", "async", "static", "x = a,", "x = a &&", "x = 0", "case", "else", "new", "x = a satisfies T", "x = <T>", "x = <a>", "x = <a b={", "type", "x = <a b={x} />;\n", "x = <a b={x} />",
+    # 12차 리뷰 1, 2, 3번. 문장 하나가 올 자리의 let 과 줄 끝, JSX 의 글, 타입 인자 안의 await.
+    "if (x) let\ny\n", "if (x) let\ny!\n", "if (x) let\ny: (T)\n", "while (a) let\nx\n", "await 0; await <X>", "await 0; await <X> x++", "await 0; await <X> x--", "x = require<await[T]>('m7')",
 ]
 SLASH_TEXT = [
     "/a/g", "/require('m1')/g", "/ require('m1') / g", "/`/ + `+ require('m1') +`+ /`/g", "/require(/ / (1,\n'm1')/g", "/[/]/.test(require('m1')) / 2", "/ 2", "/= 2",
     "/'/ + require('m1') + /'/g", "/function(){try{}catch{}}/g", "/import('m1')/g", "/require/*c*/('m1') / g", "/x/ + require('m1')", "/a/.test(b) / require('m1')",
     "/[/** @type {import('m1')} */(x)]/g", "/\\u0072equire('m1')/g", "/a/g / /b/g", "/ /a/g", "/ x / /a/g", "/* c */ / 2", "/a/ // c\n",
+    "/require('m1')/g // </X>", "/import a from 'm1'/g", "/'/ + (() => { try {} catch {} })() + /'/g", "/x/ + (() => { try { f() } catch (e) { /* c */ } })() + /x/g", "/ require<await[T]>('m1') / 2",
+    "/`/ + `\n// ` + require('m1') + `\n` + /`/g", "/'/; import 'm1' /'/g",
 ]
 SLASH_AFTER = ["", "", ";", ")", "}", "}`", "}>;", " / 2", ".x", "\n/b/g", "\n/ 2", ": 1", ") {}", "; require('m2')", "\nrequire('m2')"]
 SLASH_AROUND = [
@@ -143,6 +150,43 @@ def slash_code(rng: random.Random) -> str:
         return " ".join(rng.choice(SLASH_ATOMS) for _ in range(rng.randint(2, 8))) + "\n"
     text = f"{rng.choice(SLASH_BEFORE)} {rng.choice(SLASH_TEXT)}{rng.choice(SLASH_AFTER)}"
     return rng.choice(SLASH_AROUND).format(text) + "\n"
+
+
+# 모듈을 읽는 문장을 낱말로 가른 것. 낱말 사이에 공백과 주석을 끼운다. {m} 은 모듈 이름의 문자열, {n} 은 이름이다.
+STATEMENTS = [
+    "import {m}", "import {n} from {m}", "import type {n} from {m}", "import {n} , {{ {n} }} from {m}", "import {n} , * as {n} from {m}", "import * as {n} from {m}",
+    "import defer * as {n} from {m}", "import {{ {n} as {n} , 's1' as {n} }} from {m}", "import {{ type {n} }} from {m}", "import type {{ {n} }} from {m}", "import {{ }} from {m}",
+    "export * from {m}", "export * as {n} from {m}", "export * as 's2' from {m}", "export {{ {n} }} from {m}", "export {{ {n} as 's3' }} from {m}", "export type {{ {n} }} from {m}",
+    "export type * from {m}", "export type * as {n} from {m}", "import {n} = require ( {m} )", "export import {n} = require ( {m} )", "import type {n} = require ( {m} )",
+    "x = require ( {m} )", "x = require ?. ( {m} )", "x = require < T > ( {m} )", "x = require ?. < T > ( {m} )", "x = require < {{ a : 's4' }} > ( {m} )", "x = import ( {m} )",
+    "x = await import ( {m} )", "type X = import ( {m} )", "type X = typeof import ( {m} ) . y", "x = import ( {m} , {{ with : {{ type : 's5' }} }} )", "import {n} from {m} with {{ type : 's6' }}",
+    "x = [ ... require ( {m} ) ]", "x = f ( require ( {m} ) , 's7' )", "x = new require ( {m} )", "x = import . meta", "x = import . defer ( {m} )", "x = y . require ( {m} )",
+    "x = ( require ) ( {m} )", "x = require ( ( {m} ) )", "x = require ( {m} + y )", "x = require ! ( {m} )", "x = {n} ( {m} )", "x = {{ from : {m} , import : 's8' }}", "x = {n} < T > ( {m} )",
+]
+STATEMENT_NAMES = ["a", "from", "type", "as", "defer", "of", "require", "async", "x1", "$", "default"]
+STATEMENT_MODULES = ["'m1'", '"m1"', "`m1`", "'m\\u0031'", "'@a/m1'"]
+STATEMENT_GAPS = [" ", " ", " ", "", "\n", "\t", "\u00a0", " /* c */ ", " // c\n", " /* ' */ ", " // \"\n", " /** @type {X} */ ", " /* from 'no' */ ", "\n// import 'no'\n", " /* ( */ ", "/**/", "\r\n", "\u2028"]
+STATEMENT_BEFORE = [
+    "", "", "", "x;", "x\n", "'use strict'\n", "'use strict';", "{ ", "if (x) ", "/* c */", "label: ", "function f() {}\n", "`t`\n", "x = 1 /*\n*/", "// c\n", "x = `\n// `; ", "x = `\n/* `; ",
+    "x = 'from'; ", "x = \"import\"\n", "x = y\n", "x = y; // '\n", "x = '/**';\n", "x = 1; /** @type {'a'} */ ", "#!/usr/bin/env node\n",
+]
+STATEMENT_EXTS = ("ts", "js", "mts", "tsx")
+
+
+def statement_code(rng: random.Random) -> str:
+    out = []
+    for _ in range(rng.randint(1, 3)):
+        words = rng.choice(STATEMENTS).split(" ")
+        if rng.random() < 0.08:
+            words.pop(rng.randrange(len(words)))
+        text = "".join(word + rng.choice(STATEMENT_GAPS) for word in words)
+        text = text.replace("{{", "{").replace("}}", "}")
+        while "{n}" in text:
+            text = text.replace("{n}", rng.choice(STATEMENT_NAMES), 1)
+        while "{m}" in text:
+            text = text.replace("{m}", rng.choice(STATEMENT_MODULES), 1)
+        out.append(rng.choice(STATEMENT_BEFORE) + text + rng.choice([";", "\n", ";\n", " }\n"]))
+    return "".join(out) + "\n"
 
 
 def body(rng: random.Random) -> str:
@@ -178,6 +222,13 @@ def rust(binary: Path, paths: list[Path]) -> dict:
     return json.loads(r.stdout)
 
 
+def folder_of(tmp: str, kind: str, n: int) -> Path:
+    """폴더 하나에 파일을 많이 두면 경로를 디스크 표기로 푸는 일이 파일 수의 제곱으로 느려진다. 종류마다 백 개씩 나눠 둔다."""
+    folder = Path(tmp) / f"{kind}{n // 100}"
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
 def lost(want: list, got: list) -> list:
     """`want` 에 있는데 `got` 에 그만큼 없는 것. 같은 것이 두 번 있으면 두 번 있어야 한다."""
     have = Counter(json.dumps(item) for item in got)
@@ -207,9 +258,7 @@ def main() -> int:
         with tempfile.TemporaryDirectory() as tmp:
             paths = []
             for n, text in enumerate(bodies):
-                # 폴더 하나에 파일을 많이 두면 경로를 디스크 표기로 푸는 일이 파일 수의 제곱으로 느려진다.
-                folder = Path(tmp) / f"d{n // 200}"
-                folder.mkdir(exist_ok=True)
+                folder = folder_of(tmp, "c", n)
                 for ext in ("ts", "js", "tsx"):
                     path = folder / f"c{n}.{ext}"
                     path.write_text(f"/** {text} */\nlet x;\n", encoding="utf-8", newline="")
@@ -217,13 +266,19 @@ def main() -> int:
             codes = [code(rng) for _ in range(a.count)]
             for n, text in enumerate(codes):
                 for ext in ("ts", "js"):
-                    path = Path(tmp) / f"d{n // 200}" / f"k{n}.{ext}"
+                    path = folder_of(tmp, "k", n) / f"k{n}.{ext}"
                     path.write_text(text, encoding="utf-8", newline="")
                     paths.append(path)
             slashes = [slash_code(rng) for _ in range(a.count)]
             for n, text in enumerate(slashes):
                 for ext in SLASH_EXTS:
-                    path = Path(tmp) / f"d{n // 200}" / f"s{n}.{ext}"
+                    path = folder_of(tmp, "s", n) / f"s{n}.{ext}"
+                    path.write_text(text, encoding="utf-8", newline="")
+                    paths.append(path)
+            statements = [statement_code(rng) for _ in range(a.count)]
+            for n, text in enumerate(statements):
+                for ext in STATEMENT_EXTS:
+                    path = folder_of(tmp, "t", n) / f"t{n}.{ext}"
                     path.write_text(text, encoding="utf-8", newline="")
                     paths.append(path)
             want, got = typescript(paths), rust(a.bin, paths)
@@ -231,8 +286,9 @@ def main() -> int:
         missed = []
         catch_samples = []
         code_files = code_refused = code_only_rust = 0
-        slash_files = slash_refused = slash_only_rust = slash_read = slash_only_tsc_refused = 0
-        slash_samples = []
+        slash_files = slash_refused = slash_only_rust = slash_read = slash_only_tsc_refused = slash_with_imports = 0
+        only_tsc_refused = Counter()
+        statement_files = statement_refused = statement_read = statement_with_imports = statement_more = 0
         for path in paths:
             w, g = want[str(path)], got[str(path)]
             if path.name.startswith("k"):
@@ -251,8 +307,9 @@ def main() -> int:
                     missed.append((path.name, text, gone))
                 continue
             if path.name.startswith("s"):
-                # Rust 판이 막거나, 막지 않았으면 tsc 가 읽은 의존과 빈 catch 가 모두 있어야 한다.
-                # tsc 만 진단을 낸 파일은 세어 찍고 실패로 치지 않는다. Rust 판이 tsc 의 문법 진단을 모두 내지는 않는다(설계 7.3절).
+                # Rust 판은 이 파일들을 막지 않고 원문에서 의존을 다시 찾는다. tsc 가 진단 없이 읽은 의존은 모두 있어야 한다.
+                # 빈 catch 는 `catch [(...)] {}` 꼴만 읽으므로 놓친 수를 따로 센다. 조각 표의 빈 catch 는 모두 그 꼴이라 0 이어야 하고, 아니면 실패다.
+                # tsc 만 진단을 낸 파일은 Rust 판이 덜 막는 쪽이다(oxc-looser). 실패로 치지 않고 진단 문장별로 센다(12차 리뷰 5번).
                 slash_files += 1
                 text = slashes[int(path.stem[1:])]
                 if g.get("error") is not None:
@@ -260,12 +317,26 @@ def main() -> int:
                     slash_only_rust += not w.get("diagnostics")
                 elif w.get("diagnostics"):
                     slash_only_tsc_refused += 1
-                    if len(slash_samples) < 3:
-                        slash_samples.append((path.name, text, w["diagnostics"][:1]))
+                    only_tsc_refused[w["diagnostics"][0][1]] += 1
                 elif gone := lost(w["imports"], g["imports"]) + lost(w["emptyCatches"], g["emptyCatches"]):
                     missed.append((path.name, text, gone))
                 else:
                     slash_read += 1
+                    slash_with_imports += bool(w["imports"] or w["emptyCatches"])
+                continue
+            if path.name.startswith("t"):
+                statement_files += 1
+                text = statements[int(path.stem[1:])]
+                if g.get("error") is not None:
+                    statement_refused += 1
+                elif w.get("diagnostics"):
+                    only_tsc_refused[w["diagnostics"][0][1]] += 1
+                elif gone := lost(w["imports"], g["imports"]):
+                    missed.append((path.name, text, gone))
+                else:
+                    statement_read += 1
+                    statement_with_imports += bool(w["imports"])
+                    statement_more += bool(lost(g["imports"], w["imports"]))
                 continue
             if w.get("diagnostics") or "error" in w:
                 continue
@@ -291,10 +362,13 @@ def main() -> int:
             f"씨앗 {seed}, 파일 {len(paths)}개: tsc 가 진단 없이 읽은 파일 {compared}개(의존이 있는 파일 {with_imports}개, 빈 catch 가 있는 파일 {with_catches}개), "
             f"Rust 가 오류로 막음 {refused}(한도를 넘음 {over_budget}, 짝 없는 서로게이트 {unpaired}), Rust 만 더 읽은 파일 {only_rust}개({extra}건), 놓친 의존 {len(missed)}, 놓친 빈 catch {catches_missed}건. "
             f"이스케이프로 이름을 적은 코드 파일 {code_files}개(Rust 가 오류로 막음 {code_refused}, 그 가운데 tsc 는 진단이 없는 파일 {code_only_rust}). "
-            f"`/` 가 든 코드 파일 {slash_files}개(Rust 가 오류로 막음 {slash_refused}, 그 가운데 tsc 는 진단이 없는 파일 {slash_only_rust}, 두 판이 같이 읽음 {slash_read}, tsc 만 진단을 냄 {slash_only_tsc_refused})"
+            f"두 파서가 다르게 읽는 코드 파일 {slash_files}개(Rust 가 오류로 막음 {slash_refused}, 그 가운데 tsc 는 진단이 없는 파일 {slash_only_rust}, "
+            f"tsc 가 진단 없이 읽은 것이 Rust 에 모두 있음 {slash_read}, 그 가운데 의존이나 빈 catch 가 있는 파일 {slash_with_imports}, tsc 만 진단을 냄 {slash_only_tsc_refused}). "
+            f"낱말 사이에 주석을 끼운 문장 파일 {statement_files}개(Rust 가 오류로 막음 {statement_refused}, tsc 가 진단 없이 읽은 것이 Rust 에 모두 있음 {statement_read}, "
+            f"그 가운데 의존이 있는 파일 {statement_with_imports}, Rust 가 더 읽은 파일 {statement_more})"
         )
-        for name, text, why in slash_samples:
-            print(f"    tsc 만 진단(실패가 아니다) {name} {text!r} {why}")
+        for message, count in only_tsc_refused.most_common(6):
+            print(f"    tsc 만 진단(Rust 가 덜 막는다. 실패가 아니다) {count}개: {message}")
         for name, text in catch_samples:
             print(f"    빈 catch 놓침(실패가 아니다) {name} {text!r}")
         for name, text, gone in missed[:10]:

@@ -59,7 +59,7 @@ RULES = {r["id"]: r for r in tomllib.loads((HARNESS / "rules" / "rules.toml").re
 # 의도된 차이의 분류(설계 9.3절). 여기 없는 분류는 예외로 받지 않는다.
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
-    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-catch", "jsdoc-once", "surrogate-refused", "escaped-name-refused", "slash-context-refused", "html-comment-refused", "jsdoc-too-long", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
+    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-catch", "jsdoc-once", "surrogate-refused", "escaped-name-refused", "text-superset", "jsdoc-too-long", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
     "no-node-needed", "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
 }
 
@@ -377,15 +377,33 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     out.append(check_scenario(sides, "cli:require-written-with-escapes", svc, ["src/ordering/domain/escaped_name.ts"]))
     (svc / "src/ordering/domain/escaped_binding.ts").write_text("export const \\u0061 = 1;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:name-written-with-escapes", svc, ["src/ordering/domain/escaped_binding.ts"]))
-    # 두 파서가 다르게 읽는 꼴 셋(11차 리뷰 1, 2, 4번). `/` 의 읽기가 앞 문맥에 달린 자리와 HTML 주석 표시는 tsc 가 코드로 읽어 의존을 내고
-    # Rust 판은 파일을 해석하지 않는다. tsc 가 이름의 글자로 받지 않는 글자는 두 판이 모두 A12 다.
+    # 두 파서가 다르게 읽는 코드(11차 리뷰 1, 2번, 12차 리뷰 1, 2, 3번). oxc 의 구문 트리에는 없고 tsc 는 읽는 의존이다.
+    # Rust 판은 파일 원문에서 다시 찾아 두 판이 같은 A08 을 낸다(설계 7.3절). 예외가 없어야 한다.
     svc = copy(sandbox, "typescript", "cli-two-readings")
-    (svc / "src/ordering/domain/slash.js").write_text('await /require("pg")/g;\n', encoding="utf-8")
-    out.append(check_scenario(sides, "cli:slash-read-by-context", svc, ["src/ordering/domain/slash.js"]))
-    (svc / "src/ordering/domain/html_comment.ts").write_text('const a = 1 <!-- require("pg").a;\n', encoding="utf-8")
-    out.append(check_scenario(sides, "cli:html-comment", svc, ["src/ordering/domain/html_comment.ts"]))
+    two_readings = {
+        "cli:slash-read-by-context": ("slash.js", 'await /require("pg")/g;\n'),
+        "cli:html-comment": ("html_comment.ts", 'const a = 1 <!-- require("pg").a;\n'),
+        "cli:let-before-a-line-end": ("let_line_end.js", 'if (x) let\ny\n/\'/ + require("pg") + /\'/g;\n'),
+        "cli:jsx-text": ("jsx_text.tsx", 'await 0; await <X> /require("pg")/g // </X>\n'),
+        "cli:await-in-type-arguments": ("type_arguments.mts", 'require<await[T]>("pg") / 2;\n'),
+        "cli:empty-catch-two-readings": ("empty_catch.js", "if (x) let\ny\n/'/ + (() => { try {} catch {} })() + /'/g;\n"),
+    }
+    for scenario, (name, text) in two_readings.items():
+        (svc / "src/ordering/domain" / name).write_text(text, encoding="utf-8")
+        out.append(check_scenario(sides, scenario, svc, [f"src/ordering/domain/{name}"]))
+    # tsc 만 문법 오류로 읽는 코드. `/` 를 tsc 는 정규식의 시작으로, oxc 는 나눗셈으로 읽는다. Rust 판이 덜 막는다(oxc-looser, 12차 리뷰 5번).
+    (svc / "src/ordering/domain/only_tsc_rejects.js").write_text("if (x) let\ny\n/ 2;\n", encoding="utf-8")
+    out.append(check_scenario(sides, "cli:syntax-error-only-tsc-reports", svc, ["src/ordering/domain/only_tsc_rejects.js"]))
+    # 코드의 의존과 빈 catch 는 원문에서도 찾는다. 줄 처음이 아닌 주석과 문자열 안의 것은 Rust 판만 위반으로 낸다(text-superset).
+    # `//` 나 `/*` 로 시작하는 줄의 것은 두 판 모두 읽지 않는다.
+    (svc / "src/ordering/domain/written_in_text.ts").write_text(
+        "// const a = require('pg')\n/* import b from 'pg' */\nexport const c = 1; // 예전에는 require('pg') 를 썼다\nexport const d = 'try { f() } catch (e) {}';\n", encoding="utf-8"
+    )
+    out.append(check_scenario(sides, "cli:dependency-written-in-a-comment-or-string", svc, ["src/ordering/domain/written_in_text.ts"]))
     (svc / "src/ordering/domain/new_letter.ts").write_text("export const a\u1c89 = 1;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:name-letter-tsc-does-not-know", svc, ["src/ordering/domain/new_letter.ts"]))
+    (svc / "src/ordering/domain/new_letter_in_jsdoc.js").write_text("/** @type {A\u1c89} */\nexport const a = 1;\n", encoding="utf-8")
+    out.append(check_scenario(sides, "cli:name-letter-tsc-does-not-know-in-jsdoc", svc, ["src/ordering/domain/new_letter_in_jsdoc.js"]))
     # JavaScript 파일의 JSDoc 주석 하나가 32 KiB 를 넘고 태그가 있으면 Rust 판은 타입 식의 문법을 읽지 않고 A12 로 알린다(10차 리뷰 8번, 설계 7.4절).
     svc = copy(sandbox, "typescript", "cli-jsdoc-long")
     (svc / "src/ordering/domain/long_comment.js").write_text("/**\n" + " * @param {string} a 설명\n" * 1400 + " */\nexport const a = 1;\n", encoding="utf-8")

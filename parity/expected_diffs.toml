@@ -19,9 +19,9 @@
 #   escaped-name-refused  코드 본문에서 이름을 이스케이프로 적은 파일(`\u0061` 꼴)은 읽지 않고 A12 로 알린다. tsc 와 oxc 는 그런 이름을 다르게 읽는다.
 #                     Python 판은 tsc 가 읽은 대로 일부를 막고 일부를 통과시켰다. Rust 판은 전부 막는다.
 #   jsdoc-too-long    JavaScript 파일의 JSDoc 주석 하나가 32 KiB 를 넘고 태그가 있으면 타입 식의 문법을 읽지 않고 A12 로 알린다. Python 판(tsc)은 읽는다.
-#   slash-context-refused  `/` 를 정규식으로 읽을지 나눗셈으로 읽을지가 앞 문맥에 달린 자리가 있는 파일은 읽지 않고 A12 로 알린다(`await /a/g`, `a<b>/c/g`, `}` 뒤의 `/`).
-#                     tsc 와 oxc 는 그 문맥을 다르게 읽을 수 있고, 다르게 읽으면 그 뒤의 글이 통째로 달라진다. Python 판은 tsc 가 읽은 대로 판정했다.
-#   html-comment-refused  oxc 가 HTML 주석으로 버리는 `<!--` 와 줄 머리의 `-->` 가 있는 파일은 읽지 않고 A12 로 알린다. tsc 는 그 글자를 연산자로, 뒤를 코드로 읽는다.
+#   text-superset     코드의 의존과 빈 catch 는 구문 트리에서 읽은 것에 파일 원문에서 찾은 것을 더한다. tsc 와 oxc 가 다르게 읽는 코드에서도 의존을 놓치지 않으려는 것이다.
+#                     원문에서는 모듈 이름 앞의 글(`from`, `import`, `require(`, `import(`)만 보므로 줄 처음이 아닌 주석과 문자열 안의 import, require, 빈 catch 는 Rust 만 위반.
+#   oxc-looser        tsc 만 문법 오류로 읽는 코드. `/` 를 tsc 는 정규식으로, oxc 는 나눗셈으로 읽는 자리 등이다. Python 만 A12. Rust 판이 덜 막는다. 그 파일의 의존은 Rust 판이 읽는다.
 #   git-names-exact   git 의 변경 목록을 -z, --full-name 으로 읽는다. Python 판은 git 이 따옴표로 감싼 이름(한글 등)을 파일로 찾지 못해 건너뛰었다. Rust 만 위반.
 
 [[diff]]
@@ -403,45 +403,68 @@ rust = 1
 because = ["jsdoc-too-long"]
 
 [[diff]]
-scenario = "cli:slash-read-by-context"
+scenario = "cli:syntax-error-only-tsc-reports"
 side = "python-only"
-rule = "A08"
-file = "src/ordering/domain/slash.js"
-detail = "domain 이 외부 라이브러리 pg 를 import 한다"
-line = 1
-class = "slash-context-refused"
-approved = false
-note = "11차 리뷰 1번 뒤 부모 원칙으로 정했다. 두 파서가 다르게 읽을 수 있는 꼴은 흉내 내지 않고 파일을 막는다(설계 7.3절). 사용자 승인을 기다린다"
-
-[[diff]]
-scenario = "cli:slash-read-by-context"
-side = "rust-only"
 rule = "A12"
-file = "src/ordering/domain/slash.js"
+file = "src/ordering/domain/only_tsc_rejects.js"
 detail = "구문을 해석하지 못했다: "
-line = 1
-class = "slash-context-refused"
+line = 3
+class = "oxc-looser"
 approved = false
-note = "11차 리뷰 1번 뒤 부모 원칙으로 정했다. 두 파서가 다르게 읽을 수 있는 꼴은 흉내 내지 않고 파일을 막는다(설계 7.3절). 사용자 승인을 기다린다"
+note = "12차 리뷰 5번. tsc 는 3행의 `/` 를 정규식의 시작으로 읽어 문법 오류를 내고 oxc 는 나눗셈으로 읽는다. Rust 판이 덜 막는다. tsc 의 읽기를 따라 적지 않기로 한 결과다(설계 7.3절). 사용자 승인을 기다린다"
 
 [[diff]]
-scenario = "cli:html-comment"
+scenario = "cli:syntax-error-only-tsc-reports"
 side = "python-only"
-rule = "A08"
-file = "src/ordering/domain/html_comment.ts"
-detail = "domain 이 외부 라이브러리 pg 를 import 한다"
-line = 1
-class = "html-comment-refused"
+rule = "line"
+file = ""
+detail = "archcheck: 위반 1건"
+line = 0
+class = "oxc-looser"
 approved = false
-note = "11차 리뷰 2번 뒤 부모 원칙으로 정했다. 두 파서가 다르게 읽을 수 있는 꼴은 흉내 내지 않고 파일을 막는다(설계 7.3절). 사용자 승인을 기다린다"
+note = "12차 리뷰 5번. 위의 A12 한 건을 센 줄이다. 사용자 승인을 기다린다"
+
+[[exit]]
+scenario = "cli:syntax-error-only-tsc-reports"
+python = 1
+rust = 0
+because = ["oxc-looser"]
 
 [[diff]]
-scenario = "cli:html-comment"
+scenario = "cli:dependency-written-in-a-comment-or-string"
 side = "rust-only"
-rule = "A12"
-file = "src/ordering/domain/html_comment.ts"
-detail = "구문을 해석하지 못했다: "
-line = 1
-class = "html-comment-refused"
+rule = "A08"
+file = "src/ordering/domain/written_in_text.ts"
+detail = "domain 이 외부 라이브러리 pg 를 import 한다"
+line = 3
+class = "text-superset"
 approved = false
-note = "11차 리뷰 2번 뒤 부모 원칙으로 정했다. 두 파서가 다르게 읽을 수 있는 꼴은 흉내 내지 않고 파일을 막는다(설계 7.3절). 사용자 승인을 기다린다"
+note = "12차 리뷰 뒤 부모 결정으로 정했다. 코드의 의존을 파일 원문에서도 찾는다. 문장 뒤에 붙은 주석의 require('pg') 를 Rust 판만 읽는다(설계 7.3절, 열린 결정 18). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:dependency-written-in-a-comment-or-string"
+side = "rust-only"
+rule = "L01"
+file = "src/ordering/domain/written_in_text.ts"
+detail = "비어 있는 catch 가 실패를 삼킨다"
+line = 4
+class = "text-superset"
+approved = false
+note = "12차 리뷰 뒤 부모 결정으로 정했다. 빈 catch 도 파일 원문에서 찾는다. 문자열 값에 적힌 빈 catch 를 Rust 판만 읽는다(설계 7.3절, 열린 결정 18). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:dependency-written-in-a-comment-or-string"
+side = "rust-only"
+rule = "line"
+file = ""
+detail = "archcheck: 위반 2건"
+line = 0
+class = "text-superset"
+approved = false
+note = "12차 리뷰 뒤 부모 결정으로 정했다. 위의 두 건을 센 줄이다. 사용자 승인을 기다린다"
+
+[[exit]]
+scenario = "cli:dependency-written-in-a-comment-or-string"
+python = 0
+rust = 1
+because = ["text-superset"]
