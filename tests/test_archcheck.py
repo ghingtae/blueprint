@@ -155,6 +155,15 @@ class CliTest(unittest.TestCase):
         whole, alone, whole_after, alone_after = [(r.returncode, r.stdout, r.stderr) for r in runs]
         # 크래시 파일이 없으면 기존 위반 다섯 건으로 1, 위반 없는 파일만이면 0 이다. 크래시 파일을 더하면 둘 다 1 이다.
         self.assertEqual((1, b""), whole[:2], whole[2].decode())
+        # 22차 리뷰 8번. 크래시 전의 출력이 기존 위반 다섯 건을 정확히 낸다. 비어 있으면 아래 비교가 아무것도 보지 않는다.
+        expect = tomllib.loads((HERE / "fixtures" / "typescript" / "expect.toml").read_text())["violations"]
+        heads = [line for line in whole[2].decode().splitlines() if line.startswith("위반 [")]
+        self.assertEqual(5, len(expect))
+        self.assertEqual(len(expect), len(heads), whole[2].decode())
+        for rule, path, number in expect:
+            place = f": {path}:{number} " if number else f": {path} "
+            self.assertEqual(1, sum(h.startswith(f"위반 [{rule}] ") and place in h for h in heads), (rule, path, number))
+        self.assertTrue(whole[2].endswith("archcheck: 위반 5건\n".encode()), whole[2].decode())
         self.assertEqual((0, b"", b""), alone)
         gap = "archcheck: 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: ".encode()
         for (code, stdout, stderr), was in ((whole_after, whole[2]), (alone_after, b"")):

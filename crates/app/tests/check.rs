@@ -246,6 +246,25 @@ fn a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged()
     let alone_after = bcode(&web, &[clean, deep])?;
     // 크래시 파일이 없으면 기존 위반 다섯 건으로 1, 위반 없는 파일만이면 0 이다. 크래시 파일을 더하면 둘 다 1 이다.
     assert_eq!((Some(1), &b""[..]), (whole.status.code(), &whole.stdout[..]), "{}", stderr(&whole));
+    // 22차 리뷰 8번. 크래시 전의 출력이 기존 위반 다섯 건(fixture 의 expect.toml)을 정확히 낸다. 비어 있으면 아래 비교가 아무것도 보지 않는다.
+    let existing = [
+        ("A08", "src/ordering/domain/order.ts:1 "),
+        ("A03", "src/ordering/domain/order.ts:2 "),
+        ("A05", "src/ordering/adapter/inbound/CheckoutScreen.tsx:4 "),
+        ("A07", "src/shared/ui/Button.tsx:1 "),
+        ("A02", "src/utils/format.ts "),
+    ];
+    let before = stderr(&whole);
+    let heads: Vec<&str> = before.lines().filter(|l| l.starts_with("위반 [")).collect();
+    assert_eq!(existing.len(), heads.len(), "{before}");
+    for (rule, place) in existing {
+        let found = heads
+            .iter()
+            .filter(|h| h.starts_with(&format!("위반 [{rule}] ")) && h.contains(&format!(": {place}")))
+            .count();
+        assert_eq!(1, found, "{rule} {place}\n{before}");
+    }
+    assert!(before.ends_with("archcheck: 위반 5건\n"), "{before}");
     assert_eq!(
         (Some(0), &b""[..], &b""[..]),
         (alone.status.code(), &alone.stdout[..], &alone.stderr[..])
