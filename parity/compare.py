@@ -192,7 +192,7 @@ def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], ba
 
 
 # fixture 에서 비교하는 파일 수의 하한. fixture 를 더하면 올린다. 한 언어의 자료가 통째로 사라지면 여기서 걸린다.
-FIXTURE_FLOOR = {"python": 39, "typescript": 29}
+FIXTURE_FLOOR = {"python": 39, "typescript": 35}
 
 
 def fixture_files() -> tuple[list[tuple[Path, str | None]], list[Path]]:

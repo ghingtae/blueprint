@@ -25,4 +25,8 @@ violations = [
   ["A03", "src/ordering/domain/jsdocEdge.js", 9],
   ["A12", "src/ordering/domain/badjsdocNextLine.js", 3],
   ["A12", "src/ordering/domain/badjsdocDefault.js", 2],
+  ["A03", "src/ordering/domain/jsdocNested.ts", 1],
+  ["A03", "src/ordering/domain/jsdocNested.ts", 4],
+  ["A12", "src/ordering/domain/badjsdocDot.js", 2],
+  ["A12", "src/ordering/domain/badjsdocParamNextLine.js", 3],
 ]

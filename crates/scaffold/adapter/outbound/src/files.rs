@@ -254,7 +254,8 @@ mod tests {
         let mut made = Made::default();
         create_one(tmp.path(), &ours, b"ours", &mut made)?;
         create_one(tmp.path(), &theirs, b"first", &mut made)?;
-        fs::remove_file(&theirs)?;
+        // 지우지 않고 옮긴다. Windows 는 열린 파일을 지운 이름을 곧바로 다시 쓰지 못할 수 있다.
+        fs::rename(&theirs, tmp.path().join("moved.md"))?;
         fs::write(&theirs, "다른 작업자의 파일")?;
         let left = made.undo();
         assert!(!ours.exists(), "이번 실행이 만든 파일은 지운다");
