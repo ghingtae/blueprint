@@ -290,15 +290,16 @@ class NameNotUtf8(unittest.TestCase):
 class Hook(unittest.TestCase):
     def test_a_path_that_is_not_utf8_reaches_both_sides_as_bytes(self):
         """20차 5번. UTF-8 로 쓸 수 없는 경로가 든 이벤트에서 비교기가 예외로 죽었다."""
-        cwd = os.fsdecode(b"/tmp/\xff")
+        # 이벤트의 경로는 시나리오의 임시 폴더와 겹치지 않아야 한다. Linux 의 임시 폴더는 /tmp 라 "/tmp/\xff" 가 <TMP> 로 바뀌었다.
+        cwd = os.fsdecode(b"/no-such-dir/\xff")
 
         class Echo(diff_cli.Sides):
             def hook(self, side, name):
                 return [sys.executable, "-c", "import sys; sys.stderr.buffer.write(sys.stdin.buffer.read())"]
 
-        scenario = run(diff_cli.hook_scenario(Echo(Path("bcode")), "x", "guard", {"cwd": cwd}, TMP))
+        scenario = run(diff_cli.hook_scenario(Echo(Path("bcode")), "x", "guard", {"cwd": cwd}, TMP / "sandbox"))
         self.assertEqual([], problems(scenario))
-        self.assertEqual(b'{"cwd": "/tmp/\xff"}', scenario.results["rust"].steps[0].stderr)
+        self.assertEqual(b'{"cwd": "/no-such-dir/\xff"}', scenario.results["rust"].steps[0].stderr)
 
 
 class NewService(unittest.TestCase):
