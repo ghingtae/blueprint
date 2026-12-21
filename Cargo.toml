@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/core",
+    "crates/core/types",
     "crates/core/platform",
     "crates/structure/domain",
     "crates/structure/application",
@@ -28,7 +28,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
-core-types = { path = "crates/core" }
+core-types = { path = "crates/core/types" }
 core-platform = { path = "crates/core/platform" }
 structure-domain = { path = "crates/structure/domain" }
 structure-application = { path = "crates/structure/application" }

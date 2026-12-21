@@ -18,7 +18,7 @@ const LANGS: [(&str, &str); 5] = [
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let rules_file = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../../rules/rules.toml");
+    let rules_file = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../../../rules/rules.toml");
     println!("cargo:rerun-if-changed={}", rules_file.display());
     let rules_text = fs::read_to_string(&rules_file)?;
     let data: Table = rules_text.parse()?;
