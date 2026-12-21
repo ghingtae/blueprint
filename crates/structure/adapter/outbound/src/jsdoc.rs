@@ -12,6 +12,8 @@
 //! 공백은 ECMAScript 의 공백이다(U+00A0, U+3000 같은 글자도 든다). 줄 처음의 `*` 는 공백으로 바꿔 두므로
 //! 타입은 태그 다음 줄에서 시작해도 되고 줄을 넘어 이어져도 된다.
 
+use std::cell::Cell;
+
 use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
@@ -78,6 +80,7 @@ pub(crate) fn read(content: &str, base: usize) -> JsDoc {
         bytes: text.as_bytes(),
         base,
         found: JsDoc::default(),
+        unclosed: Default::default(),
     };
     let mut at = 0;
     while let Some((tag_at, name_end)) = reader.next_tag(at, false) {
@@ -131,6 +134,8 @@ struct Reader<'t> {
     bytes: &'t [u8],
     base: usize,
     found: JsDoc,
+    /// 따옴표 종류마다, 닫는 따옴표를 찾지 못한 마지막 탐색이 시작한 곳과 멈춘 곳([`Reader::string_end`]).
+    unclosed: [Cell<(usize, usize)>; 3],
 }
 
 impl<'t> Reader<'t> {
@@ -179,8 +184,17 @@ impl<'t> Reader<'t> {
     }
 
     /// 따옴표에서 시작하는 문자열이 끝나는 위치(닫는 따옴표 다음). 따옴표가 아니거나 같은 줄에서 닫히지 않으면 `None`.
+    ///
+    /// 닫히지 않은 탐색은 시작한 곳과 멈춘 곳을 적어 둔다. 그 사이의 같은 따옴표는 앞 탐색이 `\` 뒤의 글자로 건너뛴 것이고,
+    /// 거기서 시작한 탐색은 앞 탐색과 같은 글자를 밟아 똑같이 닫히지 않는다. 적어 두지 않으면 닫히지 않는 따옴표가 이어진 주석에서
+    /// 따옴표마다 끝까지 다시 읽어, 태그 수까지 곱해 길이의 세제곱이 든다(11차 리뷰 3번).
     fn string_end(&self, at: usize) -> Option<usize> {
         let quote = self.byte(at).filter(|b| is_quote(*b))?;
+        let unclosed = self.unclosed.get(usize::from(quote == b'"') + 2 * usize::from(quote == b'`'))?;
+        let (from, stopped) = unclosed.get();
+        if from < at && at < stopped {
+            return None;
+        }
         let mut i = at + 1;
         while let Some(byte) = self.byte(i) {
             match byte {
@@ -191,6 +205,7 @@ impl<'t> Reader<'t> {
             }
             i += 1;
         }
+        unclosed.set((at, i));
         None
     }
 
@@ -1128,12 +1143,58 @@ mod tests {
             .chain(
                 bare.iter()
                     .map(|piece| format!(" @type Foo{}", piece.repeat((MAX_COMMENT_BYTES - 10) / piece.len()))),
-            );
+            )
+            // 11차 리뷰 3번. 태그 천 개가 닫는 따옴표 하나를 함께 쓰고, 그 뒤로 닫히지 않는 따옴표가 만 개 이어진다.
+            .chain([format!(" {}'{} ", "@arg x \\' ".repeat(1000), "\\'".repeat(11_382))]);
         for comment in comments {
             assert!(comment.len() <= MAX_COMMENT_BYTES && comment.len() > MAX_COMMENT_BYTES - 16);
             let started = std::time::Instant::now();
             read(&comment, 0);
             assert!(started.elapsed() < limit, "{:?}: {:?}", &comment[..24], started.elapsed());
+        }
+    }
+
+    /// 한도 길이의 느린 꼴을 찾는 탐색이다. 위 테스트의 꼴은 여기서 골랐다. 조각 하나를 되풀이한 주석, 거기에 닫는 글자를 붙인 주석,
+    /// 앞 조각을 되풀이하고 닫는 글자 뒤에 꼬리 조각을 되풀이한 주석(11차 리뷰 3번의 꼴)을 재서 느린 것부터 찍는다.
+    /// `cargo test --release -p structure-outbound slow_shapes -- --ignored --nocapture`
+    #[test]
+    #[ignore = "탐색 도구다. 수 분이 걸린다"]
+    #[rustfmt::skip]
+    fn slow_shapes_at_the_limit() {
+        const PIECES: &[&str] = &[
+            "@param x ", "@type { ", "@x { ", "@param x '", "@x {'{' ", "@satisfies ", "@returns {a} {", "@param [x ", "@x {'{\" ", "@x {`{' {\"", "@x { it's ",
+            "{@link ", "@param x {", "@param x \\' ", "@arg x \\\" ", "@arg x \\` ", "@a{", "@a'", "@a`", "@a\"", "@a{'", "@a{`", "@a[", "@type `", "@type '", "@type {'", "@type {`",
+            "@type {{", "@type (", "@type <", "@type x<", "@param [", "@param ['", "@param [`", "@param a{", "@param a {`", "@import {", "@import '", "@import `",
+            "@import from `", "@import {'", "@type {\\`", "@a{\\'", "@a{\\`", "@type \\'", "@enum {", "@extends A<", "@extends A.", "@type A.\n", "@this (", "@type {(",
+            "@type {a|", "@type a|", "@type {a} {", "@typedef {", "@template {", "@type typeof ", "@type keyof ", "@type a extends b ? ", "@param [a='", "@param [a=`",
+            "@param [a=[", "@a {\\", "@a `\\",
+        ];
+        const CLOSERS: &[&str] = &["'", "\"", "`", "}", "]", "}}", "'}", "`}", "']"];
+        const TAILS: &[&str] = &["\\'", "\\\"", "\\`", "'", "\"", "`", "{", "[", "{'", "{`", "\\'\n", "' ", "@a{", "@a'", "@a`", "{@link "];
+        let mut rows = Vec::new();
+        let mut time = |label: String, comment: String| {
+            assert!(comment.len() <= MAX_COMMENT_BYTES, "{label}");
+            let started = std::time::Instant::now();
+            read(&comment, 0);
+            rows.push((started.elapsed(), label));
+        };
+        for piece in PIECES {
+            time(format!("{piece:?}"), format!(" {}", piece.repeat((MAX_COMMENT_BYTES - 1) / piece.len())));
+            for closer in CLOSERS {
+                time(format!("{piece:?}+{closer:?}"), format!(" {}{closer}", piece.repeat((MAX_COMMENT_BYTES - 4) / piece.len())));
+                for tail in TAILS {
+                    // 앞 조각이 a 번, 꼬리가 b 번이면 세제곱 꼴의 일은 a·b² 에 비례한다. 길이의 3분의 1을 앞에 주면 가장 크다. 절반씩도 잰다.
+                    for head_share in [3, 2] {
+                        let head = piece.repeat(MAX_COMMENT_BYTES / head_share / piece.len());
+                        let tail_count = (MAX_COMMENT_BYTES - 4 - head.len()) / tail.len();
+                        time(format!("{piece:?}+{closer:?}+{tail:?} 1/{head_share}"), format!(" {head}{closer}{}", tail.repeat(tail_count)));
+                    }
+                }
+            }
+        }
+        rows.sort();
+        for (elapsed, label) in rows.iter().rev().take(15) {
+            eprintln!("{elapsed:?} {label}");
         }
     }
 
