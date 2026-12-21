@@ -533,11 +533,12 @@ impl<'t> Reader<'t> {
         before.rsplit(|c: char| !is_identifier_part(c)).next().unwrap_or_default()
     }
 
-    /// `start..end` 가 `void` 같은 낱말로 끝나는가. 그 뒤의 `.` 은 이름을 잇지 않는다. 점 뒤에 적은 것은(`Foo.void`) 이름이라 잇는다.
+    /// `start..end` 가 `void` 같은 낱말로 끝나는가. 그 뒤의 `.` 은 이름을 잇지 않는다. 점 뒤와 `typeof` 뒤에 적은 것은(`Foo.void`, `typeof this`) 이름이라 잇는다.
     fn ends_in_a_type_word(&self, start: usize, end: usize) -> bool {
         let name = self.name_before(start, end);
-        let after_a_dot = self.slice(start, end - name.len()).trim_end_matches(is_space).ends_with('.');
-        TYPES_NEVER_A_NAME.contains(&name) && !after_a_dot
+        let before = self.slice(start, end - name.len()).trim_end_matches(is_space);
+        let after_typeof = before.rsplit(|c: char| !is_identifier_part(c)).next() == Some("typeof");
+        TYPES_NEVER_A_NAME.contains(&name) && !before.ends_with('.') && !after_typeof
     }
 }
 
@@ -970,6 +971,11 @@ mod tests {
             " @type object . ",
             " @type Foo.string . ",
             " @type Foo. void . ",
+            // 10차 리뷰 9번. `typeof` 뒤는 이름이라 다섯 낱말도 `.` 이 잇는다.
+            " @type typeof this. ",
+            " @type typeof this. x | ",
+            " @type typeof void. x | ",
+            " @type keyof typeof this. ",
         ] {
             assert!(has_error(broken), "{broken}");
         }
@@ -979,6 +985,9 @@ mod tests {
             " @type null . x | ",
             " @type true . x | ",
             " @type this . x | ",
+            " @type typeof this. x ",
+            " @type typeof this. 설명 ",
+            " @type xtypeof this. ",
         ] {
             assert!(!has_error(fine), "{fine}");
         }
