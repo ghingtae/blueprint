@@ -19,6 +19,9 @@
 #   escaped-name-refused  코드 본문에서 이름을 이스케이프로 적은 파일(`\u0061` 꼴)은 읽지 않고 A12 로 알린다. tsc 와 oxc 는 그런 이름을 다르게 읽는다.
 #                     Python 판은 tsc 가 읽은 대로 일부를 막고 일부를 통과시켰다. Rust 판은 전부 막는다.
 #   jsdoc-too-long    JavaScript 파일의 JSDoc 주석 하나가 32 KiB 를 넘고 태그가 있으면 타입 식의 문법을 읽지 않고 A12 로 알린다. Python 판(tsc)은 읽는다.
+#   slash-context-refused  `/` 를 정규식으로 읽을지 나눗셈으로 읽을지가 앞 문맥에 달린 자리가 있는 파일은 읽지 않고 A12 로 알린다(`await /a/g`, `a<b>/c/g`, `}` 뒤의 `/`).
+#                     tsc 와 oxc 는 그 문맥을 다르게 읽을 수 있고, 다르게 읽으면 그 뒤의 글이 통째로 달라진다. Python 판은 tsc 가 읽은 대로 판정했다.
+#   html-comment-refused  oxc 가 HTML 주석으로 버리는 `<!--` 와 줄 머리의 `-->` 가 있는 파일은 읽지 않고 A12 로 알린다. tsc 는 그 글자를 연산자로, 뒤를 코드로 읽는다.
 #   git-names-exact   git 의 변경 목록을 -z, --full-name 으로 읽는다. Python 판은 git 이 따옴표로 감싼 이름(한글 등)을 파일로 찾지 못해 건너뛰었다. Rust 만 위반.
 
 [[diff]]
@@ -398,3 +401,47 @@ scenario = "cli:jsdoc-comment-past-the-limit"
 python = 0
 rust = 1
 because = ["jsdoc-too-long"]
+
+[[diff]]
+scenario = "cli:slash-read-by-context"
+side = "python-only"
+rule = "A08"
+file = "src/ordering/domain/slash.js"
+detail = "domain 이 외부 라이브러리 pg 를 import 한다"
+line = 1
+class = "slash-context-refused"
+approved = false
+note = "11차 리뷰 1번 뒤 부모 원칙으로 정했다. 두 파서가 다르게 읽을 수 있는 꼴은 흉내 내지 않고 파일을 막는다(설계 7.3절). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:slash-read-by-context"
+side = "rust-only"
+rule = "A12"
+file = "src/ordering/domain/slash.js"
+detail = "구문을 해석하지 못했다: "
+line = 1
+class = "slash-context-refused"
+approved = false
+note = "11차 리뷰 1번 뒤 부모 원칙으로 정했다. 두 파서가 다르게 읽을 수 있는 꼴은 흉내 내지 않고 파일을 막는다(설계 7.3절). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:html-comment"
+side = "python-only"
+rule = "A08"
+file = "src/ordering/domain/html_comment.ts"
+detail = "domain 이 외부 라이브러리 pg 를 import 한다"
+line = 1
+class = "html-comment-refused"
+approved = false
+note = "11차 리뷰 2번 뒤 부모 원칙으로 정했다. 두 파서가 다르게 읽을 수 있는 꼴은 흉내 내지 않고 파일을 막는다(설계 7.3절). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:html-comment"
+side = "rust-only"
+rule = "A12"
+file = "src/ordering/domain/html_comment.ts"
+detail = "구문을 해석하지 못했다: "
+line = 1
+class = "html-comment-refused"
+approved = false
+note = "11차 리뷰 2번 뒤 부모 원칙으로 정했다. 두 파서가 다르게 읽을 수 있는 꼴은 흉내 내지 않고 파일을 막는다(설계 7.3절). 사용자 승인을 기다린다"

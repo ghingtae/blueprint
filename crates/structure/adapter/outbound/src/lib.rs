@@ -4,6 +4,7 @@
 mod cargo;
 mod config;
 mod git;
+mod identifier_gap;
 mod js_depth;
 mod jsdoc;
 mod jsdoc_deps;

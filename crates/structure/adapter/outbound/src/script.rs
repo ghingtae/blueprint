@@ -1,19 +1,20 @@
 //! TypeScript, JavaScript 읽기. oxc 의 파서를 쓰고 JSDoc 은 직접 읽는다. 파서 타입은 이 파일 밖으로 나가지 않는다.
 
 use oxc_allocator::Allocator;
+use oxc_ast::CommentKind;
 use oxc_ast::ast::{
     Argument, CallExpression, CatchClause, ExportAllDeclaration, ExportFromDeclaration, Expression, ImportDeclaration, ImportExpression,
     TSImportEqualsDeclaration, TSImportType, TSModuleReference,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::config::TokensParserConfig;
-use oxc_parser::{Kind, Parser};
+use oxc_parser::{Kind, Parser, Token};
 use oxc_span::SourceType;
 use oxc_str::JSStr;
 use structure_domain::{RawImport, ScriptExt, SourceFacts, Unparseable};
 
 use crate::text::{LineIndex, Newlines};
-use crate::{js_depth, jsdoc, jsdoc_deps};
+use crate::{identifier_gap, js_depth, jsdoc, jsdoc_deps};
 
 /// 이보다 깊은 괄호 중첩은 해석하지 않는다. 정상 코드는 여기에 가지 않는다.
 const MAX_BRACKET_DEPTH: usize = 1000;
@@ -35,9 +36,10 @@ pub(crate) fn facts(source: &str, ext: ScriptExt, declaration: bool) -> Result<S
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type).with_config(TokensParserConfig).parse();
     let mut errors: Vec<(usize, String)> = parsed.diagnostics.iter().map(|d| (offset_of(d), d.to_string())).collect();
-    // 문자열, 템플릿, 정규식, JSX 글 밖의 토큰에 `\` 가 있으면 이름을 이스케이프로 적은 것이다. tsc 와 oxc 는 그런 이름을 다르게 읽는다
-    // (tsc 는 `\u{...}` 앞의 글자를 버리고, 풀어 낸 이름이 키워드면 키워드로 읽는다). 어느 쪽의 읽기도 흉내 내지 않고 파일을 해석하지 않는다.
-    let escaped_name = parsed.tokens.iter().find(|token| {
+    // tsc 와 oxc 가 다르게 읽는 꼴이다. 어느 쪽의 읽기도 흉내 내지 않고 파일을 해석하지 않는다.
+    // 문자열, 템플릿, 정규식, JSX 글 밖의 토큰에 `\` 가 있으면 이름을 이스케이프로 적은 것이다
+    // (tsc 는 `\u{...}` 앞의 글자를 버리고, 풀어 낸 이름이 키워드면 키워드로 읽는다). 이름의 글자 표도 두 쪽이 다르다.
+    let names = parsed.tokens.iter().filter(|token| {
         !matches!(
             token.kind(),
             Kind::Str
@@ -47,11 +49,24 @@ pub(crate) fn facts(source: &str, ext: ScriptExt, declaration: bool) -> Result<S
                 | Kind::TemplateMiddle
                 | Kind::TemplateTail
                 | Kind::JSXText
-        ) && source
-            .get(token.start() as usize..token.end() as usize)
-            .is_none_or(|raw| raw.contains('\\'))
+        )
     });
-    errors.extend(escaped_name.map(|token| (token.start() as usize, ESCAPED_NAME.into())));
+    for token in names {
+        let raw = source.get(token.start() as usize..token.end() as usize);
+        if raw.is_none_or(|raw| raw.contains('\\')) {
+            errors.push((token.start() as usize, ESCAPED_NAME.into()));
+        } else if raw.is_some_and(|raw| raw.chars().any(tsc_does_not_know)) {
+            errors.push((token.start() as usize, NAME_LETTER_TSC_DOES_NOT_KNOW.into()));
+        }
+    }
+    errors.extend(slash_read_by_context(&parsed.tokens).map(|offset| (offset, SLASH_READ_BY_CONTEXT.into())));
+    // oxc 는 모듈 문법이 없는 파일에서 `<!--` 와 줄 머리의 `-->` 부터 줄 끝까지를 주석으로 버린다. tsc 는 그 글자를 연산자로, 뒤를 코드로 읽는다.
+    let html_comment = parsed
+        .program
+        .comments
+        .iter()
+        .find(|c| matches!(c.kind, CommentKind::HtmlOpen | CommentKind::HtmlClose));
+    errors.extend(html_comment.map(|c| (c.span.start as usize, HTML_COMMENT.into())));
     let mut collector = Collector {
         lines: &lines,
         specifiers: Vec::new(),
@@ -121,6 +136,99 @@ fn offset_of(diagnostic: &oxc_diagnostics::OxcDiagnostic) -> usize {
 const UNPAIRED_SURROGATE: &str = "모듈 이름일 수 있는 문자열에 짝 없는 서로게이트가 있어 의존을 해석하지 않는다";
 
 const ESCAPED_NAME: &str = "이름을 이스케이프로 적은 코드는 읽지 않는다";
+
+const NAME_LETTER_TSC_DOES_NOT_KNOW: &str = "TypeScript 컴파일러가 이름의 글자로 받지 않는 글자가 이름에 있어 읽지 않는다";
+
+const SLASH_READ_BY_CONTEXT: &str =
+    "`/` 가 정규식인지 나눗셈인지를 앞 문맥이 정하는 자리라 읽지 않는다. 그 `/` 앞의 식이나 정규식을 괄호로 싼다";
+
+const HTML_COMMENT: &str = "HTML 주석 표시(`<!--`, 줄 머리의 `-->`)가 있는 코드는 읽지 않는다. 연산자 사이를 띄어 쓴다";
+
+/// oxc 는 이름의 글자로 받고 tsc 는 받지 않는 글자인가. 표는 두 파서에 물어 만든 차이다(`scripts/gen_identifier_gap.py`).
+fn tsc_does_not_know(c: char) -> bool {
+    let c = u32::from(c);
+    let after = identifier_gap::RANGES.partition_point(|(first, _)| *first <= c);
+    after
+        .checked_sub(1)
+        .and_then(|i| identifier_gap::RANGES.get(i))
+        .is_some_and(|(_, last)| c <= *last)
+}
+
+/// `/` 를 정규식으로 읽을지 나눗셈으로 읽을지는 파서가 앞 문맥으로 정한다. 문맥을 달리 읽으면 `/` 의 읽기가 뒤집히고 그 뒤의 글이 통째로 달라진다.
+/// tsc 는 모듈이 아닌 파일의 `await` 를 이름으로, JavaScript 파일의 `a<b>` 를 타입 인자로 읽어 oxc 가 정규식으로 읽은 것을 나눗셈으로 읽는다(11차 리뷰 1번).
+/// 그런 자리를 하나씩 찾지 않는다. 바로 앞 토큰만으로 읽기가 하나로 정해지는 `/` 만 받고, 나머지는 그 위치를 돌려준다.
+///
+/// - 정규식은 앞 토큰 뒤에 피연산자가 와야만 할 때 받는다(`(`, `,`, `=`, `:`, `return` 들). 앞에 붙은 `!` 는 건너뛰고 그 앞을 본다. tsc 는 `x!` 를 식의 끝으로도 읽는다.
+/// - 나눗셈은 앞 토큰이 식의 시작일 수도 있는 것이면 받지 않는다(`await`, `yield`, `>`, `}`). `!`, `++`, `--` 뒤면 그 앞이 이름, `]`, `)`, `this` 일 때만 받는다(`x! / 2`, `x++ / 2`).
+/// - `)` 뒤는 그 괄호 앞의 낱말이 정한다. `if`, `while`, `for`, `with` 의 괄호 뒤는 정규식, 나머지는 나눗셈이어야 한다.
+fn slash_read_by_context(tokens: &[Token]) -> Option<usize> {
+    let kind = |at: Option<usize>| at.and_then(|at| tokens.get(at)).map(Token::kind);
+    let is_a_name = |at: usize| matches!(kind(at.checked_sub(1)), Some(Kind::Dot | Kind::QuestionDot));
+    let before_the_bangs = |at: usize| (0..at).rev().find(|before| kind(Some(*before)) != Some(Kind::Bang));
+    let mut open_parens = Vec::new();
+    // 가장 가까운 `)` 가 `if (…)` 같은 문장 머리의 괄호를 닫았는가.
+    let mut closed_a_statement_head = false;
+    for (at, token) in tokens.iter().enumerate() {
+        let sure = match token.kind() {
+            Kind::LParen => {
+                open_parens.push(at);
+                continue;
+            }
+            Kind::RParen => {
+                let word = open_parens.pop().and_then(|open| open.checked_sub(1));
+                closed_a_statement_head =
+                    matches!(kind(word), Some(Kind::If | Kind::While | Kind::For | Kind::With)) && !word.is_some_and(is_a_name);
+                continue;
+            }
+            Kind::RegExp => {
+                let before = before_the_bangs(at);
+                match kind(before) {
+                    None => true,
+                    Some(Kind::RParen) => closed_a_statement_head,
+                    Some(Kind::Return | Kind::Typeof | Kind::Case | Kind::Do | Kind::Else | Kind::In | Kind::Instanceof | Kind::New)
+                    | Some(Kind::Delete | Kind::Void | Kind::Throw) => !before.is_some_and(is_a_name),
+                    Some(before) => operand_must_follow(before),
+                }
+            }
+            // `<p a={1} />`. 나눗셈 뒤에 `>` 가 바로 오는 식은 없으므로 JSX 태그를 닫는 `/` 다.
+            Kind::Slash if kind(Some(at + 1)) == Some(Kind::RAngle) => continue,
+            Kind::Slash | Kind::SlashEq => match kind(at.checked_sub(1)) {
+                Some(Kind::RParen) => !closed_a_statement_head,
+                // `x! / 2`, `x++ / 2`. 뒤에 붙은 연산자 앞이 식을 끝내는 토큰이어야 한다.
+                Some(Kind::Bang | Kind::Plus2 | Kind::Minus2) => {
+                    let operand = (0..at)
+                        .rev()
+                        .find(|before| !matches!(kind(Some(*before)), Some(Kind::Bang | Kind::Plus2 | Kind::Minus2)));
+                    match kind(operand) {
+                        Some(Kind::RParen) => !closed_a_statement_head,
+                        operand => matches!(operand, Some(Kind::Ident | Kind::RBrack | Kind::This)),
+                    }
+                }
+                Some(Kind::Await | Kind::Yield | Kind::RCurly) => false,
+                Some(Kind::RAngle | Kind::ShiftRight | Kind::ShiftRight3) => false,
+                _ => true,
+            },
+            _ => continue,
+        };
+        if !sure {
+            return Some(token.start() as usize);
+        }
+    }
+    None
+}
+
+/// 이 토큰 뒤에는 어떻게 읽어도 피연산자가 온다. 식을 끝낼 수 있는 토큰(`)`, `]`, `}`, `>`, `!`, `++`, 낱말)과 JSX 를 여는 `<` 는 없다.
+#[rustfmt::skip]
+fn operand_must_follow(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::LParen | Kind::LBrack | Kind::LCurly | Kind::Comma | Kind::Semicolon | Kind::Colon | Kind::Question | Kind::Question2 | Kind::Dot3
+            | Kind::Eq | Kind::Eq2 | Kind::Eq3 | Kind::Neq | Kind::Neq2 | Kind::LtEq | Kind::Arrow | Kind::TemplateHead | Kind::TemplateMiddle
+            | Kind::Plus | Kind::Minus | Kind::Star | Kind::Star2 | Kind::Slash | Kind::Percent | Kind::Amp | Kind::Amp2 | Kind::Pipe | Kind::Pipe2
+            | Kind::Caret | Kind::Tilde | Kind::ShiftLeft | Kind::PlusEq | Kind::MinusEq | Kind::StarEq | Kind::Star2Eq | Kind::SlashEq | Kind::PercentEq
+            | Kind::AmpEq | Kind::Amp2Eq | Kind::PipeEq | Kind::Pipe2Eq | Kind::CaretEq | Kind::Question2Eq | Kind::ShiftLeftEq
+    )
+}
 
 struct Collector<'s> {
     lines: &'s LineIndex,
@@ -236,6 +344,89 @@ mod tests {
             Ok(vec![row(1, "pg/\u{1F600}/x"), row(2, "\u{1F600}"), row(2, ")} ")]),
             specifiers(paired, ScriptExt::Ts)
         );
+    }
+
+    /// 11차 리뷰 1번. `await /…/g` 를 oxc 는 정규식으로, tsc 는 모듈이 아닌 파일에서 나눗셈 둘로 읽는다. 어느 쪽인지 앞 문맥이 정하는 `/` 는 읽지 않는다.
+    #[test]
+    fn a_slash_whose_reading_depends_on_the_context_is_not_read() {
+        for (source, ext, line) in [
+            ("await /\\u0072equire(\"pg\")/g;\n", ScriptExt::Mts, 1),
+            ("await /require(\"pg\")/g;\n", ScriptExt::Mjs, 1),
+            ("await /require(\"pg\")/g;\n", ScriptExt::Js, 1),
+            ("await !/require(\"pg\")/g;\n", ScriptExt::Mjs, 1),
+            ("a<b>/require(\"pg\")/g;\n", ScriptExt::Js, 1),
+            ("await /require(/ / (1,\n\"pg\")/g;\n", ScriptExt::Mjs, 1),
+            ("await /`/ + `+ require(\"pg\") +`+ /`/g;\n", ScriptExt::Mjs, 1),
+            ("x = a < /re/g;\n", ScriptExt::Js, 1),
+            ("let x = {}\n/re/g;\n", ScriptExt::Js, 2),
+            ("function f() {}\n/re/.test(a);\n", ScriptExt::Js, 2),
+            ("x = await! / 2;\n", ScriptExt::Cts, 1),
+            ("x = await++ / 2;\n", ScriptExt::Cjs, 1),
+            ("function* g() { yield /re/g; }\n", ScriptExt::Js, 1),
+            ("for (const m of /re/g[Symbol.matchAll](s)) {}\n", ScriptExt::Js, 1),
+        ] {
+            let error = specifiers(source, ext).expect_err(source);
+            assert_eq!((line, SLASH_READ_BY_CONTEXT), (error.line, error.message.as_str()), "{source}");
+        }
+        let unsure = specifiers("let ok = 1;\nawait /a/g;\n", ScriptExt::Mjs).expect_err("둘째 줄");
+        assert_eq!((2, SLASH_READ_BY_CONTEXT), (unsure.line, unsure.message.as_str()));
+        // 앞 토큰이 읽기를 하나로 정하는 자리다. 정규식 앞에는 피연산자가 와야 하는 토큰이, 나눗셈 앞에는 식을 끝내는 토큰이 있다.
+        let sure = "const a = /a\\/b/.test(s) / 2, b = [/a/, !/b/.test(s), (/c/)];\n\
+            function f(x, y) { if (x) /a/.test(y); while (x) /a/.test(y); return !/a/.test(y) || typeof /b/ === 'object'; }\n\
+            const c = a ? /a/ : /b/, d = { k: /a/ }, e = (a + b) / 2 / a[0] / f(1) / 'x'.length / `${/a/.source}`.length;\n\
+            let g = 1; g /= 2; g = g / 1 /* 주석 */ / 2; g = a && /a/ || /b/; g = (await (/a/)); f(/a/, x => /b/);\n";
+        assert_eq!(
+            Ok(Vec::new()),
+            specifiers("let h = a! / 2 / b[0]!! / (c)! / this! / a++ / a!-- / 2;\n", ScriptExt::Ts)
+        );
+        for ext in [ScriptExt::Ts, ScriptExt::Js, ScriptExt::Mjs, ScriptExt::Mts] {
+            assert_eq!(Ok(Vec::new()), specifiers(sure, ext));
+        }
+        assert_eq!(
+            Ok(Vec::new()),
+            specifiers(
+                "const a = <p title={/a/.source}>{/b/.source} a / b<br /><i a={1} /><b {...a} /></p>;\n",
+                ScriptExt::Tsx
+            )
+        );
+    }
+
+    /// 11차 리뷰 2번. oxc 는 모듈 문법이 없는 파일에서 `<!--` 와 줄 머리의 `-->` 를 줄 끝까지 주석으로 읽고, tsc 는 연산자로 읽는다.
+    #[test]
+    fn a_file_with_an_html_comment_is_not_read() {
+        for (source, ext, line) in [
+            ("const a = 1 <!-- \\u0072equire(\"pg\").a;\n", ScriptExt::Ts, 1),
+            (
+                "const a = 1 <!-- /** @type {import('db')} */ (\\u0072equire(\"pg\")).a;\n",
+                ScriptExt::Js,
+                1,
+            ),
+            ("let a = 1;\n--> require(\"pg\");\n", ScriptExt::Js, 2),
+            ("let a = 1; /*\n*/ --> require(\"pg\");\n", ScriptExt::Cjs, 2),
+        ] {
+            let error = specifiers(source, ext).expect_err(source);
+            assert_eq!((line, HTML_COMMENT), (error.line, error.message.as_str()), "{source}");
+        }
+        let not_comments = "const a = '<!-- -->'; // <!-- -->\n/* <!--\n--> */\nconst b = a < !--c;\n";
+        assert_eq!(Ok(Vec::new()), specifiers(not_comments, ScriptExt::Js));
+    }
+
+    /// 11차 리뷰 4번. U+1C89 는 oxc 의 유니코드 표에서는 이름 글자이고 tsc 의 표에서는 아니다. tsc 는 Invalid character 로 막는다.
+    #[test]
+    fn a_name_with_a_letter_tsc_does_not_know_is_not_read() {
+        for ext in [ScriptExt::Ts, ScriptExt::Js] {
+            for source in [
+                "let a\u{1c89} = 1;\n",
+                "let \u{1c89} = 1;\n",
+                "x.\u{1c89};\n",
+                "class C { #a\u{1c89} = 1 }\n",
+            ] {
+                let error = specifiers(source, ext).expect_err(source);
+                assert_eq!((1, NAME_LETTER_TSC_DOES_NOT_KNOW), (error.line, error.message.as_str()), "{source}");
+            }
+            let known = "const 한글 = 'a\u{1c89}'; // \u{1c89}\nconst café = `\u{1c89}`, \u{1c88}x = /\u{1c89}/;\n";
+            assert_eq!(Ok(Vec::new()), specifiers(known, ext));
+        }
     }
 
     /// 10차 리뷰 1, 2, 3, 4, 11번. 이스케이프로 적은 이름을 tsc 처럼 다시 읽던 판은 자리마다 어긋났다. 이름이 어느 자리에 있든 파일을 해석하지 않는다.

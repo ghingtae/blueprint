@@ -20,7 +20,27 @@ fn main() -> Result<(), Failure> {
     worker.join().map_err(|_| "구문 읽기가 패닉으로 끝났다")?
 }
 
+/// `--identifier-letters`: oxc 가 이름의 글자로 받는 ASCII 밖의 코드 포인트를 `{"start": [[처음, 끝], ...], "part": [...]}` 로 낸다.
+/// `scripts/gen_identifier_gap.py` 가 tsc 의 표와 견줘 차이를 만든다.
+fn identifier_letters() -> Value {
+    let ranges = |accepts: fn(char) -> bool| {
+        let mut out: Vec<[u32; 2]> = Vec::new();
+        for c in ('\u{80}'..=char::MAX).filter(|c| accepts(*c)) {
+            match out.last_mut() {
+                Some(last) if last[1] + 1 == u32::from(c) => last[1] = u32::from(c),
+                _ => out.push([u32::from(c); 2]),
+            }
+        }
+        out
+    };
+    json!({ "start": ranges(oxc_syntax::identifier::is_identifier_start), "part": ranges(oxc_syntax::identifier::is_identifier_part) })
+}
+
 fn run() -> Result<(), Failure> {
+    if std::env::args().nth(1).as_deref() == Some("--identifier-letters") {
+        println!("{}", identifier_letters());
+        return Ok(());
+    }
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input)?;
     let jobs: Vec<Value> = serde_json::from_str(&input)?;
