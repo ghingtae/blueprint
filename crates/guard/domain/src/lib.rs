@@ -59,9 +59,16 @@ pub enum Generated {
     },
 }
 
-/// 패턴 일치는 어느 운영체제에서나 대소문자를 접는다. 대소문자를 구분하지 않는 볼륨에서 `.ENV` 는 `.env` 다.
+/// 패턴 일치는 Python 판이 어느 운영체제에서든 맞다고 한 것을 모두 맞다고 한다. 넷 중 하나라도 맞으면 맞다.
+/// - 적힌 그대로(POSIX 의 `fnmatch`).
+/// - 대소문자를 접어서. 대소문자를 구분하지 않는 볼륨에서 `.ENV` 는 `.env` 다(Windows 의 `fnmatch` 도 접는다).
+///   접은 것만 보면 `[!A]` 같은 패턴의 뜻이 바뀌므로 적힌 그대로의 일치를 버리지 않는다.
+/// - `\` 를 `/` 로 바꿔서, 그리고 그것을 접어서. Windows 의 `fnmatch` 는 두 구분자를 같게 본다.
 fn matches(pattern: &str, path: &str) -> bool {
-    Pattern::new(&pattern.to_lowercase()).matches(&path.to_lowercase())
+    let either_case = |pattern: &str, path: &str| {
+        Pattern::new(pattern).matches(path) || Pattern::new(&pattern.to_lowercase()).matches(&path.to_lowercase())
+    };
+    either_case(pattern, path) || either_case(&pattern.replace('\\', "/"), &path.replace('\\', "/"))
 }
 
 fn any_matches(patterns: &[impl AsRef<str>], path: &str) -> bool {
@@ -72,12 +79,19 @@ fn any_matches(patterns: &[impl AsRef<str>], path: &str) -> bool {
 pub fn judge(call: &ToolCall, protected: &[&str]) -> Vec<Violation> {
     match call {
         ToolCall::Shell { dialect, command } => {
-            let tokens = shell::tokens(*dialect, command);
-            let hits = tokens.into_iter().filter(|token| {
-                // Windows 의 경로 구분자로 적은 낱말도 같은 패턴에 걸려야 한다.
-                any_matches(protected, token) || any_matches(protected, &token.replace('\\', "/"))
-            });
-            hits.map(|token| Violation::new(RuleId::A10, ReportPath::new(token), 0, "셸 명령이 보호된 파일을 다룬다"))
+            // 같은 파일을 가리키는 다른 표기(`.claude/./settings.json`)도 걸려야 한다. 보고에는 명령에 적힌 낱말을 쓴다.
+            let names_protected = |token: &String| any_matches(protected, token) || any_matches(protected, &shell::tidy(token));
+            let words = shell::words(*dialect, command);
+            let mut hits: Vec<String> = words.shell.into_iter().filter(names_protected).collect();
+            // Python 판이 보던 낱말은 셸의 낱말로 걸린 것을 품고 있지 않을 때만 더한다. 같은 낱말을 두 번 보고하지 않는다.
+            let only_legacy: Vec<String> = words
+                .legacy
+                .into_iter()
+                .filter(|token| names_protected(token) && !hits.iter().any(|hit| token.contains(hit.as_str())))
+                .collect();
+            hits.extend(only_legacy);
+            hits.into_iter()
+                .map(|token| Violation::new(RuleId::A10, ReportPath::new(token), 0, "셸 명령이 보호된 파일을 다룬다"))
                 .collect()
         }
         ToolCall::File { access, targets } => targets

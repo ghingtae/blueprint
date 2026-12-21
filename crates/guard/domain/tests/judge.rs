@@ -124,3 +124,73 @@ fn powershell_commands_and_backslash_paths_are_judged_too() {
     assert_eq!(vec!["ios\\dist.p12"], shell(Dialect::Posix, "cat 'ios\\dist.p12'"));
     assert!(shell(Dialect::PowerShell, "Get-ChildItem -Force").is_empty());
 }
+
+/// 4차 리뷰 1번. 연산자 바로 뒤의 `#` 는 주석이다. 주석이 보호 파일 낱말에 붙어 차단이 사라졌다.
+#[test]
+fn a_comment_right_after_an_operator_does_not_hide_the_protected_word() {
+    assert_eq!(vec![".env"], shell(Dialect::Posix, "cat .env;#note"));
+    assert_eq!(vec![".env"], shell(Dialect::Posix, "cat .env|#note\ncat"));
+    assert_eq!(vec![".env", ".env"], shell(Dialect::Posix, "cat a;cat .env&&rm .env"));
+    assert_eq!(
+        vec![".claude/settings.json"],
+        shell(Dialect::Posix, "true;cat<.claude/settings.json")
+    );
+    assert_eq!(vec!["a/.env", "b/.env"], shell(Dialect::Posix, "cat a/.env;cat b/.env"));
+}
+
+/// Python 판(shlex)은 낱말 중간의 `#` 뒤를 버리고 앞부분으로 판정했다. 셸의 낱말로 걸리지 않으면 그 앞부분으로도 본다.
+#[test]
+fn what_the_python_guard_blocked_through_a_hash_inside_a_word_is_still_blocked() {
+    assert_eq!(vec![".env"], shell(Dialect::Posix, "cat .env#x"));
+    assert_eq!(vec![".env"], shell(Dialect::Posix, "echo a#b; cat .env"));
+    assert!(shell(Dialect::Posix, "echo a#b").is_empty());
+}
+
+/// 4차 리뷰 5번. 같은 파일을 가리키는 다른 표기(`//`, `/./`, `/x/../`)가 패턴을 비껴갔다.
+#[test]
+fn a_path_spelled_with_extra_separators_or_dots_is_the_same_file() {
+    for command in [
+        "cat .claude/./settings.json",
+        "cat .claude//settings.json",
+        "cat ./.claude/hooks/../settings.json",
+        "cat /repo//.claude/./settings.json",
+    ] {
+        assert_eq!(1, shell(Dialect::Posix, command).len(), "{command}");
+    }
+    assert_eq!(
+        vec![".claude\\.\\settings.json"],
+        shell(Dialect::PowerShell, "Get-Content .claude\\.\\settings.json")
+    );
+    assert_eq!(
+        vec!["app//.env"],
+        shell(Dialect::Posix, "cat app//.env"),
+        "보고에는 명령에 적힌 낱말을 쓴다"
+    );
+    assert!(shell(Dialect::Posix, "cat .claude/settings.json/../notes.md").is_empty());
+}
+
+/// 4차 리뷰 2번. 패턴을 통째로 소문자로 바꾸면 `[!A]`, `[A-z]` 의 뜻이 바뀌어 맞던 경로가 맞지 않는다.
+#[test]
+fn folding_case_never_drops_a_match_the_pattern_had_as_written() {
+    let edit = |pattern: &str, rel: &str| rules(&file(Access::Edit, rel, Generated::Known(vec![pattern.to_owned()])));
+    assert_eq!(vec![RuleId::A09], edit("src/[!A].ts", "src/a.ts"));
+    assert_eq!(vec![RuleId::A09], edit("src/[A-z].ts", "src/_.ts"));
+    assert_eq!(vec![RuleId::A09], edit("src/?.ts", "src/\u{130}.ts"));
+    assert_eq!(
+        vec![RuleId::A09],
+        edit("src/Gen/*.ts", "src/gen/A.ts"),
+        "대소문자를 접은 일치도 그대로 남는다"
+    );
+    assert!(edit("src/[!a].ts", "src/a.ts").is_empty());
+}
+
+/// 4차 리뷰 3번. Windows 에서 `\` 로 적은 generated 패턴은 Python 판에서 `/` 경로와 맞았다.
+#[test]
+fn a_generated_pattern_written_with_backslashes_still_protects() {
+    let generated = Generated::Known(vec!["src\\generated\\*.ts".to_owned()]);
+    assert_eq!(
+        vec![RuleId::A09],
+        rules(&file(Access::Edit, "src/generated/a.ts", generated.clone()))
+    );
+    assert!(rules(&file(Access::Edit, "src/other/a.ts", generated)).is_empty());
+}

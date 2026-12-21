@@ -9,83 +9,132 @@ pub enum Dialect {
     PowerShell,
 }
 
-/// 낱말 양 끝에서 떼는 글자. `>.env`, `(cat .env)` 처럼 붙여 쓴 연산자를 뗀다.
-const EDGE: &[char] = &['<', '>', '|', ';', '&', '(', ')'];
+/// 낱말을 끝내는 연산자 글자. `>.env`, `(cat .env)`, `cat .env;ls` 처럼 붙여 쓴 것을 가른다.
+const OPERATORS: &[char] = &['<', '>', '|', ';', '&', '(', ')'];
 
-pub(crate) fn tokens(dialect: Dialect, command: &str) -> Vec<String> {
-    let raw = match dialect {
-        Dialect::Posix => posix(command).unwrap_or_else(|| command.split_whitespace().map(str::to_owned).collect()),
-        Dialect::PowerShell => powershell(command),
-    };
-    raw.iter()
-        .map(|t| t.trim_matches(EDGE))
-        .filter(|t| !t.is_empty())
-        .map(str::to_owned)
-        .collect()
+/// 명령의 낱말을 두 가지로 가른 것.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Words {
+    /// 셸이 보는 낱말. 연산자에서 갈리고 `#` 는 낱말 처음에서만 주석이다.
+    pub(crate) shell: Vec<String>,
+    /// Python 판이 보던 낱말(`shlex.split(command, comments=True)` 뒤에 양 끝의 연산자를 뗀 것).
+    /// 연산자에서 가르지 않고 낱말 중간의 `#` 뒤를 줄 끝까지 버린다. Python 판이 막던 명령을 놓치지 않으려고 함께 본다.
+    /// PowerShell 은 Python 판이 판정하지 않았으므로 비어 있다.
+    pub(crate) legacy: Vec<String>,
 }
 
-/// POSIX 셸의 낱말 가르기. Python `shlex.split(command, comments=True)` 를 옮겼다.
-/// 다른 점은 하나다. `#` 는 낱말 처음에서만 주석이다(셸과 같다). shlex 는 낱말 중간의 `#` 뒤도 버려서 `a#b; cat .env` 의 `.env` 를 놓쳤다.
-/// 따옴표가 닫히지 않았거나 이스케이프 뒤가 비면 `None` 이다. 부르는 쪽이 공백으로만 가른다.
-fn posix(command: &str) -> Option<Vec<String>> {
+pub(crate) fn words(dialect: Dialect, command: &str) -> Words {
+    match dialect {
+        Dialect::Posix => Words {
+            shell: posix(command, Split::Shell).unwrap_or_else(|| by_whitespace(command, Split::Shell)),
+            legacy: posix(command, Split::Shlex).unwrap_or_else(|| by_whitespace(command, Split::Shlex)),
+        },
+        Dialect::PowerShell => Words {
+            shell: powershell(command),
+            legacy: Vec::new(),
+        },
+    }
+}
+
+/// 경로 표기를 정리한다. `\` 를 `/` 로 바꾸고, 빈 조각과 `.` 을 버리고, `x/..` 를 지운다.
+/// 링크를 풀지 않는 글자 위의 정리라 원래 낱말을 대신하지 않고 그 옆에서 한 번 더 판정하는 데만 쓴다.
+pub(crate) fn tidy(token: &str) -> String {
+    let slashed = token.replace('\\', "/");
+    let mut kept: Vec<&str> = Vec::new();
+    for part in slashed.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if kept.last().is_some_and(|last| *last != "..") => {
+                kept.pop();
+            }
+            other => kept.push(other),
+        }
+    }
+    let root = if slashed.starts_with('/') { "/" } else { "" };
+    format!("{root}{}", kept.join("/"))
+}
+
+/// POSIX 명령을 가르는 두 방식. 따옴표와 이스케이프는 같다.
+#[derive(Clone, Copy, PartialEq)]
+enum Split {
+    /// 따옴표 밖의 연산자에서 낱말이 끝나고, `#` 는 낱말 처음(연산자 바로 뒤 포함)에서만 주석이다.
+    Shell,
+    /// Python 의 shlex. 공백에서만 가르고, 따옴표 밖의 `#` 는 어디서든 주석이다. 양 끝의 연산자는 뗀다.
+    Shlex,
+}
+
+impl Split {
+    /// 모은 낱말 하나를 내보낸다.
+    fn emit(self, token: &mut String, out: &mut Vec<String>) {
+        let token = std::mem::take(token);
+        let kept = match self {
+            Self::Shell => token.as_str(),
+            Self::Shlex => token.trim_matches(OPERATORS),
+        };
+        if !kept.is_empty() {
+            out.push(kept.to_owned());
+        }
+    }
+}
+
+/// 따옴표가 닫히지 않은 명령은 Python 판처럼 공백으로만 가른다.
+fn by_whitespace(command: &str, split: Split) -> Vec<String> {
+    let parts = command.split_whitespace();
+    match split {
+        Split::Shell => parts
+            .flat_map(|word| word.split(OPERATORS))
+            .filter(|piece| !piece.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        Split::Shlex => parts
+            .map(|word| word.trim_matches(OPERATORS))
+            .filter(|word| !word.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    }
+}
+
+/// POSIX 셸의 낱말 가르기. 따옴표가 닫히지 않았거나 이스케이프 뒤가 비면 `None` 이다(shlex 의 ValueError).
+fn posix(command: &str, split: Split) -> Option<Vec<String>> {
     let mut out = Vec::new();
     let mut token = String::new();
-    // 빈 따옴표(`''`)도 낱말이다.
-    let mut started = false;
     let mut chars = command.chars();
     while let Some(c) = chars.next() {
         match c {
-            ' ' | '\t' | '\r' | '\n' => {
-                if started {
-                    out.push(std::mem::take(&mut token));
-                    started = false;
-                }
-            }
-            '#' if !started => {
+            ' ' | '\t' | '\r' | '\n' => split.emit(&mut token, &mut out),
+            '#' if split == Split::Shlex || token.is_empty() => {
+                split.emit(&mut token, &mut out);
                 for skipped in chars.by_ref() {
                     if skipped == '\n' {
                         break;
                     }
                 }
             }
-            '\\' => {
-                token.push(chars.next()?);
-                started = true;
-            }
-            '\'' => {
-                started = true;
-                loop {
-                    match chars.next()? {
-                        '\'' => break,
-                        inner => token.push(inner),
-                    }
+            _ if split == Split::Shell && OPERATORS.contains(&c) => split.emit(&mut token, &mut out),
+            '\\' => token.push(chars.next()?),
+            '\'' => loop {
+                match chars.next()? {
+                    '\'' => break,
+                    inner => token.push(inner),
                 }
-            }
-            '"' => {
-                started = true;
-                loop {
-                    match chars.next()? {
-                        '"' => break,
-                        '\\' => match chars.next()? {
-                            escaped @ ('"' | '\\') => token.push(escaped),
-                            other => {
-                                token.push('\\');
-                                token.push(other);
-                            }
-                        },
-                        inner => token.push(inner),
-                    }
+            },
+            '"' => loop {
+                match chars.next()? {
+                    '"' => break,
+                    '\\' => match chars.next()? {
+                        escaped @ ('"' | '\\') => token.push(escaped),
+                        other => {
+                            token.push('\\');
+                            token.push(other);
+                        }
+                    },
+                    inner => token.push(inner),
                 }
-            }
-            other => {
-                token.push(other);
-                started = true;
-            }
+            },
+            other => token.push(other),
         }
     }
-    if started {
-        out.push(token);
-    }
+    split.emit(&mut token, &mut out);
     Some(out)
 }
 
@@ -152,13 +201,17 @@ fn powershell(command: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
-    fn posix_tokens(command: &str) -> Vec<String> {
-        tokens(Dialect::Posix, command)
+    fn pieces(dialect: Dialect, command: &str) -> Vec<String> {
+        words(dialect, command).shell
     }
 
-    /// 기대값은 Python 판의 `guard.command_tokens` 가 같은 입력에 돌려주는 값이다.
+    fn legacy(command: &str) -> Vec<String> {
+        words(Dialect::Posix, command).legacy
+    }
+
+    /// 기대값은 Python 판의 `guard.command_tokens` 가 같은 입력에 돌려주는 값이다(CPython 3.15.0).
     #[test]
-    fn posix_words_match_what_shlex_gives() {
+    fn legacy_words_are_what_shlex_gave() {
         let cases: &[(&str, &[&str])] = &[
             ("cat .env", &["cat", ".env"]),
             ("grep KEY 'app/keystore.properties'", &["grep", "KEY", "app/keystore.properties"]),
@@ -171,19 +224,35 @@ mod tests {
             ("ls #x\ncat .env", &["ls", "cat", ".env"]),
             ("echo '' x", &["echo", "x"]),
             ("a;b|c&&d", &["a;b|c&&d"]),
+            ("cat .env;#note", &["cat", ".env"]),
+            ("cat .env|#note\ncat", &["cat", ".env", "cat"]),
+            ("cat .env#x", &["cat", ".env"]),
+            ("echo a#b; cat .env", &["echo", "a"]),
+            ("cat x.pem#\"\n", &["cat", "x.pem"]),
             ("cat 'unclosed .env", &["cat", "'unclosed", ".env"]),
             ("cat .env\\", &["cat", ".env\\"]),
             ("", &[]),
         ];
         for (command, wanted) in cases {
-            assert_eq!(*wanted, posix_tokens(command), "{command:?}");
+            assert_eq!(*wanted, legacy(command), "{command:?}");
         }
     }
 
-    /// shlex 는 낱말 중간의 `#` 뒤를 버린다. 셸은 버리지 않는다. 셸을 따른다.
     #[test]
-    fn a_hash_inside_a_word_does_not_hide_the_rest_of_the_line() {
-        assert_eq!(vec!["echo", "a#b", "cat", ".env"], posix_tokens("echo a#b; cat .env"));
+    fn posix_pieces_end_at_operators_and_a_hash_is_a_comment_only_at_the_start_of_a_piece() {
+        let cases: &[(&str, &[&str])] = &[
+            ("a;b|c&&d", &["a", "b", "c", "d"]),
+            ("cat<.env>out", &["cat", ".env", "out"]),
+            ("cat .env;#note", &["cat", ".env"]),
+            ("cat .env|#note\ncat x", &["cat", ".env", "cat", "x"]),
+            ("echo a#b; cat .env", &["echo", "a#b", "cat", ".env"]),
+            ("echo 'a;b' \"c|d\" e\\;f", &["echo", "a;b", "c|d", "e;f"]),
+            ("echo '#x' \"#y\"", &["echo", "#x", "#y"]),
+            ("cat 'unclosed;x .env", &["cat", "'unclosed", "x", ".env"]),
+        ];
+        for (command, wanted) in cases {
+            assert_eq!(*wanted, pieces(Dialect::Posix, command), "{command:?}");
+        }
     }
 
     #[test]
@@ -199,7 +268,23 @@ mod tests {
             ("gc 'unclosed .env", &["gc", "unclosed .env"]),
         ];
         for (command, wanted) in cases {
-            assert_eq!(*wanted, tokens(Dialect::PowerShell, command), "{command:?}");
+            assert_eq!(*wanted, pieces(Dialect::PowerShell, command), "{command:?}");
+        }
+    }
+
+    #[test]
+    fn tidy_removes_what_does_not_change_the_file_a_path_names() {
+        let cases = [
+            (".claude/./settings.json", ".claude/settings.json"),
+            (".claude//settings.json", ".claude/settings.json"),
+            (".claude\\.\\settings.json", ".claude/settings.json"),
+            ("./a/b/../.env", "a/.env"),
+            ("/repo//x/", "/repo/x"),
+            ("../../.env", "../../.env"),
+            ("C:\\repo\\.\\.env", "C:/repo/.env"),
+        ];
+        for (token, wanted) in cases {
+            assert_eq!(wanted, tidy(token), "{token}");
         }
     }
 }
