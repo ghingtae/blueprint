@@ -110,7 +110,15 @@ class Scenario:
     results: dict[str, Result] = field(default_factory=dict)
 
 
+# 비정상 종료한 node 의 stderr 앞 300자. 컴파일러가 스택을 다 써서 죽으면 넘친 자리가 node 를 띄운 argv 와 환경의 크기에 따라
+# 달라진다. 두 판은 첫 base 가 달라(blueprint 폴더, 실행 파일 폴더) 같은 자리에서 넘친다는 보장이 없다. 이 말 뒤는 비교하지 않는다.
+NODE_SAID = "TypeScript import 를 읽지 못했다: "
+
+
 def records_of(stderr: str) -> tuple[list[Record], dict[Record, set[str]]]:
+    at = stderr.find(NODE_SAID)
+    if at >= 0:
+        stderr = stderr[: at + len(NODE_SAID)] + "<node 의 stderr>"
     lines = stderr.split("\n")
     out: list[Record] = []
     wording: dict[Record, set[str]] = {}
