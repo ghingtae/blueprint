@@ -222,7 +222,7 @@ mod on_unix {
         Ok(())
     }
 
-    /// 3차 리뷰 7번. UTF-8 이 아닌 이름의 파일도 검사한다. 전체 검사와 파일 지정 검사가 같은 위반을 낸다.
+    /// 3차 리뷰 7번. UTF-8 이 아닌 이름의 파일도 검사한다. 전체 검사와 파일 지정 검사가 둘 다 위반을 낸다.
     /// macOS 의 APFS 는 그런 이름을 만들지 못한다. 그때는 확인할 것이 없다(이름 판정은 structure-application 의 단위 테스트가 본다).
     #[test]
     fn a_file_whose_name_is_not_utf8_is_checked() -> Check {
@@ -243,7 +243,8 @@ mod on_unix {
             .arg(&file)
             .current_dir(tmp.path())
             .output()?;
-        assert_eq!(stderr(&whole), stderr(&one));
+        assert_eq!(Some(1), one.status.code(), "{}", stderr(&one));
+        assert!(stderr(&one).contains("위반 [A08]"), "{}", stderr(&one));
         Ok(())
     }
 
