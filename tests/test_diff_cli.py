@@ -1,4 +1,4 @@
-"""parity/diff_cli.py 가 차이를 숨기지 않는지 본다. 두 판 대신 정한 바이트를 쓰는 작은 프로세스를 돌려 비교기의 판정을 확인한다."""
+"""Parity/diff_cli.py 가 차이를 숨기지 않는지 본다. 두 판 대신 정한 바이트를 쓰는 작은 프로세스를 돌려 비교기의 판정을 확인한다."""
 from __future__ import annotations
 
 import base64
@@ -11,7 +11,7 @@ import threading
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "parity"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "Parity"))
 import diff_cli  # noqa: E402
 from diff_cli import Step  # noqa: E402
 
@@ -265,7 +265,7 @@ class NameNotUtf8(unittest.TestCase):
 
     def report(self, expected: Path, **env: str) -> subprocess.CompletedProcess:
         base = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHONIO", "LC_"))} | {"LANG": "en_US.UTF-8", "PYTHONUTF8": "0"}
-        return subprocess.run([sys.executable, str(diff_cli.HARNESS / "parity" / "diff_cli.py"), "--unapproved", "--expected", str(expected)], capture_output=True, env=base | env)
+        return subprocess.run([sys.executable, str(diff_cli.HARNESS / "Parity" / "diff_cli.py"), "--unapproved", "--expected", str(expected)], capture_output=True, env=base | env)
 
     def test_the_report_writes_the_name_as_bytes(self):
         path = written(entry(self.scenario()))

@@ -46,7 +46,7 @@ scaffold-inbound = { path = "crates/scaffold/adapter/inbound" }
 scaffold-outbound = { path = "crates/scaffold/adapter/outbound" }
 scaffold-infrastructure = { path = "crates/scaffold/infrastructure" }
 
-# 외부 crate. 파서는 내부 API 라 `=` 로 고정한다. 올릴 때마다 parity/compare.py 를 돌린다.
+# 외부 crate. 파서는 내부 API 라 `=` 로 고정한다. 올릴 때마다 Parity/compare.py 를 돌린다.
 toml = "1.2"
 regex = "1.13"
 thiserror = "2"

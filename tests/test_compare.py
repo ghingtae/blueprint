@@ -1,4 +1,4 @@
-"""parity/compare.py 의 승인된 표 판정. 표는 다르게 판정된 파일의 경로와 판정이고, 말뭉치의 파일 수와 무관해야 한다."""
+"""Parity/compare.py 의 승인된 표 판정. 표는 다르게 판정된 파일의 경로와 판정이고, 말뭉치의 파일 수와 무관해야 한다."""
 from __future__ import annotations
 
 import os
@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "parity"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "Parity"))
 import compare  # noqa: E402
 
 SAME, SKIPPED = compare.SAME, compare.BOTH_UNREADABLE

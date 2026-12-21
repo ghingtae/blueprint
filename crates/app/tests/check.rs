@@ -231,7 +231,7 @@ fn a_chain_a_million_deep_does_not_kill_the_process() -> Check {
 }
 
 /// 컴파일러가 스택을 다 써서 죽는 파일. 그 실행은 실패하고, 파일마다 다시 물어 다른 파일은 판정한다. 통과로 치지 않는다.
-/// node 가 남기는 글은 실행마다 달라 `parity/diff_cli.py` 가 바이트로 비교하지 못한다. Python 판은
+/// node 가 남기는 글은 실행마다 달라 `Parity/diff_cli.py` 가 바이트로 비교하지 못한다. Python 판은
 /// `tests/test_archcheck.py` 의 같은 이름 테스트가 같은 것을 본다.
 #[test]
 fn a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged() -> Check {

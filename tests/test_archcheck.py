@@ -141,7 +141,7 @@ class CliTest(unittest.TestCase):
         self.assertIn("검사하지 못했다", r.stderr)
 
     def test_a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged(self):
-        """node 가 남기는 글은 넘친 자리에 따라 실행마다 달라 parity/diff_cli.py 가 바이트로 비교하지 못한다. 그 계약을 여기서 본다.
+        """node 가 남기는 글은 넘친 자리에 따라 실행마다 달라 Parity/diff_cli.py 가 바이트로 비교하지 못한다. 그 계약을 여기서 본다.
         Rust 판은 crates/app/tests/check.rs 의 같은 이름 테스트가 같은 것을 본다."""
         import tempfile
 

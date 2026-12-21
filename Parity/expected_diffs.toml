@@ -1,4 +1,4 @@
-# 두 판(Python, Rust)의 의도된 차이. parity/diff_cli.py 가 읽는다. 형식과 분류는 design/bcode-rust.md 9.3절에 있다.
+# 두 판(Python, Rust)의 의도된 차이. Parity/diff_cli.py 가 읽는다. 형식과 분류는 design/bcode-rust.md 9.3절에 있다.
 # [[diff]] 하나가 시나리오 하나다. python, rust 에 두 판의 단계별 (종료 코드, stdout, stderr)를 바이트 그대로 적는다.
 # 실제 출력이 적힌 것과 바이트까지 같을 때만 설명된 차이다. 맞는 예외가 없는 차이도, 쓰이지 않은 예외도 실패다.
 # 바이트는 UTF-8 글이면 한 줄 TOML 문자열로, 아니면 { base64 = "..." } 로 적는다. 출력 속의 그 시나리오의 임시 폴더 경로는 <TMP> 다.

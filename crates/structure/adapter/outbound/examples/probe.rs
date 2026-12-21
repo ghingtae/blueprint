@@ -1,4 +1,4 @@
-//! parity/compare.py 가 부르는 비교용 실행 파일. 배포하는 bcode 에는 들어가지 않는다.
+//! Parity/compare.py 가 부르는 비교용 실행 파일. 배포하는 bcode 에는 들어가지 않는다.
 //!
 //! stdin 으로 `[{"path": "...", "python": "3.10" | null}]` 을 받아 Python 파일마다 구조 검사가 쓰는 구문 읽기(`Parsers`)의 결과를 JSON 으로 낸다.
 //! TypeScript 는 두 판이 같은 스크립트로 같은 컴파일러를 돌리므로 여기서 비교하지 않는다.

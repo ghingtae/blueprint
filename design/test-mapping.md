@@ -4,13 +4,13 @@
 
 Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅은 `crates/app/tests/hooks.rs`, `new-service` 는 `crates/app/tests/new_service.rs` 에 있다. 아래 표의 Rust 이름은 그 파일 안의 함수 이름이다. `links::` 로 시작하는 것은 심볼릭 링크를 만드는 테스트라 `cfg(unix)` 이고 Windows 에서는 돌지 않는다.
 
-세 번째 열은 `parity/diff_cli.py` 가 같은 시나리오로 두 판의 출력을 직접 비교하는 이름이다. 비어 있으면 그 시나리오는 Rust 테스트만 있다.
+세 번째 열은 `Parity/diff_cli.py` 가 같은 시나리오로 두 판의 출력을 직접 비교하는 이름이다. 비어 있으면 그 시나리오는 Rust 테스트만 있다.
 
-확인한 것(macOS, 2026-12-21, 3·4차 리뷰를 처리한 뒤). `cargo test --workspace --locked` 가 212개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 77개를 돌려 전부 통과한다. `python3 parity/diff_cli.py --min-scenarios 240` 이 246개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다(종료 코드 0). 그 가운데 5개 시나리오는 미승인 예외로만 설명되고, `python3 parity/diff_cli.py --unapproved` 는 미승인 예외 6건을 세고 1 로 끝난다. 사용자가 승인하기 전까지 그것이 정상이다. `python3 parity/fuzz_guard.py` 는 무작위 Bash 명령 6000개에서 Python 판이 막고 Rust 판이 놓친 것 0건으로 끝난다. Linux 와 Windows 에서는 CI 가 돌린다. 이 문서를 쓰는 시점에는 그 결과를 보지 못했다.
+확인한 것(macOS, 2026-12-21, 3·4차 리뷰를 처리한 뒤). `cargo test --workspace --locked` 가 212개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 77개를 돌려 전부 통과한다. `python3 Parity/diff_cli.py --min-scenarios 240` 이 246개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다(종료 코드 0). 그 가운데 5개 시나리오는 미승인 예외로만 설명되고, `python3 Parity/diff_cli.py --unapproved` 는 미승인 예외 6건을 세고 1 로 끝난다. 사용자가 승인하기 전까지 그것이 정상이다. `python3 Parity/fuzz_guard.py` 는 무작위 Bash 명령 6000개에서 Python 판이 막고 Rust 판이 놓친 것 0건으로 끝난다. Linux 와 Windows 에서는 CI 가 돌린다. 이 문서를 쓰는 시점에는 그 결과를 보지 못했다.
 
-확인한 것(macOS, 2026-12-22, TypeScript 를 node 와 `typescript` 패키지로 읽게 바꾼 뒤). `cargo test --workspace --locked` 가 217개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 89개를 돌려 전부 통과한다. `python3 parity/diff_cli.py --min-scenarios 240` 이 281개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다. 그 가운데 6개 시나리오는 미승인 예외로만 설명되고 `--unapproved` 는 8건을 센다.
+확인한 것(macOS, 2026-12-22, TypeScript 를 node 와 `typescript` 패키지로 읽게 바꾼 뒤). `cargo test --workspace --locked` 가 217개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 89개를 돌려 전부 통과한다. `python3 Parity/diff_cli.py --min-scenarios 240` 이 281개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다. 그 가운데 6개 시나리오는 미승인 예외로만 설명되고 `--unapproved` 는 8건을 센다.
 
-확인한 것(macOS, 20차 리뷰 뒤 `diff_cli.py` 를 바이트 비교로 바꾼 뒤). `cargo test --workspace --locked` 가 233개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 108개를 돌려 전부 통과한다. `python3 parity/diff_cli.py --min-scenarios 240` 이 280개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다. 그 가운데 11개 시나리오는 미승인 예외로만 설명되고 `--unapproved` 는 11건을 센다. 컴파일러가 죽는 파일은 diff_cli 에서 빠졌고 두 판의 `a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged`(`crates/app/tests/check.rs`, `tests/test_archcheck.py`)가 같은 계약을 본다.
+확인한 것(macOS, 20차 리뷰 뒤 `diff_cli.py` 를 바이트 비교로 바꾼 뒤). `cargo test --workspace --locked` 가 233개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 108개를 돌려 전부 통과한다. `python3 Parity/diff_cli.py --min-scenarios 240` 이 280개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다. 그 가운데 11개 시나리오는 미승인 예외로만 설명되고 `--unapproved` 는 11건을 센다. 컴파일러가 죽는 파일은 diff_cli 에서 빠졌고 두 판의 `a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged`(`crates/app/tests/check.rs`, `tests/test_archcheck.py`)가 같은 계약을 본다.
 
 ## tests/test_hooks.py
 
@@ -125,13 +125,13 @@ Python 판에 대응하는 테스트가 없는 것들이다. 리뷰가 든 입�
 
 | 무엇을 보나 | 테스트 | 두 판을 견주는 자리 |
 |---|---|---|
-| TypeScript, JavaScript 의 의존, 빈 catch, 문법 오류(JSDoc 포함) | 컴파일러의 결과를 옮기는 일은 `crates/structure/adapter/outbound/src/tsc.rs` 의 단위 테스트. 루트마다 한 번 부르고, 없는 컴파일러는 다시 묻지 않고, 실패한 실행은 파일마다 다시 묻는 흐름은 `crates/structure/application/tests/check.rs`. 실제 node 로는 `crates/app/tests/check.rs` 의 `a_typescript_syntax_error_is_a12_and_an_empty_catch_is_l01`, `the_typescript_package_is_found_in_the_service_or_reported_missing`, `a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged` | fixture `typescript`, `typescript_edge` 와 `parity/diff_cli.py` 의 `cli:` TypeScript 시나리오. 앞 판의 JSDoc, 원문 읽기 테스트(`raw_scan.rs`, `jsdoc.rs`, `script.rs`, `js_depth.rs`, `fuzz_jsdoc.py`)는 2026-12-22 에 그 코드와 함께 지웠다 |
+| TypeScript, JavaScript 의 의존, 빈 catch, 문법 오류(JSDoc 포함) | 컴파일러의 결과를 옮기는 일은 `crates/structure/adapter/outbound/src/tsc.rs` 의 단위 테스트. 루트마다 한 번 부르고, 없는 컴파일러는 다시 묻지 않고, 실패한 실행은 파일마다 다시 묻는 흐름은 `crates/structure/application/tests/check.rs`. 실제 node 로는 `crates/app/tests/check.rs` 의 `a_typescript_syntax_error_is_a12_and_an_empty_catch_is_l01`, `the_typescript_package_is_found_in_the_service_or_reported_missing`, `a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged` | fixture `typescript`, `typescript_edge` 와 `Parity/diff_cli.py` 의 `cli:` TypeScript 시나리오. 앞 판의 JSDoc, 원문 읽기 테스트(`raw_scan.rs`, `jsdoc.rs`, `script.rs`, `js_depth.rs`, `fuzz_jsdoc.py`)는 2026-12-22 에 그 코드와 함께 지웠다 |
 | CR 만 쓰는 Kotlin, Swift | `line_based.rs` `a_lone_carriage_return_ends_a_line` | fixture `kotlin_edge` 의 `CrOnly.kt`, `swift_edge` 의 `CrOnly.swift` |
 | Python 들여쓰기 100단 | `python.rs` `indentation_past_cpython_s_limit_is_refused` | fixture `python_edge` 의 `indent100.py` |
 | 읽는 사이에 사라진 상위 `Cargo.toml` | `cargo.rs` `a_manifest_above_that_vanishes_between_the_check_and_the_read_is_a_failure` | |
 | UTF-8 이 아닌 파일 이름 | `structure-application` 의 `check.rs` 단위 테스트, `crates/app/tests/check.rs` `on_unix::a_file_whose_name_is_not_utf8_is_checked`(macOS 에서는 건너뛴다) | |
 | 순환 링크를 파일로 지정 | `crates/app/tests/check.rs` `on_unix::a_link_loop_named_as_a_file_is_skipped_like_in_a_whole_check` | `hook:post-bash:link-and-loop` |
-| guard 의 셸 낱말(연산자 뒤의 주석, 낱말 중간의 `#`, 경로 표기) | `crates/guard/domain/tests/judge.rs`, `src/shell.rs` 의 단위 테스트 | `hook:guard:bash-comment-after-semicolon`, `bash-comment-after-pipe`, `bash-hash-ends-word`(두 판이 같다), `bash-operator-glued-to-path`, `bash-dot-segment-in-path`(Rust 만 막는다, 미승인), `parity/fuzz_guard.py` |
+| guard 의 셸 낱말(연산자 뒤의 주석, 낱말 중간의 `#`, 경로 표기) | `crates/guard/domain/tests/judge.rs`, `src/shell.rs` 의 단위 테스트 | `hook:guard:bash-comment-after-semicolon`, `bash-comment-after-pipe`, `bash-hash-ends-word`(두 판이 같다), `bash-operator-glued-to-path`, `bash-dot-segment-in-path`(Rust 만 막는다, 미승인), `Parity/fuzz_guard.py` |
 | guard 의 패턴 일치(대소문자, `\` 구분자) | `judge.rs` `folding_case_never_drops_a_match_the_pattern_had_as_written`, `a_generated_pattern_written_with_backslashes_still_protects` | |
 | 이벤트의 꼴이 아닌 JSON, 닫힌 stderr, `diff.relative` | `crates/app/tests/hooks.rs` `hooks_refuse_json_that_is_not_shaped_like_an_event`, `links::a_hook_still_exits_two_when_stdin_cannot_be_read_and_stderr_is_closed`, `post_bash_finds_tracked_changes_when_git_is_set_to_print_relative_names` | |
 | `new-service` 의 특수 파일, 링크, 놓는 도중의 실패 | `crates/scaffold/adapter/outbound/tests/files.rs` 와 그 안의 `on_unix` | |

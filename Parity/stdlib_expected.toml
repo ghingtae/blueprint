@@ -8,8 +8,8 @@
 # 고칠 때는 compare.py --print-expected 가 찍는 것을 붙인다.
 #
 #   STD=$(python3 -c "import sysconfig;print(sysconfig.get_paths()['stdlib'])")
-#   python3 parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-files 1900 --expect parity/stdlib_expected.toml
-#   python3 parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-files 1900 --python 3.9 --python 3.11 --python 3.13 --expect parity/stdlib_expected.toml
+#   python3 Parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-files 1900 --expect Parity/stdlib_expected.toml
+#   python3 Parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-files 1900 --python 3.9 --python 3.11 --python 3.13 --expect Parity/stdlib_expected.toml
 cpython = "3.15.0"
 
 # 버전을 적지 않으면 두 판이 같은 문법(CPython 3.15)으로 읽는다. 다르게 판정되는 파일이 없다.

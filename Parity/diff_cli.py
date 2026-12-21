@@ -5,7 +5,7 @@
     diff_cli.py                             fixture, 훅, new-service 시나리오를 전부 비교한다
     diff_cli.py REPO...                     4층. 주어진 레포에서 check 만 비교한다
     diff_cli.py --bin PATH                  비교할 실행 파일(기본: target/debug/bcode)
-    diff_cli.py --expected FILE             의도된 차이 목록(기본: parity/expected_diffs.toml)
+    diff_cli.py --expected FILE             의도된 차이 목록(기본: Parity/expected_diffs.toml)
     diff_cli.py --min-scenarios N           비교한 시나리오가 N개보다 적으면 실패한다(기본 1)
     diff_cli.py --only TEXT                 이름에 TEXT 가 든 시나리오만 돌린다. 쓰이지 않은 예외는 보지 않는다
     diff_cli.py --suggest                   예외에 없는 차이를 expected_diffs.toml 에 붙일 수 있는 꼴로 찍는다
@@ -619,7 +619,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="두 판의 CLI 와 훅 출력을 바이트 그대로 비교한다")
     ap.add_argument("repos", nargs="*", type=Path)
     ap.add_argument("--bin", type=Path, default=HARNESS / "target" / "debug" / "bcode")
-    ap.add_argument("--expected", type=Path, default=HARNESS / "parity" / "expected_diffs.toml")
+    ap.add_argument("--expected", type=Path, default=HARNESS / "Parity" / "expected_diffs.toml")
     ap.add_argument("--min-scenarios", type=int, default=1)
     ap.add_argument("--only")
     ap.add_argument("--suggest", action="store_true")
