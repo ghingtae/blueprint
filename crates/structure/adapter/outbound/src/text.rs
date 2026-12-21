@@ -1,21 +1,13 @@
 //! 글을 줄로 세는 일. 언어마다 줄 끝 글자가 다르다.
 
-/// 어떤 글자를 줄 끝으로 세는가.
-#[derive(Clone, Copy)]
-pub(crate) enum Newlines {
-    /// CPython 토크나이저: `\n`, `\r\n`, 홀로 선 `\r`.
-    Python,
-    /// ECMAScript LineTerminator: 위 셋과 U+2028, U+2029.
-    EcmaScript,
-}
-
 /// 줄이 시작하는 바이트 위치의 표. 파일마다 한 번 만들고 위치마다 이분 탐색한다.
+/// 줄 끝은 CPython 토크나이저가 세는 `\n`, `\r\n`, 홀로 선 `\r` 이다.
 pub(crate) struct LineIndex {
     starts: Vec<usize>,
 }
 
 impl LineIndex {
-    pub(crate) fn new(source: &str, newlines: Newlines) -> Self {
+    pub(crate) fn new(source: &str) -> Self {
         let bytes = source.as_bytes();
         let mut starts = Vec::new();
         let mut i = 0;
@@ -24,12 +16,6 @@ impl LineIndex {
                 b'\n' => 1,
                 b'\r' if bytes.get(i + 1) == Some(&b'\n') => 2,
                 b'\r' => 1,
-                0xE2 if matches!(newlines, Newlines::EcmaScript)
-                    && bytes.get(i + 1) == Some(&0x80)
-                    && matches!(bytes.get(i + 2), Some(0xA8 | 0xA9)) =>
-                {
-                    3
-                }
                 _ => 0,
             };
             if width > 0 {
@@ -92,13 +78,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lines_are_counted_by_each_language_s_own_line_ends() {
+    fn lines_end_where_python_ends_them() {
         let source = "a\r\nb\rc\u{2028}d\ne";
         let at = |needle: &str| source.find(needle).unwrap_or_default();
-        let python = LineIndex::new(source, Newlines::Python);
-        let ecma = LineIndex::new(source, Newlines::EcmaScript);
+        let python = LineIndex::new(source);
         assert_eq!([1, 2, 3, 3, 4], ["a", "b", "c", "d", "e"].map(|n| python.line_of(at(n))));
-        assert_eq!([1, 2, 3, 4, 5], ["a", "b", "c", "d", "e"].map(|n| ecma.line_of(at(n))));
         assert_eq!(3, line_by_newlines(source, at("e")));
     }
 

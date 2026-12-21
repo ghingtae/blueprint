@@ -23,6 +23,8 @@ pub enum GapKind {
     Unlistable,
     /// 있는지 없는지 알 수 없었다.
     Unknowable,
+    /// 바깥 도구(node, typescript)가 없거나 실패해 TypeScript 루트의 파일을 읽지 못했다.
+    Tool,
 }
 
 impl Gap {
@@ -32,6 +34,15 @@ impl Gap {
 
     pub fn unknowable(error: &FsError) -> Self {
         Self::new(GapKind::Unknowable, error)
+    }
+
+    /// `root` 는 읽지 못한 파일이 든 소스 루트다.
+    pub fn tool(root: &DiskDir, reason: String) -> Self {
+        Self {
+            kind: GapKind::Tool,
+            path: root.as_path().to_path_buf(),
+            reason,
+        }
     }
 
     fn new(kind: GapKind, error: &FsError) -> Self {

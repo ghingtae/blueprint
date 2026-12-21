@@ -336,14 +336,25 @@ fn post_edit_survives_another_unicode_normalization_of_the_path() -> Check {
     Ok(())
 }
 
-/// Python 판은 이 판정에 Node 의 TypeScript 컴파일러를 썼다. Rust 판은 PATH 가 비어도 한다.
+/// node 가 없으면 TypeScript 파일의 의존을 검사하지 못한다. 조용히 통과시키지 않고 Claude 에게 알린다.
 #[test]
-fn post_edit_reports_a_typescript_violation_without_node() -> Check {
+fn post_edit_reports_that_a_typescript_file_went_unchecked_without_node() -> Check {
     let empty = tempfile::tempdir()?;
     let mut command = bcode();
     command.env_clear().env("PATH", empty.path());
     let event = file_event("Edit", &fixture("typescript").join("src/ordering/domain/order.ts"), &fixture(""));
     let output = hook_with(command, "post-edit", event.to_string().as_bytes())?;
+    assert_eq!(Some(2), output.status.code());
+    assert_eq!(
+        "bcode: 일부 파일을 검사하지 못했다. node 를 찾지 못해 TypeScript 파일을 검사할 수 없다. Node.js 를 설치한다. 이 사실을 사용자에게 알린다.\n",
+        stderr(&output)
+    );
+    Ok(())
+}
+
+#[test]
+fn post_edit_reports_a_typescript_violation_through_the_compiler() -> Check {
+    let output = post_edit("Edit", &fixture("typescript").join("src/ordering/domain/order.ts"))?;
     blocked_by(&output, "A08");
     blocked_by(&output, "A03");
     Ok(())

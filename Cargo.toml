@@ -46,7 +46,7 @@ scaffold-inbound = { path = "crates/scaffold/adapter/inbound" }
 scaffold-outbound = { path = "crates/scaffold/adapter/outbound" }
 scaffold-infrastructure = { path = "crates/scaffold/infrastructure" }
 
-# 외부 crate. 파서 둘은 내부 API 라 `=` 로 고정한다. 올릴 때마다 parity/compare.py 를 돌린다.
+# 외부 crate. 파서는 내부 API 라 `=` 로 고정한다. 올릴 때마다 parity/compare.py 를 돌린다.
 toml = "1.2"
 regex = "1.13"
 thiserror = "2"
@@ -56,21 +56,13 @@ same-file = "1"
 winapi-util = "0.1"
 libc = "0.2"
 lexopt = "0.3"
-# preserve_order: 템플릿 settings.json 의 키 순서를 지킨다.
-serde_json = { version = "1", features = ["preserve_order"] }
+# preserve_order: 템플릿 settings.json 의 키 순서를 지킨다. raw_value: TypeScript 컴파일러의 결과를 파일마다 따로 읽는다.
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 tempfile = "3"
 sha2 = "0.10"
 ruff_python_parser = "=0.0.25"
 ruff_python_ast = "=0.0.25"
 ruff_text_size = "=0.0.25"
-oxc_allocator = "=0.163.0"
-oxc_ast = "=0.163.0"
-oxc_ast_visit = "=0.163.0"
-oxc_parser = "=0.163.0"
-oxc_span = "=0.163.0"
-oxc_str = "=0.163.0"
-oxc_syntax = "=0.163.0"
-oxc_diagnostics = "=0.163.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

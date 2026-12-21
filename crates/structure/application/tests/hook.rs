@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use core_platform::{DiskDir, DiskFile, RawPath};
-use structure_application::port::{Changed, ChangedFilesPort, ConfigPort, ManifestPort, SyntaxPort};
+use structure_application::port::{Changed, ChangedFilesPort, ConfigPort, ManifestPort, ScriptPort, ScriptToolError, SyntaxPort};
 use structure_application::{Checker, Outcome, in_service};
 use structure_domain::{RawConfig, RawImport, RawRoot, SourceFacts, SourceKind, Unparseable};
 
@@ -49,6 +49,20 @@ impl SyntaxPort for WordSyntax {
     }
 }
 
+/// 이 테스트의 루트는 Python 이다. 불리면 안 된다.
+struct NoScripts;
+
+impl ScriptPort for NoScripts {
+    fn read(
+        &self,
+        _config_dir: &DiskDir,
+        _root: &DiskDir,
+        _files: &[DiskFile],
+    ) -> Result<Vec<Result<SourceFacts, Unparseable>>, ScriptToolError> {
+        Err(ScriptToolError::Failed("TypeScript 루트가 없는데 컴파일러를 불렀다".to_owned()))
+    }
+}
+
 struct NoManifest;
 
 impl ManifestPort for NoManifest {
@@ -72,6 +86,7 @@ impl ChangedFilesPort for Says {
 const CHECKER: Checker<'static> = Checker {
     config: &FixedConfig,
     syntax: &WordSyntax,
+    scripts: &NoScripts,
     manifest: &NoManifest,
 };
 

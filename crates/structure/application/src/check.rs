@@ -1,17 +1,17 @@
 //! 구조 검사 유스케이스. 검사할 파일을 고르고, 글을 읽고, domain 의 판정을 모은다.
 
 use std::cell::OnceCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 
 use core_platform::{DiskDir, DiskFile, FsError, LinkEnd, Presence, RawPath, ReadError, read_text};
 use core_types::{ReportPath, RuleId, Segments, Violation};
 use structure_domain::{
-    ConfigError, Import, Place, RootLang, Scope, SourceFile, SourceKind, classify, judge, kotlin_prefix, locate_file, locate_target,
-    resolve, rust_crate_dir, skipped,
+    ConfigError, Import, Place, RootLang, Scope, SourceFacts, SourceFile, SourceKind, Unparseable, classify, judge, kotlin_prefix,
+    locate_file, locate_target, resolve, rust_crate_dir, skipped,
 };
 
-use crate::port::{ConfigPort, ManifestPort, SyntaxPort};
+use crate::port::{ConfigPort, ManifestPort, ScriptPort, ScriptToolError, SyntaxPort};
 use crate::workspace::{Gap, Workspace, load};
 
 /// 검사 결과. 위반이 없어도 `gaps` 가 있으면 통과가 아니다.
@@ -52,6 +52,7 @@ pub struct CheckRequest {
 pub struct Checker<'p> {
     pub config: &'p dyn ConfigPort,
     pub syntax: &'p dyn SyntaxPort,
+    pub scripts: &'p dyn ScriptPort,
     pub manifest: &'p dyn ManifestPort,
 }
 
@@ -89,8 +90,10 @@ impl Checker<'_> {
     pub fn check_repo(&self, workspace: &Workspace) -> Report {
         let mut run = Run::new(self, workspace);
         for (index, root) in workspace.roots.iter().enumerate() {
-            for file in run.sources_of(index, root) {
-                run.check_file(&file, index);
+            let files = run.sources_of(index, root);
+            run.read_scripts(index, &files);
+            for file in &files {
+                run.check_file(file, index);
             }
         }
         run.finish()
@@ -100,6 +103,7 @@ impl Checker<'_> {
     pub fn check_files(&self, workspace: &Workspace, files: &[DiskFile]) -> Report {
         let mut run = Run::new(self, workspace);
         let mut seen = BTreeSet::new();
+        let mut targets: Vec<(&DiskFile, usize)> = Vec::new();
         for file in files {
             // 링크와 원본이 같은 파일로 풀리면 한 번만 검사한다.
             if !seen.insert(file) {
@@ -113,9 +117,18 @@ impl Checker<'_> {
                     continue;
                 }
             }
-            if let Some(index) = run.root_of(file) {
-                run.check_file(file, index);
-            }
+            targets.extend(run.root_of(file).map(|index| (file, index)));
+        }
+        for index in 0..workspace.roots.len() {
+            let in_root: Vec<DiskFile> = targets
+                .iter()
+                .filter(|(_, at)| *at == index)
+                .map(|(file, _)| (*file).clone())
+                .collect();
+            run.read_scripts(index, &in_root);
+        }
+        for (file, index) in targets {
+            run.check_file(file, index);
         }
         run.finish()
     }
@@ -128,6 +141,12 @@ struct Run<'c, 'p> {
     report: Report,
     checked: BTreeSet<DiskFile>,
     kotlin: OnceCell<KotlinPrefixes>,
+    /// TypeScript 컴파일러가 읽은 파일.
+    scripts: BTreeMap<DiskFile, Result<SourceFacts, Unparseable>>,
+    /// node 나 typescript 가 없어 다시 묻지 않는 루트.
+    without_compiler: BTreeSet<usize>,
+    /// 컴파일러를 돌리지 못한 마지막 이유와 그 루트. Python 판처럼 마지막 것 하나만 알린다.
+    compiler_failure: Option<(usize, String)>,
 }
 
 #[derive(Default)]
@@ -147,6 +166,9 @@ impl<'c, 'p> Run<'c, 'p> {
             report: Report::default(),
             checked: BTreeSet::new(),
             kotlin: OnceCell::new(),
+            scripts: BTreeMap::new(),
+            without_compiler: BTreeSet::new(),
+            compiler_failure: None,
         }
     }
 
@@ -157,6 +179,11 @@ impl<'c, 'p> Run<'c, 'p> {
             self.report.gaps.extend(kotlin.gaps.iter().map(Gap::unlistable));
         }
         self.report.gaps.extend(self.workspace.gaps.iter().cloned());
+        if let Some((index, reason)) = self.compiler_failure.take()
+            && let Some(root) = self.workspace.roots.get(index)
+        {
+            self.report.gaps.push(Gap::tool(root, reason));
+        }
         self.report
     }
 
@@ -169,6 +196,28 @@ impl<'c, 'p> Run<'c, 'p> {
         let (files, failed) = list_sources(self.workspace, index, root);
         self.report.gaps.extend(failed.iter().map(Gap::unlistable));
         files
+    }
+
+    /// TypeScript 루트의 파일 가운데 아직 읽지 않은 것을 컴파일러에 한 번에 넘긴다. 읽지 못하면 이유를 남기고, 그 파일들은 읽지 않은 채로 둔다.
+    fn read_scripts(&mut self, index: usize, files: &[DiskFile]) {
+        if !matches!(self.lang(index), Some(RootLang::TypeScript { .. })) || self.without_compiler.contains(&index) {
+            return;
+        }
+        let Some(root) = self.workspace.roots.get(index) else {
+            return;
+        };
+        let unread: Vec<DiskFile> = files.iter().filter(|file| !self.scripts.contains_key(*file)).cloned().collect();
+        if unread.is_empty() {
+            return;
+        }
+        match self.checker.scripts.read(&self.workspace.config_dir, root, &unread) {
+            Ok(read) => self.scripts.extend(unread.into_iter().zip(read)),
+            Err(ScriptToolError::Unavailable(reason)) => {
+                self.without_compiler.insert(index);
+                self.compiler_failure = Some((index, reason));
+            }
+            Err(ScriptToolError::Failed(reason)) => self.compiler_failure = Some((index, reason)),
+        }
     }
 
     fn root_of(&self, file: &DiskFile) -> Option<usize> {
@@ -224,21 +273,31 @@ impl<'c, 'p> Run<'c, 'p> {
             Ok(place) => place,
             Err(misplaced) => return self.violation(misplaced.rule, &shown, 0, misplaced.detail),
         };
-        let kind = match kind {
-            SourceFile::Text(kind) => kind,
-            SourceFile::Manifest => return,
-            SourceFile::RustCode => return self.check_rust_crate(root, &segments, &place, &shown),
-        };
+        if kind == SourceFile::RustCode {
+            return self.check_rust_crate(root, &segments, &place, &shown);
+        }
         let text = match read_text(file) {
             Ok(text) => text,
             Err(e) => return self.violation(RuleId::A12, &shown, 0, format!("파일을 읽을 수 없다: {e}")),
         };
-        let facts = match self.checker.syntax.facts(kind, &text) {
+        let read = match kind {
+            SourceFile::Text(kind) => self.checker.syntax.facts(kind, &text),
+            SourceFile::Script => {
+                // 전체 검사와 파일 지정 검사는 루트의 파일을 먼저 한 번에 읽어 둔다. 그때 실행이 실패했으면 이 파일만 다시 묻는다.
+                self.read_scripts(index, std::slice::from_ref(file));
+                match self.scripts.get(file) {
+                    Some(read) => read.clone(),
+                    None => return,
+                }
+            }
+            SourceFile::Manifest | SourceFile::RustCode => return,
+        };
+        let facts = match read {
             Ok(facts) => facts,
             Err(e) => return self.violation(RuleId::A12, &shown, e.line, format!("구문을 해석하지 못했다: {}", e.message)),
         };
         let mut prefixes = Vec::new();
-        if kind == SourceKind::Kotlin {
+        if kind == SourceFile::Text(SourceKind::Kotlin) {
             let Some(own) = kotlin_prefix(facts.package.as_deref(), segments.dirs()) else {
                 let detail = "Kotlin 의 package 선언이 폴더 경로와 다르다. package 는 <접두사>.<컨텍스트>.<계층> 이다";
                 return self.violation(RuleId::A01, &shown, 0, detail);

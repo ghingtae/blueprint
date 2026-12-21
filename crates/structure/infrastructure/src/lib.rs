@@ -4,10 +4,10 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-use core_platform::{LinkEnd, Presence, RawPath};
+use core_platform::{DiskDir, LinkEnd, Presence, RawPath};
 use structure_application::Checker;
 use structure_inbound::{Hook, HookPorts};
-use structure_outbound::{CargoManifests, GitChanges, Parsers, TomlConfig};
+use structure_outbound::{CargoManifests, GitChanges, Parsers, TomlConfig, TypeScriptCompiler};
 
 /// 구문 해석에 쓰는 스택. 파서는 중첩마다 스택을 쓰고 Rust 는 스택 넘침을 잡지 못한다.
 /// 주소 공간만 예약하고 쓴 만큼만 실제 메모리가 든다.
@@ -20,6 +20,7 @@ const RULES_SEARCH_DEPTH: usize = 4;
 pub struct Structure {
     config: TomlConfig,
     parsers: Parsers,
+    compiler: TypeScriptCompiler,
     manifests: CargoManifests,
 }
 
@@ -28,6 +29,8 @@ impl Structure {
         Ok(Self {
             config: TomlConfig,
             parsers: Parsers::new()?,
+            // node 는 여기서부터 위로 올라가며 node_modules/typescript 를 찾는다. 플러그인 폴더에서 npm ci 를 했으면 거기서 찾는다.
+            compiler: TypeScriptCompiler::new(exe_dir().map(|dir| dir.as_path().to_path_buf())),
             manifests: CargoManifests,
         })
     }
@@ -36,6 +39,7 @@ impl Structure {
         Checker {
             config: &self.config,
             syntax: &self.parsers,
+            scripts: &self.compiler,
             manifest: &self.manifests,
         }
     }
@@ -105,18 +109,7 @@ fn finish(result: Result<Result<u8, String>, String>, failed: u8) -> u8 {
 /// 실행 파일만 따로 깔린 자리에는 그 파일이 없다. 규칙 표는 실행 파일 안에 있으므로 그렇게 알린다.
 fn rules_source() -> String {
     const EMBEDDED: &str = "bcode 실행 파일에 포함된 규칙 표(bcode version 으로 확인한다)";
-    let Ok(exe) = std::env::current_exe() else {
-        return EMBEDDED.to_owned();
-    };
-    // 이 안내는 알림일 뿐이라, 실행 파일의 자리를 풀지 못해도 훅을 실패로 만들지 않는다.
-    let Ok(ends) = RawPath::new(exe).file_ends() else {
-        return EMBEDDED.to_owned();
-    };
-    let exe = match ends.there {
-        LinkEnd::Other(target) => target,
-        LinkEnd::Same | LinkEnd::Unresolved(_) => ends.here,
-    };
-    let mut dir = Some(exe.parent());
+    let mut dir = exe_dir();
     for _ in 0..RULES_SEARCH_DEPTH {
         let Some(here) = dir else { break };
         if matches!(here.presence("rules/rules.toml"), Ok(Presence::File)) {
@@ -125,4 +118,14 @@ fn rules_source() -> String {
         dir = here.parent();
     }
     EMBEDDED.to_owned()
+}
+
+/// 실행 파일이 놓인 폴더. 링크로 불렸으면 링크가 가리키는 파일의 폴더다. 알 수 없으면 `None` 이다.
+/// 이 자리는 안내와 typescript 패키지를 찾는 데만 쓴다. 몰라도 검사를 통과로 만들지 않는다.
+fn exe_dir() -> Option<DiskDir> {
+    let ends = RawPath::new(std::env::current_exe().ok()?).file_ends().ok()?;
+    Some(match ends.there {
+        LinkEnd::Other(target) => target.parent(),
+        LinkEnd::Same | LinkEnd::Unresolved(_) => ends.here.parent(),
+    })
 }

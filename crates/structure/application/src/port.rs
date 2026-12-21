@@ -17,6 +17,26 @@ pub trait SyntaxPort {
     fn facts(&self, kind: SourceKind, text: &str) -> Result<SourceFacts, Unparseable>;
 }
 
+/// TypeScript, JavaScript 파일을 TypeScript 컴파일러로 읽는다. 컴파일러는 바깥 프로그램이라 한 번에 여러 파일을 넘긴다.
+pub trait ScriptPort {
+    /// `files` 와 같은 순서, 같은 길이로 돌려준다. typescript 패키지는 `config_dir` 과 `root` 에서도 찾는다.
+    fn read(
+        &self,
+        config_dir: &DiskDir,
+        root: &DiskDir,
+        files: &[DiskFile],
+    ) -> Result<Vec<Result<SourceFacts, Unparseable>>, ScriptToolError>;
+}
+
+/// 컴파일러를 돌리지 못했다. 넘긴 파일은 하나도 읽지 못했다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptToolError {
+    /// node 나 typescript 패키지가 없다. 같은 루트에서는 다시 물어도 같다.
+    Unavailable(String),
+    /// 이번 실행이 실패했다. 다른 파일로 물으면 될 수 있다.
+    Failed(String),
+}
+
 /// Cargo.toml 과 workspace 상속을 읽어 의존 목록으로 바꾼다.
 pub trait ManifestPort {
     /// `rust_roots` 는 path 의존이 어느 루트 안을 가리키는지 정하는 데 쓴다. 실패하면 이유를 적은 문장을 돌려준다.

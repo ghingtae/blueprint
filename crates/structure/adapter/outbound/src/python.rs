@@ -7,7 +7,7 @@ use ruff_python_parser::{Mode, ParseOptions, lexer, parse_unchecked};
 use ruff_text_size::Ranged;
 use structure_domain::{PythonMinor, RawImport, SourceFacts, Unparseable};
 
-use crate::text::{LineIndex, Newlines};
+use crate::text::LineIndex;
 
 /// CPython 토크나이저의 한도와 같다(`too many nested parentheses`, `too many levels of indentation`).
 const MAX_BRACKET_DEPTH: usize = 200;
@@ -33,7 +33,7 @@ pub(crate) fn facts(source: &str, version: Option<PythonMinor>) -> Result<Source
     if source.contains('\0') {
         return Err(unparseable(0, "소스에 NUL 문자가 있다"));
     }
-    let lines = LineIndex::new(source, Newlines::Python);
+    let lines = LineIndex::new(source);
     if let Some((offset, message)) = too_deep(source) {
         return Err(unparseable(lines.line_of(offset), message));
     }

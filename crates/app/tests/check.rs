@@ -1,5 +1,7 @@
 //! `bcode check` 를 실행 파일로 돌려 종료 코드와 출력을 확인한다.
 
+mod common;
+
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -109,9 +111,9 @@ fn an_unknown_option_is_a_usage_error() -> Check {
     Ok(())
 }
 
-/// Python 판은 Node 가 없으면 TypeScript 의 import 를 검사하지 못했다. Rust 판은 Node 없이 검사한다.
+/// TypeScript 는 node 와 typescript 패키지로 읽는다. node 가 없으면 자리만 판정하고, 의존을 검사하지 못했다고 알리며 실패한다.
 #[test]
-fn typescript_imports_are_checked_without_node_on_the_path() -> Check {
+fn without_node_placement_is_still_checked_and_the_gap_is_reported() -> Check {
     let empty = tempfile::tempdir()?;
     let output = Command::new(env!("CARGO_BIN_EXE_bcode"))
         .arg("check")
@@ -122,17 +124,69 @@ fn typescript_imports_are_checked_without_node_on_the_path() -> Check {
     let shown = stderr(&output);
     assert_eq!(Some(1), output.status.code());
     for wanted in [
-        "위반 [A08] ",
-        "src/ordering/domain/order.ts:1",
-        "src/ordering/domain/order.ts:2",
-        "[A05]",
-        "[A07]",
-        "[A02]",
-        "위반 5건",
+        "위반 [A02] ",
+        "위반 1건",
+        "archcheck: 일부 파일을 검사하지 못했다. node 를 찾지 못해 TypeScript 파일을 검사할 수 없다. Node.js 를 설치한다\n",
     ] {
         assert!(shown.contains(wanted), "{wanted} 가 없다:\n{shown}");
     }
+    assert!(!shown.contains("[A08]"), "{shown}");
+    assert_eq!(1, shown.matches("검사하지 못했다").count(), "{shown}");
+    assert!(output.stdout.is_empty());
+    Ok(())
+}
+
+/// typescript 패키지는 bcode 가 놓인 자리, 설정 파일의 폴더, 소스 루트에서 위로 올라가며 찾는다. 어디에도 없으면 실패하고, 서비스에 깔면 읽는다.
+#[test]
+fn the_typescript_package_is_found_in_the_service_or_reported_missing() -> Check {
+    let (tmp, svc) = common::copy_fixture("typescript")?;
+    if svc.ancestors().any(|up| up.join("node_modules/typescript").exists()) {
+        return Ok(()); // 임시 폴더 위에 typescript 가 깔려 있다
+    }
+    let elsewhere = tmp.path().join(format!("bcode{}", std::env::consts::EXE_SUFFIX));
+    fs::copy(env!("CARGO_BIN_EXE_bcode"), &elsewhere)?;
+    let check = || {
+        let mut command = Command::new(&elsewhere);
+        // HOME 과 NODE_PATH 를 비워 node 가 사용자 폴더의 패키지를 찾지 않게 한다.
+        command.arg("check").current_dir(&svc).env_remove("NODE_PATH").env_remove("HOME");
+        command.output()
+    };
+    let output = check()?;
+    let shown = stderr(&output);
+    assert_eq!(Some(1), output.status.code(), "{shown}");
+    assert!(
+        shown.contains("archcheck: 일부 파일을 검사하지 못했다. typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다."),
+        "{shown}"
+    );
+    assert!(shown.contains("위반 1건") && !shown.contains("[A08]"), "{shown}");
+
+    common::copy_dir(&repo().join("node_modules/typescript"), &svc.join("node_modules/typescript"))?;
+    let output = check()?;
+    let shown = stderr(&output);
+    assert!(shown.contains("[A08]") && shown.contains("위반 5건"), "{shown}");
     assert!(!shown.contains("검사하지 못했다"), "{shown}");
+    Ok(())
+}
+
+/// 문법 오류와 빈 catch 는 컴파일러가 읽은 그대로다. 오류 문장에는 컴파일러의 버전이 붙는다.
+#[test]
+fn a_typescript_syntax_error_is_a12_and_an_empty_catch_is_l01() -> Check {
+    let tmp = service("typescript")?;
+    let domain = tmp.path().join("src/ordering/domain");
+    fs::write(domain.join("broken.ts"), "export const a = ;\n")?;
+    fs::write(domain.join("swallow.ts"), "export function f() {\n  try { g(); } catch (e) {}\n}\n")?;
+    let output = bcode(tmp.path(), &["src/ordering/domain/broken.ts", "src/ordering/domain/swallow.ts"])?;
+    let shown = stderr(&output);
+    assert_eq!(Some(1), output.status.code(), "{shown}");
+    assert!(
+        shown.contains("src/ordering/domain/broken.ts:1 구문을 해석하지 못했다: Expression expected. (TypeScript "),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("위반 [L01]") && shown.contains("src/ordering/domain/swallow.ts:2 "),
+        "{shown}"
+    );
+    assert!(shown.contains("위반 2건"), "{shown}");
     Ok(())
 }
 
@@ -161,16 +215,6 @@ fn brackets_two_hundred_thousand_deep_are_refused_as_a12_and_the_run_goes_on() -
         shown.contains("src/ordering/domain/other.py:1") && shown.contains("위반 2건"),
         "다른 파일의 위반이 남아야 한다:\n{shown}"
     );
-
-    let web = service("typescript")?;
-    fs::write(web.path().join("src/ordering/domain/deep.ts"), nested.replace('\n', ";\n"))?;
-    let output = bcode(web.path(), &[])?;
-    let shown = stderr(&output);
-    assert_eq!(Some(1), output.status.code(), "{shown}");
-    assert!(
-        shown.contains("src/ordering/domain/deep.ts:1 구문을 해석하지 못했다: 괄호가 1000겹 넘게"),
-        "{shown}"
-    );
     Ok(())
 }
 
@@ -183,14 +227,26 @@ fn a_chain_a_million_deep_does_not_kill_the_process() -> Check {
     )?;
     let output = bcode(tmp.path(), &[])?;
     assert_eq!(Some(0), output.status.code(), "{}", stderr(&output));
+    Ok(())
+}
 
-    let web = service("typescript")?;
-    fs::write(
-        web.path().join("src/ordering/domain/chain.ts"),
-        format!("export const x = {}y;\n", "!".repeat(1_000_000)),
-    )?;
-    let output = bcode(web.path(), &[])?;
-    assert_eq!(Some(0), output.status.code(), "{}", stderr(&output));
+/// 컴파일러가 스택을 다 써서 죽는 파일. 그 실행은 실패하고, 파일마다 다시 물어 다른 파일은 판정한다. 통과로 치지 않는다.
+#[test]
+fn a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged() -> Check {
+    let (_tmp, web) = common::copy_fixture("typescript")?;
+    let nested = format!("x = {}1{};\n", "(".repeat(200_000), ")".repeat(200_000));
+    fs::write(web.join("src/ordering/domain/deep.ts"), nested)?;
+    let output = bcode(&web, &[])?;
+    let shown = stderr(&output);
+    assert_eq!(Some(1), output.status.code(), "{shown}");
+    assert!(
+        shown.contains("archcheck: 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: "),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("src/ordering/domain/order.ts:1") && shown.contains("위반 5건"),
+        "{shown}"
+    );
     Ok(())
 }
 

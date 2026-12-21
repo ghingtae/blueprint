@@ -6,48 +6,14 @@ use core_types::{ContextName, Segments};
 
 use crate::config::{PythonMinor, RootLang};
 
-/// TypeScript 루트의 파일 확장자. JSX 여부와 모듈 종류가 여기서 갈린다.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ScriptExt {
-    Ts,
-    Tsx,
-    Js,
-    Jsx,
-    Mts,
-    Cts,
-    Mjs,
-    Cjs,
-}
-
-impl ScriptExt {
-    const ALL: [Self; 8] = [Self::Ts, Self::Tsx, Self::Js, Self::Jsx, Self::Mts, Self::Cts, Self::Mjs, Self::Cjs];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Ts => "ts",
-            Self::Tsx => "tsx",
-            Self::Js => "js",
-            Self::Jsx => "jsx",
-            Self::Mts => "mts",
-            Self::Cts => "cts",
-            Self::Mjs => "mjs",
-            Self::Cjs => "cjs",
-        }
-    }
-}
+/// TypeScript 루트에서 검사하는 파일의 확장자. 어떤 문법으로 읽을지는 TypeScript 컴파일러가 파일 이름으로 정한다.
+const SCRIPT_EXTENSIONS: [&str; 8] = ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"];
 
 /// 구문 해석기에 넘기는 "이 글을 어떤 문법으로 읽는가". 언어만으로는 모자라다.
-/// 같은 글이라도 `.js` 와 `.ts`, `python = "3.10"` 과 `"3.12"` 에서 판정이 다르다.
+/// 같은 글이라도 `python = "3.10"` 과 `"3.12"` 에서 판정이 다르다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceKind {
-    Python {
-        version: Option<PythonMinor>,
-    },
-    /// `declaration` 은 `.d.ts` 계열이다.
-    Script {
-        ext: ScriptExt,
-        declaration: bool,
-    },
+    Python { version: Option<PythonMinor> },
     Kotlin,
     Swift,
 }
@@ -59,6 +25,8 @@ pub enum SourceFile {
     Manifest,
     /// `.rs`. 자리만 본다. `use` 는 컴파일러가 맡는다.
     RustCode,
+    /// TypeScript, JavaScript. 글이 아니라 파일을 TypeScript 컴파일러에 넘겨 읽는다.
+    Script,
     Text(SourceKind),
 }
 
@@ -77,15 +45,9 @@ pub fn classify(root: &RootLang, file_name: &str) -> Option<SourceFile> {
         RootLang::Python { version } => (ext == Some("py")).then_some(SourceFile::Text(SourceKind::Python { version: *version })),
         RootLang::Kotlin => matches!(ext, Some("kt" | "kts")).then_some(SourceFile::Text(SourceKind::Kotlin)),
         RootLang::Swift => (ext == Some("swift")).then_some(SourceFile::Text(SourceKind::Swift)),
-        RootLang::TypeScript { .. } => {
-            let ext = ScriptExt::ALL.into_iter().find(|e| ext == Some(e.as_str()))?;
-            let stem = file_name
-                .strip_suffix(ext.as_str())
-                .and_then(|s| s.strip_suffix('.'))
-                .unwrap_or_default();
-            let declaration = matches!(ext, ScriptExt::Ts | ScriptExt::Mts | ScriptExt::Cts) && stem.ends_with(".d");
-            Some(SourceFile::Text(SourceKind::Script { ext, declaration }))
-        }
+        RootLang::TypeScript { .. } => ext
+            .is_some_and(|ext| SCRIPT_EXTENSIONS.contains(&ext))
+            .then_some(SourceFile::Script),
     }
 }
 
@@ -169,11 +131,9 @@ mod tests {
     #[test]
     fn extensions_decide_what_is_checked() {
         let ts = RootLang::TypeScript { alias: Vec::new() };
-        let script = |ext, declaration| Some(SourceFile::Text(SourceKind::Script { ext, declaration }));
-        assert_eq!(script(ScriptExt::Tsx, false), classify(&ts, "Screen.tsx"));
-        assert_eq!(script(ScriptExt::Ts, true), classify(&ts, "vite-env.d.ts"));
-        assert_eq!(script(ScriptExt::Mts, true), classify(&ts, "types.d.mts"));
-        assert_eq!(script(ScriptExt::Js, false), classify(&ts, "a.d.js"));
+        for name in ["Screen.tsx", "vite-env.d.ts", "types.d.mts", "a.d.js", "legacy.cjs"] {
+            assert_eq!(Some(SourceFile::Script), classify(&ts, name), "{name}");
+        }
         assert_eq!(None, classify(&ts, "styles.css"));
         assert_eq!(None, classify(&ts, ".ts"));
         assert_eq!(None, classify(&ts, "a.TS"));

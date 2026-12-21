@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Rust 판의 구문 읽기(structure-outbound)가 Python 판(archcheck.py)과 같은 import 를 읽는지 비교한다.
+"""Rust 판의 Python 구문 읽기(structure-outbound, ruff)가 Python 판(archcheck.py, ast)과 같은 import 를 읽는지 비교한다.
 
     cargo build --release -p structure-outbound --example probe     먼저 비교용 실행 파일을 만든다
-    compare.py                         tests/fixtures 의 Python, TypeScript 파일을 비교한다
+    compare.py                         tests/fixtures 의 Python 파일을 비교한다
     compare.py --py-corpus DIR         DIR 아래 모든 .py 로 Python 읽기를 비교한다
-    compare.py --ts-corpus DIR         DIR 아래 모든 TypeScript, JavaScript 파일로 비교한다
     compare.py --python 3.10           말뭉치를 그 버전 문법으로 읽는다(여러 번 줄 수 있다)
     compare.py --bin PATH              비교용 실행 파일(기본: target/release/examples/probe)
     compare.py --min-files N           구문을 해석해 비교한 파일이 묶음마다 N개보다 적으면 실패한다(기본 1)
@@ -12,11 +11,11 @@
     compare.py --print-expected        이번 실행의 판정을 FILE 에 붙일 수 있는 꼴로 찍는다
     compare.py --skip-dir NAME         말뭉치에서 그 이름의 폴더를 건너뛴다(여러 번 줄 수 있다. 표준 라이브러리 폴더 안의 site-packages)
 
-기준은 Python 판이다. Python 은 archcheck.parse_python 이 쓰는 ast 순회를, TypeScript 는 archcheck.TS_READER 를 그대로 쓴다.
-비교하는 것은 구조 검사가 쓰는 값이다. Python 의 import 한 줄은 (줄, 상대 단계, 점으로 이은 이름)이다.
+기준은 Python 판이다. archcheck.parse_python 이 쓰는 ast 순회를 그대로 쓴다.
+비교하는 것은 구조 검사가 쓰는 값이다. import 한 줄은 (줄, 상대 단계, 점으로 이은 이름)이다.
+TypeScript 는 여기서 비교하지 않는다. 두 판이 같은 스크립트(ts_reader.js)로 같은 컴파일러를 돌리므로 구문 읽기가 갈릴 수 없다.
+Rust 판이 그 결과를 옮기는 일은 parity/diff_cli.py 가 CLI 출력으로 비교한다.
 종료 코드: 0 모두 같음(또는 --expect 의 표와 같음), 1 다른 파일이 있음, 2 비교하지 못함(말뭉치가 없거나 비었거나 폴더를 읽지 못함).
-TypeScript 의 JSDoc 은 Rust 판이 일부러 더 읽는다(설계 7.4절). Python 판이 읽은 것을 Rust 판이 모두 읽고 더 읽기만 한 파일은 따로 세어 찍고 실패로 치지 않는다.
-Python 판이 읽은 것을 하나라도 놓치면 실패다.
 양쪽이 모두 읽지 못한 파일(UTF-8 이 아닌 파일 등)은 '같다'에 넣지 않고 따로 센다. 구문 해석을 비교한 것이 아니기 때문이다.
 
 --expect 의 표는 파일 수가 아니라 다르게 판정된 파일의 상대 경로와 판정이다. 같은 CPython 버전이라도 설치마다 말뭉치의 파일 수가 다르다
@@ -37,19 +36,14 @@ from collections import Counter
 from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(HARNESS / "archcheck"))
-import archcheck as ac  # noqa: E402
 
-TS_EXT = ac.EXTENSIONS["typescript"]
+
 def stop(message: str) -> None:
     print(message, file=sys.stderr)
     sys.exit(2)
 
 
 SAME = "같다"
-# TypeScript 의 JSDoc 에서만 나온다. Rust 판은 주석의 문자열이 어느 문법 자리에 있는지 따지지 않아 tsc 보다 더 읽는다(설계 7.4절).
-# Python 판이 읽은 import 와 빈 catch 를 Rust 판이 모두 읽었으면 실패가 아니다. 수는 찍는다.
-SUPERSET = "Rust 가 더 읽는다(Python 이 읽은 것은 모두 있다)"
 BOTH_UNREADABLE = "둘 다 읽지 못함(비교에서 뺌)"
 
 
@@ -104,25 +98,6 @@ def python_baseline(path: Path, version: str | None) -> dict:
     return {"error": None, "imports": sorted(rows, key=json.dumps)}
 
 
-def typescript_baseline(paths: list[Path]) -> dict[str, dict]:
-    r = subprocess.run(["node", "-e", ac.TS_READER, str(HARNESS)], input=json.dumps([str(p) for p in paths]), capture_output=True, text=True)
-    if r.returncode != 0:
-        sys.exit(f"TS_READER 가 실패했다: {r.stderr.strip()[:300]}")
-    data = json.loads(r.stdout)
-    if "error" in data:
-        sys.exit("typescript 패키지가 없다. blueprint 에서 npm ci 를 한다")
-    out = {}
-    for f, result in data["files"].items():
-        if "error" in result:
-            out[f] = {"unreadable": result["error"]}
-        elif result["diagnostics"]:
-            line, message = result["diagnostics"][0]
-            out[f] = {"error": line, "message": message, "imports": [], "emptyCatches": []}
-        else:
-            out[f] = {"error": None, "imports": sorted(result["imports"], key=json.dumps), "emptyCatches": sorted(result["emptyCatches"])}
-    return out
-
-
 def rust(binary: Path, jobs: list) -> dict[str, dict]:
     r = subprocess.run([str(binary)], input=json.dumps(jobs), capture_output=True, text=True)
     if r.returncode != 0:
@@ -134,30 +109,13 @@ def rust(binary: Path, jobs: list) -> dict[str, dict]:
     return out
 
 
-def lost(want: list, got: list) -> list:
-    """want 에 있는데 got 에 그만큼 없는 것."""
-    have = Counter(json.dumps(item) for item in got)
-    out = []
-    for item in want:
-        key = json.dumps(item)
-        if have[key] > 0:
-            have[key] -= 1
-        else:
-            out.append(item)
-    return out
-
-
 def verdict(want: dict, got: dict) -> str:
     if "crash" in want:
         return "Python 판이 예외로 죽는다"
     if "unreadable" in want or "unreadable" in got:
         return BOTH_UNREADABLE if ("unreadable" in want) == ("unreadable" in got) else "읽기 여부가 다르다"
     if want["error"] is None and got["error"] is None:
-        catches = (want.get("emptyCatches") or [], got.get("emptyCatches") or [])
-        if want["imports"] == got["imports"] and catches[0] == catches[1]:
-            return SAME
-        typescript = "emptyCatches" in want
-        return SUPERSET if typescript and not lost(want["imports"], got["imports"]) and not lost(*catches) else "import 목록이 다르다"
+        return SAME if want["imports"] == got["imports"] else "import 목록이 다르다"
     if want["error"] is not None and got["error"] is not None:
         return "같다" if want["error"] == got["error"] else "둘 다 오류, 줄 번호가 다르다"
     return "Python 판만 오류" if got["error"] is None else "Rust 판만 오류"
@@ -197,7 +155,7 @@ def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], ba
         print(f"- {name}: {n}")
     shown = 0
     for f, v in sorted(verdicts.items()):
-        if v in (SAME, BOTH_UNREADABLE, SUPERSET) or shown >= show:
+        if v in (SAME, BOTH_UNREADABLE) or shown >= show:
             continue
         shown += 1
         w, g = want[f], got[f]
@@ -209,8 +167,6 @@ def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], ba
             wi, gi = [json.dumps(i, ensure_ascii=False) for i in w["imports"]], [json.dumps(i, ensure_ascii=False) for i in g["imports"]]
             print(f"    Python 에만: {[i for i in wi if i not in gi][:4]}")
             print(f"    Rust 에만: {[i for i in gi if i not in wi][:4]}")
-            if w.get("emptyCatches") != g.get("emptyCatches"):
-                print(f"    빈 catch: Python {w.get('emptyCatches')} Rust {g.get('emptyCatches')}")
     if counts[SAME] < min_files:
         print(f"  실패: 같다고 확인한 파일이 {counts[SAME]}개다. 적어도 {min_files}개여야 한다")
         return False
@@ -231,16 +187,16 @@ def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], ba
                 for side, r in (("Python", want[f]), ("Rust", got[f])):
                     print(f"    {side}: {r.get('error')} {r.get('message') or r.get('crash') or r.get('unreadable') or ''}"[:300])
         return not problems
-    return counts.keys() <= {SAME, BOTH_UNREADABLE, SUPERSET}
+    return counts.keys() <= {SAME, BOTH_UNREADABLE}
 
 
-# fixture 에서 비교하는 파일 수의 하한. fixture 를 더하면 올린다. 한 언어의 자료가 통째로 사라지면 여기서 걸린다.
-FIXTURE_FLOOR = {"python": 39, "typescript": 42}
+# fixture 에서 비교하는 파일 수의 하한. fixture 를 더하면 올린다. 자료가 통째로 사라지면 여기서 걸린다.
+FIXTURE_FLOOR = 39
 
 
-def fixture_files() -> tuple[list[tuple[Path, str | None]], list[Path]]:
-    """fixture 의 Python, TypeScript 파일. 선언한 루트 폴더가 없거나 읽지 못한 폴더가 있으면 실행을 끝낸다."""
-    py, ts = [], []
+def fixture_files() -> list[tuple[Path, str | None]]:
+    """fixture 의 Python 파일. 선언한 루트 폴더가 없거나 읽지 못한 폴더가 있으면 실행을 끝낸다."""
+    py = []
     for fx in sorted((HARNESS / "tests" / "fixtures").iterdir()):
         cfg = fx / "archcheck.toml"
         if not cfg.is_file():
@@ -248,21 +204,17 @@ def fixture_files() -> tuple[list[tuple[Path, str | None]], list[Path]]:
         expects_config_error = "config_error" in tomllib.loads((fx / "expect.toml").read_text(encoding="utf-8"))
         for root in tomllib.loads(cfg.read_text(encoding="utf-8-sig")).get("root", []):
             folder = fx / root["path"]
-            if root.get("lang") not in ("python", "typescript"):
+            if root.get("lang") != "python":
                 continue
             if not folder.is_dir():
                 if expects_config_error:
                     continue
                 stop(f"compare: fixture 의 루트 폴더가 없다: {folder}")
             version = root.get("python") if isinstance(root.get("python"), str) else None
-            if root["lang"] == "python":
-                py += [(p, version) for p in corpus_files(folder, (".py",))]
-            else:
-                ts += corpus_files(folder, TS_EXT)
-    for lang, found in (("python", py), ("typescript", ts)):
-        if len(found) < FIXTURE_FLOOR[lang]:
-            stop(f"compare: fixture 의 {lang} 파일이 {len(found)}개다. 적어도 {FIXTURE_FLOOR[lang]}개여야 한다")
-    return py, ts
+            py += [(p, version) for p in corpus_files(folder, (".py",))]
+    if len(py) < FIXTURE_FLOOR:
+        stop(f"compare: fixture 의 Python 파일이 {len(py)}개다. 적어도 {FIXTURE_FLOOR}개여야 한다")
+    return py
 
 
 def load_expected(path: Path | None) -> dict | None:
@@ -286,7 +238,6 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", type=Path, default=HARNESS / "target" / "release" / "examples" / "probe")
     ap.add_argument("--py-corpus", type=Path)
-    ap.add_argument("--ts-corpus", type=Path)
     ap.add_argument("--python", action="append")
     ap.add_argument("--show", type=int, default=12)
     ap.add_argument("--min-files", type=int, default=1)
@@ -297,30 +248,22 @@ def main() -> int:
     skip = tuple(a.skip_dir)
     expected = load_expected(a.expect)
     ok = True
-    if a.py_corpus or a.ts_corpus:
-        py = [(p, v) for v in (a.python or [None]) for p in corpus_files(a.py_corpus, (".py",), skip)] if a.py_corpus else []
-        ts = corpus_files(a.ts_corpus, TS_EXT, skip) if a.ts_corpus else []
-        base = a.py_corpus or a.ts_corpus
+    if a.py_corpus:
+        py = [(p, v) for v in (a.python or [None]) for p in corpus_files(a.py_corpus, (".py",), skip)]
+        base = a.py_corpus
     else:
-        py, ts = fixture_files()
+        py = fixture_files()
         base = HARNESS
-    if not py and not ts:
+    if not py:
         stop("compare: 비교할 파일이 하나도 없다")
-    if a.py_corpus and not py or a.ts_corpus and not ts:
-        stop("compare: 말뭉치에 비교할 파일이 없다")
     if not a.bin.is_file():
         stop(f"compare: 비교용 실행 파일이 없다: {a.bin}. cargo build --release -p structure-outbound --example probe 를 먼저 돌린다")
-    if py:
-        for version in sorted({v for _, v in py}, key=str):
-            group = [p for p, v in py if v == version]
-            want = {str(p): python_baseline(p, version) for p in group}
-            got = rust(a.bin, [{"path": str(p), "lang": "python", "python": version} for p in group])
-            title = f"Python · python = {version or '지정 없음'} · 기준 CPython {sys.version.split()[0]}"
-            ok &= report(title, f"python-{version or 'any'}", want, got, base, a.show, a.min_files, expected, a.print_expected)
-    if ts:
-        want = typescript_baseline(ts)
-        got = rust(a.bin, [{"path": str(p), "lang": "typescript"} for p in ts])
-        ok &= report("TypeScript · oxc_parser", "typescript", want, got, base if not a.ts_corpus else a.ts_corpus, a.show, a.min_files, expected, a.print_expected)
+    for version in sorted({v for _, v in py}, key=str):
+        group = [p for p, v in py if v == version]
+        want = {str(p): python_baseline(p, version) for p in group}
+        got = rust(a.bin, [{"path": str(p), "python": version} for p in group])
+        title = f"Python · python = {version or '지정 없음'} · 기준 CPython {sys.version.split()[0]}"
+        ok &= report(title, f"python-{version or 'any'}", want, got, base, a.show, a.min_files, expected, a.print_expected)
     return 0 if ok else 1
 
 
