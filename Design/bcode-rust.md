@@ -39,10 +39,11 @@ blueprint/
 ├── clippy.toml                6절의 deny lint 를 테스트 코드에서는 푼다
 ├── archcheck.toml             bcode 가 bcode 를 검사하는 설정. 소스 루트는 crates/
 ├── crates/                    소스 루트(lang = "rust"). 1편 8.1절의 src/ 에 해당한다
-│   ├── core/                  crate core-types. 계층에 속하지 않는 기본 타입
-│   │   ├── Cargo.toml
-│   │   ├── build.rs           rules/rules.toml 에서 규칙 표를 생성
-│   │   ├── src/
+│   ├── core/                  계층에 속하지 않는 공통 코드. crate 두 개를 나란히 둔다
+│   │   ├── types/             crate core-types. I/O 없는 기본 타입. 모든 계층이 쓴다
+│   │   │   ├── Cargo.toml
+│   │   │   ├── build.rs       rules/rules.toml 에서 규칙 표를 생성
+│   │   │   └── src/
 │   │   └── platform/          crate core-platform. I/O 공통 절차. domain 은 쓰지 않는다
 │   │       ├── Cargo.toml
 │   │       └── src/
@@ -64,16 +65,25 @@ blueprint/
 ├── tests/*.py                 Python 판 테스트(4단계에서 대응하는 Rust 테스트가 생긴 뒤 지운다)
 ├── archcheck/, hooks/*.py     Python 판(4단계에서 지운다)
 ├── hooks/hooks.json           훅 등록(3단계에서 실행 파일을 가리키게 바꾼다)
-├── Parity/                    두 판을 비교하는 도구와 승인된 차이 목록(4단계에서 지운다)
-│   ├── compare.py             1층. Python 구문 읽기 비교. outbound 의 예제 실행 파일 probe 를 부른다
-│   └── stdlib_expected.toml   표준 라이브러리 말뭉치의 승인된 판정 표(7.2절)
-├── Book/sync_book.py       전자책 내보내기. Python 으로 남는다
 ├── scripts/gen_python_stdlib.py   structure-domain 의 Python 표준 라이브러리 이름 표를 만든다
 ├── scripts/new_service.py     4단계에서 지운다(bcode new-service 가 대신한다)
 ├── skills/, agents/, templates/, .claude-plugin/     플러그인 내용
-├── Docs/, Book/, mkdocs.yml, docs_hooks.py           전자책
-└── Design/bcode-rust.md       이 문서
+├── Parity/                    두 판을 비교하는 도구와 승인된 차이 목록(4단계에서 지운다)
+│   ├── compare.py             1층. Python 구문 읽기 비교. outbound 의 예제 실행 파일 probe 를 부른다
+│   ├── stdlib_expected.toml   표준 라이브러리 말뭉치의 승인된 판정 표(7.2절)
+│   ├── diff_cli.py            3층. CLI 와 훅의 출력 비교(9절)
+│   ├── expected_diffs.toml    두 판의 의도된 차이(9.3절)
+│   └── fuzz_guard.py          guard 의 무작위 비교
+├── Docs/, mkdocs.yml, docs_hooks.py   전자책 원고와 사이트 설정
+├── Book/                      전자책 레포(ghingtae/blueprint-book)로 내보내기
+│   ├── sync_book.py           내보내기 도구. Python 으로 남는다
+│   └── README.md, gitignore, pages.yml   책 레포에 그대로 들어가는 파일
+└── Design/                    설계 문서
+    ├── bcode-rust.md          이 문서
+    └── test-mapping.md        Python 판 테스트와 Rust 테스트의 대응표
 ```
+
+폴더 이름은 1편 8.5절의 폴더 이름 규칙을 따른다. 빌드와 실행에 들어가는 폴더는 소문자다. `crates/`, `rules/`(빌드 때 실행 파일에 넣는다), `templates/`(실행 파일에 넣는다), `tests/`, `archcheck/`(훅이 실행하는 Python 판), `scripts/`(이름 표 생성기와 Python 판 `new_service.py`)가 그렇다. 지워도 빌드와 실행에 영향이 없는 폴더는 대문자로 시작한다. `Docs/`, `Book/`, `Design/`, `Parity/` 가 그렇다. `Docs/methodology/Figures/` 처럼 원고 안의 폴더도 같다. `Docs/assets/` 는 소문자로 둔다. Material 테마가 사이트의 `assets/` 에 자기 파일(`javascripts/`, `stylesheets/`, `images/`)을 쓰고, 원고의 `assets/logo.png` 도 같은 폴더에 들어간다. 원고 쪽을 `Assets/` 로 바꾸면 사이트에 대소문자만 다른 두 폴더가 생긴다. 도구가 이름을 정한 폴더는 도구를 따른다. Claude Code 플러그인의 `skills/`, `agents/`, `hooks/`, `.claude-plugin/`, GitHub 의 `.github/`, cargo 의 `target/`, npm 의 `node_modules/` 가 그렇다.
 
 배포되는 플러그인 트리에는 이 밖에 `bin/` 이 더해진다(8.3절). `bin/` 은 CI 가 만들고 소스 브랜치에는 커밋하지 않는다.
 
@@ -107,7 +117,7 @@ blueprint/
 
 | crate | 자리 | 내부 의존 | 외부 의존 |
 |---|---|---|---|
-| `core-types` | `crates/core` | 없음 | 없음. 빌드 의존으로 `toml`, `sha2`(`rules.toml` 의 해시) |
+| `core-types` | `crates/core/types` | 없음 | 없음. 빌드 의존으로 `toml`, `sha2`(`rules.toml` 의 해시) |
 | `core-platform` | `crates/core/platform` | core-types | `unicode-normalization`, `caseless`, `thiserror` (구현됨) |
 | `structure-domain` | `crates/structure/domain` | core-types | 없음 (구현됨) |
 | `structure-application` | `crates/structure/application` | core-types, core-platform, structure-domain | `thiserror` (구현됨) |
@@ -188,7 +198,7 @@ CI(`.github/workflows/test.yml`)에 자기 검사 단계를 더했다. 3단계�
 
 ### 4.1 core-types (I/O 없음)
 
-이 절의 타입은 구현된 코드(`crates/core/src`)와 같다. 줄임표로 메서드를 줄였다.
+이 절의 타입은 구현된 코드(`crates/core/types/src`)와 같다. 줄임표로 메서드를 줄였다.
 
 ```rust
 /// build.rs 가 rules/rules.toml 에서 생성한다. 문구가 빠진 규칙은 컴파일되지 않는다.

@@ -434,7 +434,7 @@ impl<P: PaymentPort, R: OrderRepository, E: DomainEventPublisher> PlaceOrderUseC
 
 ```text
 <제품>-contracts/     8.4절의 계약. OpenAPI는 서버 코드에서 내보내 손으로 고치지 않고, 작업 스키마는 여기서 직접 고친다
-<제품>-server/        Rust 워크스페이스. crates/<컨텍스트>/<계층>/ 이 crate 하나, crates/core, crates/app
+<제품>-server/        Rust 워크스페이스. crates/<컨텍스트>/<계층>/ 이 crate 하나, crates/core/types, crates/core/platform, crates/app
 <제품>-py-worker/     Python 프로젝트. src/<컨텍스트>/<계층>/
 <제품>-web/           React. src/<컨텍스트>/, app/, shared/ui/
 <제품>-ios/           Swift Package. 컨텍스트와 계층마다 target
@@ -443,6 +443,10 @@ blueprint/            팀 공통. 구조 검사기, Claude Code 훅과 스킬, �
 ```
 
 나누는 기준은 실행 방식이 아니라 빌드 결과물이다. 백엔드 이미지 하나를 API 서버와 배치 작업으로 나눠 띄우더라도 저장소는 하나다. 프로그램 하나를 실행 방식에 따라 저장소 여러 개로 쪼개면 같은 업무 규칙이 여러 곳에 생긴다.
+
+Rust 저장소는 core도 crate로 나눌 수 있다. I/O 없는 공통 타입은 `crates/core/types`에, I/O를 하는 공통 코드는 `crates/core/platform`에 두고, domain은 types만 쓴다. crate로 나누면 domain crate의 의존 목록에 core/platform이 없으므로 domain에서 I/O 코드를 부르면 컴파일되지 않는다. 의존 목록에 core/platform을 적으면 9.1절의 검사가 잡는다.
+
+**폴더 이름 규칙.** 저장소 안의 폴더 이름은 그 폴더가 코드인지를 대소문자로 드러낸다. 빌드와 실행에 들어가는 코드 폴더는 소문자로 짓는다(8.1절, 9.3절). 문서, 설계, 임시 스크립트, 이전 작업용 도구처럼 코드와 직접 관계가 없어 지워도 빌드와 실행에 영향이 없는 폴더는 대문자로 시작한다(`Docs/`, `Design/`). 그러면 폴더 목록만 보고도 고친 뒤 빌드를 다시 확인해야 하는 곳과 그렇지 않은 곳을 가를 수 있다. 도구가 이름을 정한 폴더는 도구를 따른다. SwiftPM의 `Sources/`와 `Tests/`, GitHub Actions의 `.github/`, Claude Code 플러그인의 `skills/`와 `hooks/`가 그렇다. macOS와 Windows의 기본 파일 시스템은 대소문자를 구분하지 않으므로 대소문자만 다른 두 폴더(`docs/`와 `Docs/`)를 함께 두지 않는다. 같은 이유로 macOS에서 `git mv docs Docs`는 실패한다. 대소문자만 바꿀 때는 `git mv docs Docs.tmp`와 `git mv Docs.tmp Docs`처럼 두 번에 나누어 옮긴다.
 
 저장소를 나눠도 구조 강제는 약해지지 않는다. 각 코드베이스 안의 구조는 8.1절의 컨텍스트와 네 계층이 정하고, 계층 사이의 경계는 9.1절의 빌드 단위와 검사 도구가 지킨다. 저장소마다 CI가 팀 공통 워크플로를 불러 같은 검사를 돌리므로(9.2절), 검사 규칙도 한 벌이다.
 
