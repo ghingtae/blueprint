@@ -124,7 +124,6 @@ version = "0.3.0-dev"
 dependencies = [
  "caseless",
  "core-types",
- "same-file",
  "tempfile",
  "thiserror",
  "unicode-normalization",

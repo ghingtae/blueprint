@@ -62,64 +62,80 @@ fn real_path(path: &Path) -> Result<PathBuf, FsError> {
 }
 
 /// `parent` 안에서 `part` 의 디스크 표기. 아직 없는 이름은 그대로 돌려준다(새로 만들 파일은 정상이다).
-/// 이름이 그대로 있으면 그 이름을, 없으면 같은 파일인 항목을 고른다([`pick`]).
+/// 링크는 따라가지 않는다. 폴더의 다른 항목은 열지 않는다. 쓰는 쪽이 없는 FIFO 는 열면 끝나지 않고, 남이 잠근 파일은 열리지 않는다.
 pub(crate) fn disk_name(parent: &Path, part: &OsStr) -> Result<OsString, FsError> {
     let wanted = parent.join(part);
-    match fs::symlink_metadata(&wanted) {
-        Ok(_) => {}
+    let meta = match fs::symlink_metadata(&wanted) {
+        Ok(meta) => meta,
         Err(e) if is_absent(&e) => return Ok(part.to_owned()),
         Err(e) => return Err(FsError::new(&wanted, e)),
-    }
+    };
     let names = match fs::read_dir(parent).and_then(|entries| entries.map(|e| e.map(|e| e.file_name())).collect::<io::Result<Vec<_>>>()) {
         Ok(names) => names,
         Err(e) if is_absent(&e) => return Ok(part.to_owned()),
         Err(e) => return Err(FsError::new(parent, e)),
     };
-    pick(part, names, |name| {
-        let candidate = parent.join(name);
-        match same_file::is_same_file(&candidate, &wanted) {
-            Ok(same) => Ok(same),
-            // 대상 없는 링크는 어느 것과도 같은 파일이 아니다.
-            Err(e) if is_absent(&e) => Ok(false),
-            Err(e) => Err(FsError::new(&candidate, e)),
-        }
-    })
-    .map_err(|ambiguous| FsError::new(&wanted, ambiguous))
-    .and_then(|picked| picked)
+    if names.iter().any(|name| name == part) {
+        return Ok(part.to_owned());
+    }
+    unlisted_name(parent, part, &meta, alike(part, names))
 }
 
-/// 폴더에 적힌 이름들(`names`) 가운데 `part` 로 열리는 것. `part` 는 그 폴더에 있다고 확인된 이름이고, `same` 은 그 이름이 `part` 와 같은 파일인지 답한다.
-/// - 그대로 적혀 있으면 그 이름.
-/// - NFC 정규화와 대소문자 접기가 같으면서 같은 파일인 이름(대소문자나 정규화를 구분하지 않는 볼륨).
-/// - 글자로는 닮지 않았지만 같은 파일인 이름. Windows 의 8.3 짧은 이름(`SETTIN~1.JSO`), 끝의 점과 공백(`settings.json.`)이 여기에 든다.
-///   그런 이름이 여럿이면(하드 링크) 어느 것인지 정할 수 없다. 바깥 `Err` 로 알린다. 고르면 보호 판정이 고른 이름에 달라진다.
-/// - 같은 파일이 하나도 없으면 `part` 그대로(대상 없는 링크).
-fn pick(
-    part: &OsStr,
-    names: Vec<OsString>,
-    mut same: impl FnMut(&OsStr) -> Result<bool, FsError>,
-) -> Result<Result<OsString, FsError>, io::Error> {
-    if names.iter().any(|name| name == part) {
-        return Ok(Ok(part.to_owned()));
-    }
-    let key = part.to_str().map(fold);
-    let (alike, others): (Vec<_>, Vec<_>) = names.into_iter().partition(|name| key.is_some() && name.to_str().map(fold) == key);
-    let mut aliases = Vec::new();
-    for (name, is_alike) in alike.into_iter().map(|n| (n, true)).chain(others.into_iter().map(|n| (n, false))) {
-        match same(&name) {
-            Ok(true) if is_alike => return Ok(Ok(name)),
-            Ok(true) => aliases.push(name),
-            Ok(false) => {}
-            Err(e) => return Ok(Err(e)),
+/// 폴더에 적힌 이름 가운데 NFC 정규화와 대소문자 접기가 `part` 와 같은 것.
+fn alike(part: &OsStr, names: Vec<OsString>) -> Vec<OsString> {
+    let Some(key) = part.to_str().map(fold) else {
+        return Vec::new();
+    };
+    names
+        .into_iter()
+        .filter(|name| name.to_str().map(fold).as_ref() == Some(&key))
+        .collect()
+}
+
+/// 있지만 폴더 목록에 그대로 적혀 있지 않은 이름의 디스크 표기. 대소문자나 정규화를 구분하지 않는 볼륨에서 생긴다.
+/// 닮은 이름 가운데 같은 항목(장치와 inode 가 같다)을 고른다. 항목 자체를 재므로 대상 없는 링크와 FIFO 도 열지 않고 가린다.
+#[cfg(unix)]
+fn unlisted_name(parent: &Path, part: &OsStr, meta: &fs::Metadata, alike: Vec<OsString>) -> Result<OsString, FsError> {
+    use std::os::unix::fs::MetadataExt;
+
+    for name in alike {
+        let candidate = parent.join(&name);
+        match fs::symlink_metadata(&candidate) {
+            Ok(other) if (other.dev(), other.ino()) == (meta.dev(), meta.ino()) => return Ok(name),
+            Ok(_) => {}
+            Err(e) if is_absent(&e) => {}
+            Err(e) => return Err(FsError::new(&candidate, e)),
         }
     }
-    match aliases.len() {
-        0 => Ok(Ok(part.to_owned())),
-        1 => Ok(Ok(aliases.swap_remove(0))),
-        _ => Err(io::Error::other(
-            "같은 파일을 가리키는 이름이 여럿이라 디스크에 적힌 이름을 정할 수 없다",
-        )),
+    Ok(part.to_owned())
+}
+
+/// 있지만 폴더 목록에 그대로 적혀 있지 않은 이름의 디스크 표기. Windows 에서는 대소문자 외에 8.3 짧은 이름(`SETTIN~1.JSO`)과
+/// 끝의 점·공백(`settings.json.`)이 여기에 든다. 긴 이름은 운영체제에 묻는다. `canonicalize` 는 그 항목만 읽기 권한 없이 열어
+/// 형제 파일의 권한과 잠금에 기대지 않는다. `parent` 는 이미 디스크 표기라 마지막 요소의 이름만 가져온다.
+///
+/// `canonicalize` 는 링크를 따라가므로 링크 자체의 이름은 이 길로 얻지 못한다. 링크는 닮은 이름이 하나일 때만 그 이름이고,
+/// 그 밖에는 고르지 않고 오류다. 짧은 이름으로 가리킨 링크를 그대로 두면 보호 판정이 풀린다.
+#[cfg(windows)]
+fn unlisted_name(parent: &Path, part: &OsStr, meta: &fs::Metadata, alike: Vec<OsString>) -> Result<OsString, FsError> {
+    let wanted = parent.join(part);
+    if meta.file_type().is_symlink() {
+        return only(alike).ok_or_else(|| {
+            FsError::new(
+                &wanted,
+                io::Error::other("링크를 폴더에 적히지 않은 이름으로 가리켜 디스크에 적힌 이름을 정할 수 없다"),
+            )
+        });
     }
+    let long = fs::canonicalize(&wanted).map_err(|e| FsError::new(&wanted, e))?;
+    long.file_name()
+        .map(OsStr::to_owned)
+        .ok_or_else(|| FsError::new(&wanted, io::Error::other("운영체제가 돌려준 경로에 이름이 없다")))
+}
+
+#[cfg(windows)]
+fn only(mut names: Vec<OsString>) -> Option<OsString> {
+    if names.len() == 1 { names.pop() } else { None }
 }
 
 /// Python 의 `unicodedata.normalize("NFC", s).casefold()` 와 같은 키. `to_lowercase` 는 `ß` 를 접지 않는다.
@@ -140,41 +156,11 @@ pub(crate) fn link_target_presence(link: &Path) -> Result<Presence, FsError> {
 mod tests {
     use super::*;
 
-    fn picked(part: &str, names: &[&str], same: &[&str]) -> Option<String> {
-        let names = names.iter().map(OsString::from).collect();
-        let found = pick(OsStr::new(part), names, |name| Ok(same.iter().any(|s| OsStr::new(s) == name)));
-        found.ok().and_then(Result::ok).map(|name| name.to_string_lossy().into_owned())
-    }
-
-    /// 23차 리뷰 1번. Windows 의 8.3 짧은 이름은 폴더 목록에 없고 긴 이름과 글자로 닮지도 않았다. 같은 파일인 항목의 이름이 디스크의 이름이다.
     #[test]
-    fn a_name_the_folder_does_not_list_is_the_listed_name_of_the_same_file() {
-        let names = ["settings.json", "settings.local.json", "notes.md"];
-        assert_eq!(Some("settings.json".to_owned()), picked("SETTIN~1.JSO", &names, &["settings.json"]));
-        assert_eq!(
-            Some("settings.json".to_owned()),
-            picked("settings.json.", &names, &["settings.json"])
-        );
-        assert_eq!(
-            Some("notes.md".to_owned()),
-            picked("notes.md", &names, &[]),
-            "적힌 그대로면 묻지 않는다"
-        );
-        assert_eq!(
-            Some("Notes.MD".to_owned()),
-            picked("Notes.MD", &names, &[]),
-            "같은 파일이 없으면 그대로다(대상 없는 링크)"
-        );
-    }
-
-    #[test]
-    fn a_name_alike_in_case_wins_and_two_unlike_names_for_one_file_are_not_guessed() {
-        let names = ["a.txt", ".env", "Readme.md"];
-        assert_eq!(Some("Readme.md".to_owned()), picked("README.MD", &names, &["Readme.md", "a.txt"]));
-        assert_eq!(
-            None,
-            picked("ENV~1", &names, &["a.txt", ".env"]),
-            "하드 링크 둘 가운데 고르지 않는다"
-        );
+    fn only_names_that_fold_to_the_same_key_are_alike() {
+        let names = ["Readme.md", "readme.md.bak", "STRASSE", ".env"].map(OsString::from).to_vec();
+        assert_eq!(vec![OsString::from("Readme.md")], alike(OsStr::new("README.MD"), names.clone()));
+        assert_eq!(vec![OsString::from("STRASSE")], alike(OsStr::new("stra\u{df}e"), names.clone()));
+        assert!(alike(OsStr::new("ENV~1"), names).is_empty(), "8.3 짧은 이름은 닮은 이름이 없다");
     }
 }

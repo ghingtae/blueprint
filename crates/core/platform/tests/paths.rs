@@ -56,11 +56,56 @@ fn a_short_name_gives_the_long_name_written_on_disk() -> Check {
     let tmp = tempfile::tempdir()?;
     let file = tmp.path().join("settings.local.json");
     fs::write(&file, "")?;
-    let by_the_system = fs::canonicalize(&file)?;
-    let long = by_the_system.to_string_lossy();
-    let long = Path::new(long.strip_prefix(r"\\?\").unwrap_or(&long));
+    let long = long_path(&file)?;
     assert_eq!(long, RawPath::new(&file).file_ends()?.here.as_path());
     assert_eq!(long.parent(), Some(disk(tmp.path())?.as_path()));
+    Ok(())
+}
+
+#[cfg(windows)]
+fn long_path(path: &Path) -> Result<std::path::PathBuf, Box<dyn Error>> {
+    let by_the_system = fs::canonicalize(path)?;
+    let long = by_the_system.to_string_lossy();
+    Ok(Path::new(long.strip_prefix(r"\\?\").unwrap_or(&long)).to_path_buf())
+}
+
+/// 24차 리뷰 3번. 파일 이름 자체를 짧은 이름으로 적는다. 짧은 이름은 `cmd` 의 `%~sI` 로 얻는다. 볼륨이 짧은 이름을 만들지 않으면 긴 이름이 그대로 나온다.
+#[cfg(windows)]
+#[test]
+fn a_file_asked_by_its_short_name_gives_the_long_name() -> Check {
+    use std::os::windows::process::CommandExt;
+
+    let tmp = tempfile::tempdir()?;
+    let file = tmp.path().join("settings.local.json");
+    fs::write(&file, "")?;
+    let out = std::process::Command::new("cmd")
+        .raw_arg(format!(r#"/d /c for %I in ("{}") do @echo %~sI"#, file.display()))
+        .output()?;
+    let short = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    if short.is_empty() || Path::new(&short).file_name() == file.file_name() {
+        return Ok(()); // 짧은 이름을 만들지 않는 볼륨
+    }
+    assert_eq!(long_path(&file)?, RawPath::new(&short).file_ends()?.here.as_path(), "{short}");
+    Ok(())
+}
+
+/// 24차 리뷰 3번. 다른 프로세스가 읽기 공유 없이 연 파일이 폴더에 있어도, 그 파일 자체를 물어도 이름은 풀린다.
+#[cfg(windows)]
+#[test]
+fn a_name_is_spelled_while_files_in_the_folder_are_locked() -> Check {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let tmp = tempfile::tempdir()?;
+    let file = tmp.path().join("Settings.json");
+    let sibling = tmp.path().join("locked.txt");
+    fs::write(&file, "")?;
+    fs::write(&sibling, "")?;
+    let lock = |path: &Path| fs::OpenOptions::new().read(true).write(true).share_mode(0).open(path);
+    let _sibling = lock(&sibling)?;
+    let long = long_path(&file)?;
+    assert_eq!(long, RawPath::new(tmp.path().join("SETTINGS.JSON")).file_ends()?.here.as_path());
+    let _file = lock(&file)?;
+    assert_eq!(long, RawPath::new(tmp.path().join("settings.json.")).file_ends()?.here.as_path());
     Ok(())
 }
 
@@ -268,4 +313,36 @@ mod links {
         assert_eq!(1, walk.failed.len(), "읽지 못한 폴더는 조용히 빠지지 않는다");
         Ok(())
     }
+}
+
+/// 24차 리뷰 4번. 이름을 디스크 표기로 바꾸려고 폴더의 다른 항목을 열지 않는다. 쓰는 쪽이 없는 FIFO 는 열면 끝나지 않는다.
+#[cfg(unix)]
+#[test]
+fn spelling_a_name_never_opens_what_is_in_the_folder() -> Check {
+    let tmp = tempfile::tempdir()?;
+    std::os::unix::fs::symlink("missing", tmp.path().join("notes.txt"))?;
+    for fifo in ["queue", "pipe"] {
+        assert!(std::process::Command::new("mkfifo").arg(tmp.path().join(fifo)).status()?.success());
+    }
+    let ignores_case = tmp.path().join("NOTES.TXT").symlink_metadata().is_ok();
+    let dir = tmp.path().to_path_buf();
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let link = RawPath::new(dir.join("NOTES.TXT")).file_ends().map(|ends| ends.here);
+        let fifo = RawPath::new(dir.join("PIPE")).file_ends().map(|ends| ends.here);
+        done.send((link, fifo)).unwrap_or(());
+    });
+    let (link, fifo) = wait
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .map_err(|_| "FIFO 를 열고 멈췄다")?;
+    if ignores_case {
+        let top = disk(tmp.path())?;
+        assert_eq!(
+            top.as_path().join("notes.txt"),
+            link?.as_path(),
+            "대상 없는 링크도 적힌 이름으로 바뀐다"
+        );
+        assert_eq!(top.as_path().join("pipe"), fifo?.as_path());
+    }
+    Ok(())
 }
