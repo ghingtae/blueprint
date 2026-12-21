@@ -640,8 +640,10 @@ ruff 가 표준 라이브러리에서 다르게 본 파일 하나는 `test_lazy_
 
 **구조.**
 
-- **스크립트는 파일 하나다.** `crates/structure/adapter/outbound/src/ts_reader.js`(2,240바이트). Python 판은 시작할 때 이 파일을 읽어 `TS_READER` 로 쓰고, Rust 판은 `include_str!` 로 실행 파일에 넣는다(`tsc.rs`). 두 판의 스크립트가 어긋날 수 없다. 스크립트의 내용은 옮기기 전의 `TS_READER` 문자열 그대로다.
-- **호출은 Python 판과 같다.** `node -e <스크립트> <base...>` 를 돌리고 stdin 으로 파일 경로 목록을 JSON 으로 넘긴다. base 는 `typescript` 패키지를 찾을 폴더 셋이다. 설정 파일의 폴더와 소스 루트는 두 판이 같다. 첫째 base 는 Python 판에서는 blueprint 폴더(`archcheck.py` 의 두 단 위)이고, Rust 판에서는 `bcode` 실행 파일이 놓인 폴더다(링크로 불렸으면 링크가 가리키는 파일의 폴더). node 는 base 에서 위로 올라가며 `node_modules/typescript` 를 찾으므로 플러그인의 `bin/bcode` 도, 개발 빌드의 `target/<프로필>/bcode` 도 blueprint 폴더에서 `npm ci` 로 깐 패키지를 찾는다. 실행 파일의 자리를 알 수 없으면 그 base 를 빼고 부른다. 패키지를 못 찾으면 아래 표대로 실패하므로 통과가 되지는 않는다.
+- **스크립트는 파일 하나다.** `crates/structure/adapter/outbound/src/ts_reader.js`(3,863바이트). Python 판은 TypeScript 를 처음 읽을 때 이 파일을 읽고(`ts_reader()`), Rust 판은 `include_str!` 로 실행 파일에 넣는다(`tsc.rs`). 두 판의 스크립트가 어긋날 수 없다.
+- **호출은 Python 판과 같다.** `node -e <스크립트> <base...>` 를 돌리고 stdin 으로 파일 경로 목록을 JSON 으로 넘긴다. base 는 `typescript` 패키지를 찾을 폴더 셋이다. 설정 파일의 폴더와 소스 루트는 두 판이 같다. 첫째 base 는 Python 판에서는 blueprint 폴더(`archcheck.py` 의 두 단 위)이고, Rust 판에서는 `bcode` 실행 파일이 놓인 폴더다(링크로 불렸으면 링크가 가리키는 파일의 폴더). node 는 base 에서 위로 올라가며 `node_modules/typescript` 를 찾으므로 플러그인의 `bin/bcode` 도, 개발 빌드의 `target/<프로필>/bcode` 도 blueprint 폴더에서 `npm ci` 로 깐 패키지를 찾는다. 실행 파일의 자리를 알 수 없으면 node 를 부르지 않고 그 루트를 검사하지 못했다고 남긴다(부록 N 3번).
+- **패키지 찾기는 node 에 맡긴다.** base 마다 `require.resolve('typescript', {paths: [base]})` 하고, 오류가 `MODULE_NOT_FOUND` 이면서 첫 줄이 `Cannot find module 'typescript'` 일 때만 다음 base 로 간다. 찾은 뒤의 오류(초기화 throw, 권한, 깨진 `main`, 객체가 아닌 내보낸 값)는 다음 base 로 넘어가지 않고 load 오류다. NODE_PATH 는 `require.resolve` 가 본다. 한 base 안에서 node 가 읽지 못한 폴더나 `package.json` 을 "없음"으로 보고 위 폴더로 올라가는 것도 node 의 규칙 그대로 따른다(부록 O 의 남은 위험).
+- **출력 꼴은 하나다.** `ts_reader.js` 머리 주석에 적었다. Rust 판은 serde 타입(`deny_unknown_fields`)으로, Python 판은 `fits()` 로 응답 전체를 검사한다. 키가 더 있거나 모자라거나, 배열 자리에 다른 값이, 줄 자리에 0~2^32 밖의 수나 bool 이, 글 자리에 null 이 오거나, 결과의 파일이 넘긴 파일과 다른 집합이면 도구 오류이고 결과를 하나도 반영하지 않는다. stdout 이 UTF-8 이 아니어도 같다.
 - **포트는 `ScriptPort` 하나다(5절).** `structure-application` 의 `Run` 이 Python 판의 `run` 과 같은 순서로 부른다. 전체 검사는 루트의 파일을 나열한 뒤, 파일 지정 검사는 대상 파일을 루트별로 모은 뒤 한 번에 넘긴다. 루트마다 node 는 한 번 돈다. 자리가 틀린 파일(A01, A02)도 목록에 든다. Python 판이 그렇게 한다.
 - **결과는 옮기기만 한다.** `imports` 는 `RawImport::Specifier`, `emptyCatches` 는 L01 의 줄, `diagnostics` 의 첫 항목은 A12 다. A12 의 문장은 `<tsc 의 문장> (TypeScript <버전>)` 이고 Python 판과 글자까지 같다. 파일을 node 가 읽지 못하면 A12 "파일을 읽을 수 없다: <node 의 문장>" 이다. 줄 번호는 tsc 가 센 값이다. Rust 판에는 ECMAScript 의 줄 세기, 괄호 세기, 이름 글자 표가 남아 있지 않다.
 
@@ -652,8 +654,9 @@ ruff 가 표준 라이브러리에서 다르게 본 파일 하나는 `test_lazy_
 | `node` 가 PATH 에 없다 | node 를 찾지 못해 TypeScript 파일을 검사할 수 없다. Node.js 를 설치한다 | 묻지 않는다 |
 | `node` 를 띄우지 못했다(권한 등) | node 를 실행하지 못해 TypeScript 파일을 검사할 수 없다: <운영체제의 문장> | 묻지 않는다. Python 판은 이 경우도 위의 "찾지 못해" 문구를 쓴다 |
 | `typescript` 패키지가 세 base 어디에도 없다 | typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다 | 묻지 않는다 |
+| 찾은 `typescript` 를 불러오지 못했다 | typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: <자리>: <오류 첫 줄> | 묻지 않는다 |
 | node 가 0 이 아닌 코드로 끝났다 | TypeScript import 를 읽지 못했다: <stderr 의 앞 300자> | 파일마다 다시 묻는다 |
-| node 의 출력이 약속한 JSON 이 아니다 | TypeScript 컴파일러의 출력을 읽지 못했다: <이유> | 파일마다 다시 묻는다. Python 판은 이 경우 예외로 죽는다 |
+| node 의 출력이 약속한 꼴이 아니다 | TypeScript 컴파일러의 출력이 약속한 꼴이 아니다 | 파일마다 다시 묻는다 |
 
 넷째 줄은 Python 판의 동작을 그대로 옮긴 것이다. 컴파일러가 스택을 다 써서 죽는 파일(괄호 200,000겹)이 루트에 하나 있으면 첫 실행이 통째로 실패하고, 두 판 모두 파일마다 node 를 다시 돌려 그 파일만 검사하지 못한 것으로 남긴다. 다른 파일의 위반은 보고된다. 그런 루트에서는 node 가 파일 수만큼 돈다. 여러 번 실패하면 마지막 이유 하나만 알린다. 이것도 Python 판과 같다.
 
@@ -664,10 +667,10 @@ ruff 가 표준 라이브러리에서 다르게 본 파일 하나는 `test_lazy_
 
 **Windows(미확인. 실행하지 않았다).**
 
-- 명령줄 길이. `-e` 로 넘기는 스크립트는 2,240바이트이고 base 경로 셋이 붙는다. Windows 의 `CreateProcess` 한도는 32,767자다(문서 지식). 파일 목록은 명령줄이 아니라 stdin 으로 간다.
+- 명령줄 길이. `-e` 로 넘기는 스크립트는 3,863바이트이고 base 경로 셋이 붙는다. Windows 의 `CreateProcess` 한도는 32,767자다(문서 지식). 파일 목록은 명령줄이 아니라 stdin 으로 간다.
 - 인자의 따옴표. 스크립트에는 큰따옴표와 줄바꿈이 있다. Rust 표준 라이브러리의 `Command` 는 인자를 MSVC 런타임의 규칙으로 감싼다. Python 의 `subprocess` 도 같은 규칙이다(문서 지식).
 - `node` 찾기. `Command::new("node")` 는 Windows 에서 `.exe` 를 붙여 실행 파일의 폴더, 시스템 폴더, PATH 순으로 찾는다. `node.cmd` 같은 셸 래퍼만 있는 설치는 찾지 못한다. Python 판의 `subprocess.run(["node", ...])` 도 같다.
-- 출력의 인코딩. Rust 판은 node 의 stdout 을 UTF-8 로 읽는다. Python 판은 로캘 인코딩으로 읽어 Windows 에서 한글 경로가 깨질 수 있다(추정).
+- 출력의 인코딩. 두 판 모두 node 의 stdout 을 UTF-8 로 읽고, 읽지 못하면 꼴 오류다. stderr 는 두 판 모두 읽지 못한 바이트를 U+FFFD 로 바꿔 읽는다.
 - 확인은 CI 가 한다. `test.yml` 의 rust 작업이 windows-latest 에서 node 와 `npm ci` 를 준비하고 node 를 부르는 테스트(`crates/app/tests/check.rs`, `hooks.rs`, `structure-infrastructure` 의 fixture 계약)를 돌린다. 이 브랜치의 CI 는 아직 돌지 않았다.
 
 **실측(macOS, Node 24.6.0, typescript 6.0.3, 릴리스 빌드).** 세 말뭉치를 TypeScript 루트의 `ordering/domain` 아래에 두고 두 판의 `check` 를 돌렸다. 외부 의존이 전부 A08 이 되므로 읽은 의존이 출력에 드러난다.
@@ -735,7 +738,7 @@ Rust 는 스택 넘침을 잡지 못한다. 초판의 대책은 "런처가 비�
 | 입력 | 결과 |
 |---|---|
 | Python `(((…)))` 200,000겹과 위반이 있는 다른 파일 | 종료 코드 1. `deep.py:1` 에 A12 "괄호가 200겹 넘게". 다른 파일의 A08 도 보고되고 "위반 2건" |
-| TypeScript `(((…)))` 200,000겹과 위반이 있는 다른 파일들 | 종료 코드 1. "일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: …RangeError…". 다른 파일의 위반 다섯 건도 보고된다. Python 판의 출력과 같다(`cli:file-that-crashes-the-compiler`) |
+| TypeScript `(((…)))` 200,000겹과 위반이 있는 다른 파일들 | 종료 코드 1. "일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: …RangeError…". 다른 파일의 위반 다섯 건도 보고된다. Python 판의 출력과 같다(`cli:file-that-crashes-the-compiler`). 문구 뒤에 붙는 node 의 덤프는 넘친 자리가 실행 환경마다 달라 `diff_cli.py` 가 비교하지 않는다 |
 | Python `not` 백만 겹 | 종료 코드 0. 죽지 않는다 |
 
 guard 훅은 소스를 해석하지 않는다. 경로와 명령 문자열만 본다. 이 절의 위험은 `post-edit`, `post-bash`, `check` 에만 있다.
@@ -1558,3 +1561,27 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 | 3 | `exe_dir` 가 실행 파일 자리를 알지 못한 오류를 버려 첫 탐색 자리가 사라진다 | 고침. `exe_dir` 가 이유를 돌려준다. `TypeScriptCompiler` 는 그 자리를 모르면 다른 자리에서 찾지 않고, 그 루트를 "bcode 실행 파일의 자리를 알지 못해 TypeScript 파일을 검사할 수 없다: <이유>" 로 검사하지 못했다고 남긴다. 종료 코드는 node 가 없을 때와 같다(검사하지 못한 자리가 있으면 통과가 아니다). 세션 시작의 규칙 원천 안내는 규칙 표가 실행 파일 안에 있으므로 자리를 몰라도 그 사실을 알린다 | `outbound/src/lib.rs` `without_the_bcode_place_typescript_is_not_read_elsewhere`. 목록 권한이 없는 폴더(`chmod 311`)에 둔 bcode 로 fixture `typescript` 를 검사하면 고치기 전에는 다른 자리의 컴파일러로 위반 5건만 냈고, 고친 뒤에는 TypeScript 루트를 검사하지 못했다고 알리고 종료 1 이다 |
 | 4 | 한 파일 결과의 꼴이 틀리면 A12 로 남아 파일마다 다시 묻지 않는다 | 고침. 꼴이 틀린 결과와 넘긴 파일의 결과가 없는 것은 컴파일러 출력의 오류(`ScriptToolError::Failed`)다. 부르는 쪽이 파일마다 다시 묻는다. 짝 없는 서로게이트로 옮기지 못한 파일만 그 파일의 A12 로 둔다. Python 판도 같은 꼴 검사를 하고 어긋나면 도구 오류다(전에는 `KeyError` traceback) | `tsc.rs` `a_result_of_another_shape_is_a_tool_failure_not_a_syntax_error`, `every_kind_of_unpaired_surrogate_fails_only_that_file`, `test_archcheck.py` `test_a_file_result_of_another_shape_is_a_tool_error` |
 | 5 | 비정상 종료한 node 의 stderr 에서 CR 까지 300자에 세어 Python 판과 문구가 달라진다 | 고침. Python 의 `text=True` 처럼 CRLF 와 CR 을 LF 로 바꾼 뒤 자른다 | `tsc.rs` `stderr_is_cut_after_line_endings_become_lf`(리뷰의 `1234\r\n` 55줄과 `END`) |
+
+## 부록 O. 15차 독립 리뷰 지적 10건 처리
+
+대상은 6eafc7f 다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 패키지 찾기의 넷(1, 5, 6, 10번)은 14차에 넣은 `present()` 가 node 의 탐색 규칙을 따라 적은 탓이었다. 흉내를 늘리지 않고 지웠다. 찾기는 `require.resolve` 하나에 맡긴다(TypeScript 절의 "패키지 찾기는 node 에 맡긴다"). 출력 꼴의 여섯(2, 3, 4, 7, 8, 9번)은 꼴을 `ts_reader.js` 머리 주석 하나로 정하고 두 판이 그 꼴로 응답 전체를 검사하게 해서 고쳤다. 기각한 것은 없다.
+
+| # | 지적 | 처리 | 확인 |
+|---|---|---|---|
+| 1 | 가까운 자리의 탐색이 실패해도 위 폴더의 다른 컴파일러로 통과한다 | 일부. 찾은 패키지를 불러오지 못하면 다음 base 로 넘어가지 않는다(14차와 같다). 한 base 안에서 node 가 읽지 못한 `node_modules`, 읽지 못한 `package.json`, 진입점 없는 `typescript` 폴더를 "없음"으로 보고 위 폴더나 다음 base 로 가는 것은 node 의 규칙이라 그대로 둔다. 남은 위험이다 | 새 스크립트로 실측. 권한 없는 `package.json`, 권한 없는 `node_modules`, 빈 `typescript` 폴더, 가까운 `node_modules` 가 막히고 부모 폴더에 6.0.3 이 있는 경우 모두 6.0.3 으로 검사했다. 없는 `main` 은 load 오류다 |
+| 2 | Python 판이 배열 자리의 빈 객체나 빈 글을 받아 위반을 놓친다 | 고침. `fits()` 가 배열은 list, 줄은 bool 이 아닌 0~2^32 정수, 글은 str 인지 본다 | `test_archcheck.py` `test_any_reply_of_another_shape_is_one_tool_error` |
+| 3 | Rust 판이 첫 진단만 읽고 나머지 응답을 보지 않아 A12 로 끝난다 | 고침. serde 타입으로 응답 전체를 읽은 뒤에 결과를 돌려준다 | `tsc.rs` `any_reply_of_another_shape_is_one_tool_failure`. 고치기 전에는 `[[2,"x"],false]` 에 A12 를 냈다 |
+| 4 | Python 판이 요청하지 않은 파일의 결과를 캐시해 다음 루트의 검사를 건너뛴다 | 고침. 두 판 모두 결과의 파일이 넘긴 파일과 같은 집합이 아니면 도구 오류이고, 결과를 하나도 반영하지 않는다 | 위 두 테스트. Python 은 실패 뒤 `ts_imports` 가 비어 있는지도 본다 |
+| 5 | `present()` 가 node 가 보지 않는 `node_modules/node_modules` 를 막는다 | 고침. `present()` 를 지웠다 | `tsc.rs` `a_folder_node_does_not_search_does_not_block_the_next_place`. 고치기 전에는 EACCES load 오류였다 |
+| 6 | NODE_PATH 를 `present()` 가 보지 않는다 | 고침. `present()` 를 지웠고 NODE_PATH 는 `require.resolve` 가 base 마다 본다. NODE_PATH 의 진입점 없는 `typescript` 폴더는 node 가 없는 것으로 보므로 다음 base 로 간다. 1번과 같은 남은 위험이다 | 실측. `NODE_PATH=<blueprint>/node_modules` 에서 base `/tmp` 가 6.0.3 을 찾는다 |
+| 7 | Python 판의 node 출력 디코딩 실패가 traceback 이 된다 | 고침. 바이트로 받는다. stdout 은 UTF-8 로 읽고 못 읽으면 꼴 오류, stderr 는 U+FFFD 로 바꿔 읽고 CRLF 와 CR 을 LF 로 바꾼 뒤 자른다 | `test_archcheck.py` `test_node_stderr_that_is_not_utf8_is_still_a_tool_error`, 위 꼴 테스트의 `\xff` 두 경우. PATH 의 가짜 node 로 돌린다 |
+| 8 | `{"error":"missing","message":null}` 을 두 판이 다르게 본다 | 고침. 두 판 모두 꼴 오류다 | 위 두 꼴 테스트 |
+| 9 | 같은 꼴 오류에 두 판의 문구가 다르다 | 고침. 꼴이 어떻게 다르든 두 판 모두 "TypeScript 컴파일러의 출력이 약속한 꼴이 아니다" 한 문장이다 | 위 두 꼴 테스트가 문장 전체를 비교한다 |
+| 10 | 찾은 패키지가 null 을 내보내면 "없음"으로 안내한다 | 고침. 객체가 아닌 값을 내보내면 "<자리>: 내보낸 값이 객체가 아니다" 로 load 오류다 | `tsc.rs` `a_package_that_exports_no_object_is_reported_as_a_load_failure`. 고치기 전에는 "찾지 못해" 였다 |
+
+**남은 위험.**
+
+- node 가 "없음"으로 보는 깨진 설치(1, 6번). 가까운 자리의 설치가 깨져 있으면 위 폴더나 다음 base 의 컴파일러로 검사한다. 판정은 그 컴파일러로 한 것이라 통과가 될 수 있다. node 가 `require('typescript')` 를 할 때와 같은 결과다.
+- 짝 없는 서로게이트가 든 파일의 결과는 Rust 판이 그 파일만 A12 로 둔다(`surrogate-refused`). 그 파일의 결과가 다른 자리에서도 꼴이 틀리면 Rust 판은 A12, Python 판은 꼴 오류다. `ts_reader.js` 는 그런 출력을 내지 않는다.
+- `cli:file-that-crashes-the-compiler`. 스크립트가 커지자 두 판의 node 가 다른 자리에서 스택이 넘쳐 덤프가 달라졌다. 같은 판도 실행 조건마다 넘치는 자리가 다르다(실측 12196, 14570, 36076, 36159 줄). `diff_cli.py` 는 "TypeScript import 를 읽지 못했다: " 뒤를 비교하지 않는다. 그 뒤의 글이 어긋나도 diff_cli 는 잡지 못한다. stderr 를 자르는 규칙은 `tsc.rs` `stderr_is_cut_after_line_endings_become_lf` 가 본다.
+- 같은 키가 두 번 나오는 객체. Rust 판의 구조체는 오류로 보고, `files` 맵과 Python 판은 뒤의 값을 쓴다. `JSON.stringify` 는 그런 출력을 내지 않는다.
