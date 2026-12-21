@@ -5,4 +5,5 @@ violations = [
   ["A08", "src/ordering/domain/bom.py", 2],
   ["A04", "src/payment/application/log.py", 1],
   ["A12", "src/ordering/domain/broken.py", 1],
+  ["A12", "src/ordering/domain/indent100.py", 101],
 ]

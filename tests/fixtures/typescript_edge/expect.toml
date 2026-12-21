@@ -18,4 +18,11 @@ violations = [
   ["A03", "src/ordering/domain/pricing.mjs", 1],
   ["L01", "src/ordering/adapter/outbound/swallow.ts", 4],
   ["A03", "src/ordering/domain/aliasEscape.ts", 1],
+  ["A03", "src/ordering/domain/jsdocEdge.js", 2],
+  ["A03", "src/ordering/domain/jsdocEdge.js", 4],
+  ["A03", "src/ordering/domain/jsdocEdge.js", 6],
+  ["A03", "src/ordering/domain/jsdocEdge.js", 8],
+  ["A03", "src/ordering/domain/jsdocEdge.js", 9],
+  ["A12", "src/ordering/domain/badjsdocNextLine.js", 3],
+  ["A12", "src/ordering/domain/badjsdocDefault.js", 2],
 ]
