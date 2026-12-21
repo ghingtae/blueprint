@@ -6,7 +6,7 @@
 use regex::Regex;
 use structure_domain::{RawImport, SourceFacts};
 
-use crate::text::{line_by_newlines, splitlines};
+use crate::text::{line_by_newlines, splitlines, universal_newlines};
 
 pub(crate) struct LineRules {
     line_start_block_comment: Regex,
@@ -34,9 +34,10 @@ impl LineRules {
     }
 
     /// 줄 처음에서 시작하는 블록 주석만 같은 길이의 공백으로 바꾼다. 줄 번호가 그대로 남는다.
+    /// 줄 끝은 먼저 `\n` 으로 바꾼다. 아래의 정규식과 줄 번호는 `\n` 만 줄 끝으로 본다.
     fn blank_block_comments(&self, text: &str) -> String {
         self.line_start_block_comment
-            .replace_all(text, |found: &regex::Captures<'_>| {
+            .replace_all(&universal_newlines(text), |found: &regex::Captures<'_>| {
                 let comment = found.get(0).map_or("", |m| m.as_str());
                 comment.chars().map(|c| if c == '\n' { '\n' } else { ' ' }).collect::<String>()
             })
@@ -139,6 +140,28 @@ mod tests {
     fn kotlin_without_a_package_line_has_no_package() {
         assert_eq!(None, rules().kotlin("import a.B\npackage late.one\n").package);
         assert_eq!(None, rules().kotlin("// 주석뿐\n").package);
+    }
+
+    /// 3차 리뷰 8번. Python 판은 글을 읽을 때 `\r` 과 `\r\n` 을 `\n` 으로 바꿨다. 홀로 선 `\r` 뒤의 import 가 사라졌다.
+    #[test]
+    fn a_lone_carriage_return_ends_a_line() {
+        let swift: Vec<RawImport> = rules().swift("import Foundation\rimport OrderingInfrastructure\r").imports;
+        let module = |line, raw: &str| RawImport::SwiftModule { line, raw: raw.to_owned() };
+        assert_eq!(vec![module(1, "Foundation"), module(2, "OrderingInfrastructure")], swift);
+
+        let kotlin = rules().kotlin("package com.team.ordering.domain\rimport com.team.ordering.infrastructure.Db\r\nimport a.B\r");
+        assert_eq!(Some(names(&["com", "team", "ordering", "domain"])), kotlin.package);
+        let want = vec![
+            RawImport::KotlinName {
+                line: 2,
+                dotted: names(&["com", "team", "ordering", "infrastructure", "Db"]),
+            },
+            RawImport::KotlinName {
+                line: 3,
+                dotted: names(&["a", "B"]),
+            },
+        ];
+        assert_eq!(want, kotlin.imports);
     }
 
     #[test]

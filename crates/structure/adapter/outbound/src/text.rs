@@ -46,7 +46,16 @@ impl LineIndex {
     }
 }
 
-/// `\n` 만 세는 줄 번호. Kotlin, Swift, Cargo.toml 의 줄 기반 판정이 쓴다.
+/// `\r\n` 과 홀로 선 `\r` 을 `\n` 으로 바꾼다. Python 이 글 파일을 읽을 때 하는 일이고, Kotlin 과 Swift 의 줄 기반 판정이 여기에 기댄다.
+pub(crate) fn universal_newlines(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains('\r') {
+        text.replace("\r\n", "\n").replace('\r', "\n").into()
+    } else {
+        text.into()
+    }
+}
+
+/// `\n` 만 세는 줄 번호. 줄 끝을 `\n` 으로 바꾼 Kotlin, Swift 의 글에 쓴다.
 pub(crate) fn line_by_newlines(text: &str, offset: usize) -> u32 {
     let before = text.as_bytes().get(..offset).unwrap_or_default();
     u32::try_from(before.iter().filter(|b| **b == b'\n').count() + 1).unwrap_or(u32::MAX)
