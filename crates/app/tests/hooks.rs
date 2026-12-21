@@ -354,6 +354,30 @@ fn post_bash_checks_only_what_changed_and_reads_names_git_would_quote() -> Check
     Ok(())
 }
 
+/// 서비스가 git 레포의 하위 폴더에 있어도 그 안과 밖의 바뀐 파일을 제자리에서 찾는다.
+#[test]
+fn post_bash_finds_changes_when_the_service_sits_below_the_git_top() -> Check {
+    let tmp = tempfile::tempdir()?;
+    let service = tmp.path().join("services/api");
+    common::copy_dir(&fixture("clean"), &service)?;
+    fs::write(tmp.path().join("README.md"), "모노레포\n")?;
+    common::git(tmp.path(), &["init", "-q"])?;
+    common::git(tmp.path(), &["add", "-A"])?;
+    common::git(tmp.path(), &["commit", "-qm", "init"])?;
+    fs::write(tmp.path().join("README.md"), "서비스 밖의 변경\n")?;
+    silent_pass(&post_bash(&service)?);
+    fs::write(service.join("src/ordering/domain/order.py"), "import pymongo\n")?;
+    fs::write(service.join("src/ordering/domain/new.py"), "import requests\n")?;
+    let output = post_bash(&service.join("src"))?;
+    blocked_by(&output, "A08");
+    let shown = stderr(&output);
+    assert!(
+        shown.contains("src/ordering/domain/order.py:1") && shown.contains("src/ordering/domain/new.py:1"),
+        "{shown}"
+    );
+    Ok(())
+}
+
 #[test]
 fn post_bash_checks_a_new_repo_that_has_no_commit_yet() -> Check {
     let (_tmp, repo) = copy_fixture("clean")?;

@@ -6,7 +6,7 @@ Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅
 
 세 번째 열은 `parity/diff_cli.py` 가 같은 시나리오로 두 판의 출력을 직접 비교하는 이름이다. 비어 있으면 그 시나리오는 Rust 테스트만 있다.
 
-확인한 것(macOS, 2026-12-21). `cargo test --workspace` 가 179개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 65개를 돌려 전부 통과한다. `python3 parity/diff_cli.py` 가 235개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다. Linux 와 Windows 에서는 CI 가 돌린다. 이 문서를 쓰는 시점에는 그 결과를 보지 못했다.
+확인한 것(macOS, 2026-12-21). `cargo test --workspace` 가 180개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 65개를 돌려 전부 통과한다. `python3 parity/diff_cli.py` 가 235개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다. Linux 와 Windows 에서는 CI 가 돌린다. 이 문서를 쓰는 시점에는 그 결과를 보지 못했다.
 
 ## tests/test_hooks.py
 
@@ -61,6 +61,7 @@ Python 판에 없고 Rust 판에만 있는 훅 테스트다.
 | `post_edit_ignores_a_file_that_is_gone` | 없는 파일은 조용히 지나간다 |
 | `post_bash_checks_only_what_changed_and_reads_names_git_would_quote` | 커밋된 위반은 보지 않고, git 이 따옴표로 감싸는 한글 이름의 새 파일은 본다(의도된 차이 `git-names-exact`) |
 | `post_bash_checks_the_whole_repo_when_git_is_missing` | PATH 에 git 이 없으면 레포 전체를 검사한다 |
+| `post_bash_finds_changes_when_the_service_sits_below_the_git_top` | 서비스가 git 레포의 하위 폴더에 있어도 그 안의 바뀐 파일과 새 파일을 찾고, 서비스 밖의 변경은 문제 삼지 않는다 |
 | `post_bash_reports_a_broken_config` | 깨진 설정은 A11 이다 |
 | `an_unknown_hook_name_is_a_usage_error` | 모르는 훅 이름은 쓰는 법을 쓰고 2 로 끝난다 |
 | `a_structure_hook_reports_an_event_it_cannot_read` | 깨진 이벤트는 "검사하지 못했다"를 쓰고 2 로 끝난다 |
@@ -112,4 +113,4 @@ Python 판에 없고 Rust 판에만 있는 `new-service` 테스트다.
 | `scaffold-domain` | `src/render.rs`, `tests/plan.rs` | 7 | 설정과 안내 문서의 글, 입력 검증, 기본 버전, 무엇을 만들지 |
 | `scaffold-application` | `tests/create.rs` | 5 | 유스케이스가 어느 단계에서 멈추는지(가짜 포트) |
 | `scaffold-outbound` | `src/lib.rs`, `tests/files.rs` | 6 | 템플릿 채우기, 실제 폴더에 만들기와 되돌리기 |
-| `bcode` | `tests/hooks.rs`, `tests/new_service.rs`, `tests/version.rs`, `tests/check.rs` | 68 | 실행 파일의 종료 코드와 출력 |
+| `bcode` | `tests/hooks.rs`, `tests/new_service.rs`, `tests/version.rs`, `tests/check.rs` | 69 | 실행 파일의 종료 코드와 출력 |
