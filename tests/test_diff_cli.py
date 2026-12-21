@@ -12,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "parity"))
 import diff_cli  # noqa: E402
 
 DIFF = """
+approvers = {approvers}
+
 [[diff]]
 scenario = "hook:guard:x"
 side = "rust-only"
@@ -21,51 +23,67 @@ detail = "셸 명령이 보호된 파일을 다룬다"
 line = 0
 class = "shell-comment"
 approved = {approved}
+{note}
 """
 
 
-def expected(approved: str) -> Path:
+def expected(approved: str, approvers: str = '["kyeongtae.kim", "김경태"]', note: str = "") -> Path:
     path = Path(tempfile.mkdtemp()) / "expected_diffs.toml"
-    path.write_text(DIFF.format(approved=approved), encoding="utf-8")
+    path.write_text(DIFF.format(approved=approved, approvers=approvers, note=note), encoding="utf-8")
     return path
 
 
 class Approval(unittest.TestCase):
     """4차 리뷰 13번. approved 키가 있기만 하면 승인된 차이로 쳤다."""
 
+    def refused(self, approved: str, **more: str) -> None:
+        with self.assertRaises(SystemExit, msg=approved) as stopped:
+            diff_cli.load_expected(expected(approved, **more))
+        self.assertEqual(2, stopped.exception.code, approved)
+
     def test_an_entry_waiting_for_approval_is_not_approved(self):
-        diffs, _ = diff_cli.load_expected(expected('"미승인. B 단계가 기본값으로 정했다"'))
+        diffs, _ = diff_cli.load_expected(expected("false", note='note = "B 단계가 기본값으로 정했다. 사용자 승인을 기다린다"'))
         self.assertEqual([False], [diff_cli.is_approved(d) for d in diffs])
         self.assertEqual(diffs, diff_cli.unapproved(diffs))
 
-    def test_an_approval_names_the_day_and_the_person(self):
-        diffs, _ = diff_cli.load_expected(expected('"2026-12-22 kyeongtae.kim"'))
-        self.assertEqual([True], [diff_cli.is_approved(d) for d in diffs])
-        self.assertEqual([], diff_cli.unapproved(diffs))
+    def test_an_approval_names_the_day_and_a_listed_person(self):
+        for approved in ('{ on = 2026-12-22, by = "kyeongtae.kim" }', '{ by = "김경태", on = 2026-12-22 }'):
+            diffs, _ = diff_cli.load_expected(expected(approved, note='note = "회의에서 정했다"'))
+            self.assertEqual([True], [diff_cli.is_approved(d) for d in diffs], approved)
+            self.assertEqual([], diff_cli.unapproved(diffs))
 
-    def test_any_other_text_is_refused(self):
-        for text in ('"yes"', '"승인"', '""', "true", '"2026-12-22"'):
-            with self.assertRaises(SystemExit, msg=text) as stopped:
-                diff_cli.load_expected(expected(text))
-            self.assertEqual(2, stopped.exception.code)
+    def test_text_is_never_an_approval(self):
+        """7차 리뷰 17번. 글에서 승인 여부를 읽으면 미룬 기록이 승인으로 읽힌다. 4차, 5차, 6차 리뷰가 낸 글도 함께 둔다."""
+        for text in ("2026-12-21 pending!", "2026-12-21 pending(review)", "2026-12-21 김경태 (미승인)", "2026-12-22 kyeongtae.kim", "2026-12-21 미승인", "2026-12-21 (미승인)", "미승인. 기다린다", "yes", "승인", "", "2026-12-22"):
+            self.refused(f'"{text}"')
 
-    def test_a_date_without_a_person_is_not_an_approval(self):
-        """5차 리뷰 12번. 날짜 뒤에 아무 글자나 하나 있으면 승인으로 쳤다. 달력에 없는 날짜도 받았다."""
-        for text in ('"2026-12-21 미승인"', '"0000-00-00 ?"', '"2026-12-21 ?"', '"2026-13-01 kyeongtae.kim"', '"2026-02-30 kyeongtae.kim"', '"2026-12-21 승인"', '"2026-12-21 -"', '"2026-12-21  kyeongtae.kim"', '"2026-12-21 2026"'):
-            with self.assertRaises(SystemExit, msg=text) as stopped:
-                diff_cli.load_expected(expected(text))
-            self.assertEqual(2, stopped.exception.code, text)
-        # 6차 리뷰 9번. 괄호나 따옴표로 감싼 "미승인" 을 사람 이름으로 받았다.
-        for text in ('"2026-12-21 (미승인)"', '"2026-12-21 [미승인]"', "'2026-12-21 \"미승인\"'", '"2026-12-21 <pending>"', '"2026-12-21 *승인*"', '"2026-12-21 (kyeongtae.kim)"', '"2026-12-21 김경태(미승인)"'):
-            with self.assertRaises(SystemExit, msg=text) as stopped:
-                diff_cli.load_expected(expected(text))
-            self.assertEqual(2, stopped.exception.code, text)
-        for text in ('"2026-12-22 kyeongtae.kim"', '"2026-12-22 김경태. 회의에서 정했다"'):
-            diffs, _ = diff_cli.load_expected(expected(text))
-            self.assertEqual([True], [diff_cli.is_approved(d) for d in diffs], text)
+    def test_an_approval_that_is_not_a_day_and_a_listed_person_is_refused(self):
+        for approved in (
+            "true",
+            "0",
+            '{ on = 2026-12-22 }',
+            '{ by = "kyeongtae.kim" }',
+            '{ on = "2026-12-22", by = "kyeongtae.kim" }',
+            '{ on = 2026-12-22T10:00:00, by = "kyeongtae.kim" }',
+            '{ on = 2026-12-22, by = "someone.else" }',
+            '{ on = 2026-12-22, by = "pending" }',
+            '{ on = 2026-12-22, by = "" }',
+            '{ on = 2026-12-22, by = ["kyeongtae.kim"] }',
+            '{ on = 2026-12-22, by = "kyeongtae.kim", pending = true }',
+        ):
+            self.refused(approved)
+
+    def test_a_word_that_is_not_a_name_cannot_be_listed_as_an_approver(self):
+        for name in ("pending", "미승인", "승인", "TBD", "(미승인)", "pending!", "2026", "", "김경태 (미승인)"):
+            self.refused(f'{{ on = 2026-12-22, by = "{name}" }}', approvers=f'["{name}"]')
+            self.refused("false", approvers=f'["kyeongtae.kim", "{name}"]')
+        self.refused("false", approvers='"kyeongtae.kim"')
+
+    def test_the_note_is_text(self):
+        self.refused("false", note="note = true")
 
     def test_a_scenario_that_used_an_unapproved_exception_is_counted_apart(self):
-        diffs, _ = diff_cli.load_expected(expected('"미승인. 기다린다"'))
+        diffs, _ = diff_cli.load_expected(expected("false"))
         record = diff_cli.Record("A10", ".env", 0, "셸 명령이 보호된 파일을 다룬다")
         scenario = diff_cli.Scenario("hook:guard:x", False, None)
         scenario.results = {"python": diff_cli.Result(0, "", [], {}), "rust": diff_cli.Result(0, "", [record], {record: {"w"}})}
@@ -73,8 +91,10 @@ class Approval(unittest.TestCase):
         problems, _ = diff_cli.compare(scenario, diffs, [], used)
         self.assertEqual([], problems)
         self.assertEqual("미승인", diff_cli.standing(diffs, [], used, set()))
-        diffs[0]["approved"] = "2026-12-22 kyeongtae.kim"
-        self.assertEqual("승인", diff_cli.standing(diffs, [], used, set()))
+        approved, _ = diff_cli.load_expected(expected('{ on = 2026-12-22, by = "kyeongtae.kim" }'))
+        used = set()
+        diff_cli.compare(scenario, approved, [], used)
+        self.assertEqual("승인", diff_cli.standing(approved, [], used, set()))
 
 
 class Records(unittest.TestCase):

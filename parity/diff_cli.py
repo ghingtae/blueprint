@@ -24,10 +24,11 @@
 이 밖의 차이는 expected_diffs.toml 의 [[diff]] 하나가 기록 하나와 정확히 맞아야 인정한다. 종료 코드나 stdout 이 다르면
 그 시나리오의 [[exit]] 가 양쪽 값을 그대로 적어야 하고, 그 시나리오에 [[diff]] 가 있어야 한다.
 
-[[diff]] 의 approved 는 둘 중 하나다. "YYYY-MM-DD 승인한 사람" 으로 시작하면 승인된 예외이고, "미승인" 으로 시작하면 승인을 기다리는 예외다.
-날짜는 달력에 있는 날이어야 하고, 사람 자리에는 글자가 든 이름이 와야 한다("2026-12-21 미승인", "0000-00-00 ?" 는 형식 오류다).
-그 밖의 글은 형식 오류다. 미승인 예외로 설명되는 차이는 "예외 밖의 차이"는 아니지만 승인된 차이도 아니다. 따로 세어 알리고,
---unapproved 가 그 수로 실패한다. 미승인 예외를 통과로 바꾸는 옵션은 없다. 승인은 사람이 approved 를 고쳐 적는 것이다.
+[[diff]] 의 approved 는 둘 중 하나다. `false` 면 승인을 기다리는 예외이고, `{ on = 2026-12-28, by = "이름" }` 이면 승인된 예외다.
+on 은 TOML 의 날짜 값이고 by 는 파일 맨 위 approvers 목록에 있는 이름이어야 한다. 글은 받지 않는다. 글에서 승인 여부를 읽으면
+"2026-12-21 pending!" 같은 미룬 기록이 승인으로 읽힌다(4차부터 7차까지의 리뷰가 네 번 찾았다). 사정을 적는 글은 note 에 둔다.
+미승인 예외로 설명되는 차이는 "예외 밖의 차이"는 아니지만 승인된 차이도 아니다. 따로 세어 알리고,
+--unapproved 가 그 수로 실패한다. 미승인 예외를 통과로 바꾸는 옵션은 없다. 승인은 사람이 approvers 에 이름을 올리고 approved 를 고쳐 적는 것이다.
 종료 코드: 0 예외 밖의 차이도 쓰이지 않은 예외도 없음(--unapproved 에서는 미승인 예외가 없음), 1 있음, 2 비교하지 못함.
 """
 from __future__ import annotations
@@ -412,31 +413,26 @@ def repo_scenarios(sides: Sides, repos: list[Path]) -> list[Scenario]:
     return out
 
 
-APPROVED = re.compile(r"(\d{4}-\d{2}-\d{2}) (\S+)")
 UNAPPROVED = "미승인"
-# 사람 이름 자리에 올 수 없는 말. 날짜만 채우고 승인을 미룬 기록을 승인으로 치지 않는다.
+# 승인한 사람의 이름이 될 수 없는 말. approvers 목록에 올려도 받지 않는다.
 NOT_A_PERSON = {"미승인", "승인", "미정", "대기", "보류", "approved", "unapproved", "pending", "tbd", "todo", "none", "yes", "ok"}
+PERSON = re.compile(r"[^\W\d_][\w.-]*")
 
 
-def approval(text: object) -> tuple[date, str] | None:
-    """ "YYYY-MM-DD 승인한 사람" 으로 시작하면 (날짜, 사람). 달력에 있는 날짜와 글자가 든 이름이어야 한다."""
-    m = APPROVED.match(text) if isinstance(text, str) else None
-    if not m:
-        return None
-    try:
-        day = date.fromisoformat(m[1])
-    except ValueError:
-        return None
-    # 이름은 글자나 숫자로 시작한다. 괄호나 따옴표로 감싼 "(미승인)" 은 이름이 아니다.
-    person = m[2].rstrip(".,:;")
-    if not person[:1].isalnum() or not any(c.isalpha() for c in person) or person.lower() in NOT_A_PERSON or UNAPPROVED in person:
-        return None
-    return day, person
+def is_person(name: object) -> bool:
+    return isinstance(name, str) and PERSON.fullmatch(name) is not None and name.lower() not in NOT_A_PERSON
+
+
+def approval_is_well_formed(value: object, approvers: list) -> bool:
+    """approved 는 `false` 이거나 `{ on = 날짜, by = approvers 에 있는 이름 }` 이다. 글과 `true` 는 받지 않는다."""
+    if value is False:
+        return True
+    return isinstance(value, dict) and value.keys() == {"on", "by"} and type(value["on"]) is date and value["by"] in approvers
 
 
 def is_approved(diff: dict) -> bool:
     """approved 가 승인 기록인가. 형식은 load_expected 가 이미 확인했다."""
-    return approval(diff["approved"]) is not None
+    return diff["approved"] is not False
 
 
 def unapproved(diffs: list[dict]) -> list[dict]:
@@ -459,15 +455,17 @@ def load_expected(path: Path) -> tuple[list[dict], list[dict]]:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         stop(f"{path.name} 를 읽을 수 없다: {e}")
-    diffs, exits = data.get("diff", []), data.get("exit", [])
+    diffs, exits, approvers = data.get("diff", []), data.get("exit", []), data.get("approvers", [])
+    if not isinstance(approvers, list) or not all(is_person(name) for name in approvers):
+        stop(f"{path.name} 의 approvers 는 승인할 수 있는 사람의 이름 목록이다: {approvers}")
     for d in diffs:
         missing = {"scenario", "side", "rule", "file", "detail", "class", "approved"} - d.keys()
         if missing or d["side"] not in ("rust-only", "python-only", "changed") or d["class"] not in CLASSES:
             stop(f"{path.name} 의 [[diff]] 가 형식에 맞지 않는다(빠진 키 {sorted(missing)}, side 와 class 를 확인한다): {d}")
         if d["side"] == "changed" and not {"python_line", "rust_line"} <= d.keys() or d["side"] != "changed" and "line" not in d:
             stop(f"{path.name} 의 [[diff]] 에 줄이 없다. changed 는 python_line 과 rust_line, 그 밖은 line 이다: {d}")
-        if not isinstance(d["approved"], str) or not (approval(d["approved"]) or d["approved"].startswith(UNAPPROVED)):
-            stop(f'{path.name} 의 [[diff]] 의 approved 는 "YYYY-MM-DD 승인한 사람" 이나 "{UNAPPROVED}" 으로 시작한다. 날짜는 달력에 있어야 하고 사람 이름이 있어야 한다: {d}')
+        if not approval_is_well_formed(d["approved"], approvers) or not isinstance(d.get("note", ""), str):
+            stop(f'{path.name} 의 [[diff]] 의 approved 는 false 이거나 {{ on = 2026-12-28, by = "이름" }} 이다. on 은 날짜 값, by 는 approvers 에 있는 이름이다. 사정은 note 에 글로 적는다: {d}')
     for e in exits:
         if {"scenario", "python", "rust", "because"} - e.keys() or not e["because"] or not set(e["because"]) <= CLASSES:
             stop(f"{path.name} 의 [[exit]] 가 형식에 맞지 않는다: {e}")
@@ -502,7 +500,7 @@ def compare(s: Scenario, diffs: list[dict], exits: list[dict], used: set[int]) -
             problems.append(f"{side} [{r.rule}] {where} {r.detail}")
             line_keys = "\n".join(f"{k} = {v}" for k, v in lines.items())
             body = "\n".join(x for x in r.toml().split("\n") if not x.startswith("line = "))
-            suggestions.append(f'[[diff]]\nscenario = {json.dumps(s.name, ensure_ascii=False)}\nside = "{side}"\n{body}\n{line_keys}\nclass = "?"\napproved = "미승인. ?"\n')
+            suggestions.append(f'[[diff]]\nscenario = {json.dumps(s.name, ensure_ascii=False)}\nside = "{side}"\n{body}\n{line_keys}\nclass = "?"\napproved = false\nnote = "?"\n')
         else:
             used.add(id(diffs[hit]))
             classes.add(diffs[hit]["class"])
@@ -556,7 +554,7 @@ def main() -> int:
         waiting = unapproved(load_expected(a.expected)[0])
         for d in waiting:
             print(f"미승인 예외 {d['scenario']}: {d['side']} [{d['rule']}] {d['file']} ({d['class']})")
-        print(f"미승인 예외 {len(waiting)}건. 사람이 승인하면 approved 를 \"YYYY-MM-DD 승인한 사람\" 으로 고쳐 적는다.")
+        print(f"미승인 예외 {len(waiting)}건. 사람이 승인하면 approvers 에 이름을 올리고 approved 를 {{ on = 날짜, by = \"이름\" }} 으로 고쳐 적는다.")
         return 1 if waiting else 0
     if not a.bin.is_file():
         stop(f"비교할 실행 파일이 없다: {a.bin}. 먼저 cargo build -p bcode 를 돌린다")
@@ -615,7 +613,7 @@ def main() -> int:
     if waiting:
         print(f"미승인 예외로만 설명되는 시나리오 {waiting}개는 통과가 아니다. diff_cli.py --unapproved 가 승인 전까지 실패한다.")
     if a.suggest and suggestions:
-        print("\n# 예외에 없는 차이. 분류를 채우고 approved 를 \"미승인. 이유\" 로 적어 expected_diffs.toml 에 붙인다. 승인은 사람이 한다.\n" + "\n".join(suggestions))
+        print("\n# 예외에 없는 차이. 분류와 note 를 채워 expected_diffs.toml 에 붙인다. 승인은 사람이 한다.\n" + "\n".join(suggestions))
     return 1 if failed or stale else 0
 
 
