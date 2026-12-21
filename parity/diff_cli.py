@@ -25,6 +25,7 @@
 그 시나리오의 [[exit]] 가 양쪽 값을 그대로 적어야 하고, 그 시나리오에 [[diff]] 가 있어야 한다.
 
 [[diff]] 의 approved 는 둘 중 하나다. "YYYY-MM-DD 승인한 사람" 으로 시작하면 승인된 예외이고, "미승인" 으로 시작하면 승인을 기다리는 예외다.
+날짜는 달력에 있는 날이어야 하고, 사람 자리에는 글자가 든 이름이 와야 한다("2026-12-21 미승인", "0000-00-00 ?" 는 형식 오류다).
 그 밖의 글은 형식 오류다. 미승인 예외로 설명되는 차이는 "예외 밖의 차이"는 아니지만 승인된 차이도 아니다. 따로 세어 알리고,
 --unapproved 가 그 수로 실패한다. 미승인 예외를 통과로 바꾸는 옵션은 없다. 승인은 사람이 approved 를 고쳐 적는 것이다.
 종료 코드: 0 예외 밖의 차이도 쓰이지 않은 예외도 없음(--unapproved 에서는 미승인 예외가 없음), 1 있음, 2 비교하지 못함.
@@ -45,6 +46,7 @@ import unicodedata
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent
@@ -405,13 +407,30 @@ def repo_scenarios(sides: Sides, repos: list[Path]) -> list[Scenario]:
     return out
 
 
-APPROVED = re.compile(r"\d{4}-\d{2}-\d{2} \S")
+APPROVED = re.compile(r"(\d{4}-\d{2}-\d{2}) (\S+)")
 UNAPPROVED = "미승인"
+# 사람 이름 자리에 올 수 없는 말. 날짜만 채우고 승인을 미룬 기록을 승인으로 치지 않는다.
+NOT_A_PERSON = {"미승인", "승인", "미정", "대기", "보류", "approved", "unapproved", "pending", "tbd", "todo", "none", "yes", "ok"}
+
+
+def approval(text: object) -> tuple[date, str] | None:
+    """ "YYYY-MM-DD 승인한 사람" 으로 시작하면 (날짜, 사람). 달력에 있는 날짜와 글자가 든 이름이어야 한다."""
+    m = APPROVED.match(text) if isinstance(text, str) else None
+    if not m:
+        return None
+    try:
+        day = date.fromisoformat(m[1])
+    except ValueError:
+        return None
+    person = m[2].rstrip(".,:;")
+    if not any(c.isalpha() for c in person) or person.lower() in NOT_A_PERSON or person.startswith(UNAPPROVED):
+        return None
+    return day, person
 
 
 def is_approved(diff: dict) -> bool:
-    """approved 가 "YYYY-MM-DD 승인한 사람" 으로 시작하는가. 형식은 load_expected 가 이미 확인했다."""
-    return bool(APPROVED.match(diff["approved"]))
+    """approved 가 승인 기록인가. 형식은 load_expected 가 이미 확인했다."""
+    return approval(diff["approved"]) is not None
 
 
 def unapproved(diffs: list[dict]) -> list[dict]:
@@ -441,8 +460,8 @@ def load_expected(path: Path) -> tuple[list[dict], list[dict]]:
             stop(f"{path.name} 의 [[diff]] 가 형식에 맞지 않는다(빠진 키 {sorted(missing)}, side 와 class 를 확인한다): {d}")
         if d["side"] == "changed" and not {"python_line", "rust_line"} <= d.keys() or d["side"] != "changed" and "line" not in d:
             stop(f"{path.name} 의 [[diff]] 에 줄이 없다. changed 는 python_line 과 rust_line, 그 밖은 line 이다: {d}")
-        if not isinstance(d["approved"], str) or not (APPROVED.match(d["approved"]) or d["approved"].startswith(UNAPPROVED)):
-            stop(f'{path.name} 의 [[diff]] 의 approved 는 "YYYY-MM-DD 승인한 사람" 이나 "{UNAPPROVED}" 으로 시작한다: {d}')
+        if not isinstance(d["approved"], str) or not (approval(d["approved"]) or d["approved"].startswith(UNAPPROVED)):
+            stop(f'{path.name} 의 [[diff]] 의 approved 는 "YYYY-MM-DD 승인한 사람" 이나 "{UNAPPROVED}" 으로 시작한다. 날짜는 달력에 있어야 하고 사람 이름이 있어야 한다: {d}')
     for e in exits:
         if {"scenario", "python", "rust", "because"} - e.keys() or not e["because"] or not set(e["because"]) <= CLASSES:
             stop(f"{path.name} 의 [[exit]] 가 형식에 맞지 않는다: {e}")

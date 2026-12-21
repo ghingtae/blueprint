@@ -49,6 +49,16 @@ class Approval(unittest.TestCase):
                 diff_cli.load_expected(expected(text))
             self.assertEqual(2, stopped.exception.code)
 
+    def test_a_date_without_a_person_is_not_an_approval(self):
+        """5차 리뷰 12번. 날짜 뒤에 아무 글자나 하나 있으면 승인으로 쳤다. 달력에 없는 날짜도 받았다."""
+        for text in ('"2026-12-21 미승인"', '"0000-00-00 ?"', '"2026-12-21 ?"', '"2026-13-01 kyeongtae.kim"', '"2026-02-30 kyeongtae.kim"', '"2026-12-21 승인"', '"2026-12-21 -"', '"2026-12-21  kyeongtae.kim"', '"2026-12-21 2026"'):
+            with self.assertRaises(SystemExit, msg=text) as stopped:
+                diff_cli.load_expected(expected(text))
+            self.assertEqual(2, stopped.exception.code, text)
+        for text in ('"2026-12-22 kyeongtae.kim"', '"2026-12-22 김경태. 회의에서 정했다"'):
+            diffs, _ = diff_cli.load_expected(expected(text))
+            self.assertEqual([True], [diff_cli.is_approved(d) for d in diffs], text)
+
     def test_a_scenario_that_used_an_unapproved_exception_is_counted_apart(self):
         diffs, _ = diff_cli.load_expected(expected('"미승인. 기다린다"'))
         record = diff_cli.Record("A10", ".env", 0, "셸 명령이 보호된 파일을 다룬다")
