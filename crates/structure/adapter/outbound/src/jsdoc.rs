@@ -21,7 +21,7 @@ use oxc_syntax::identifier::{is_identifier_part, is_identifier_start};
 const MAX_TYPE_DEPTH: usize = 1000;
 
 /// 이보다 긴 주석은 태그가 있으면 읽지 않고 오류로 알린다. 태그마다 짝과 닫는 따옴표를 주석 끝까지 찾으므로 읽는 시간이 길이의 제곱까지 든다.
-/// 한도 안의 가장 느린 입력이 0.1초 안쪽이다(실측, 릴리스 빌드). JS 라이브러리 12,113개 파일에서 가장 긴 주석은 22 KiB 다(설계 7.4절).
+/// 한도 안의 가장 느린 입력이 0.1초 안팎이다(실측, 릴리스 빌드). JS 라이브러리 12,113개 파일에서 가장 긴 주석은 22 KiB 다(설계 7.4절).
 const MAX_COMMENT_BYTES: usize = 32 * 1024;
 
 /// 주석 하나에서 찾은 문법 오류. 위치는 원본 소스의 바이트 위치다.
@@ -1111,7 +1111,7 @@ mod tests {
     }
 
     /// 한도 길이에서 가장 느린 꼴들이다. 조각 470가지와 무작위 조각 4000가지를 되풀이한 주석을 재서 골랐다(설계 7.4절).
-    /// 릴리스 빌드에서 가장 느린 것이 0.09초다. 최적화하지 않은 빌드는 열 배쯤 느리다.
+    /// 릴리스 빌드에서 가장 느린 것이 0.1초 안팎이다. 최적화하지 않은 빌드는 열 배쯤 느리다.
     #[test]
     fn the_slowest_comments_at_the_limit_are_read_in_under_a_second() {
         let limit = std::time::Duration::from_secs(if cfg!(debug_assertions) { 10 } else { 1 });
