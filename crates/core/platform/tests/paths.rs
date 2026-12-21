@@ -82,8 +82,13 @@ fn a_file_asked_by_its_short_name_gives_the_long_name() -> Check {
         .raw_arg(format!(r#"/d /c for %I in ("{}") do @echo %~sI"#, file.display()))
         .output()?;
     let short = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    if short.is_empty() || Path::new(&short).file_name() == file.file_name() {
-        return Ok(()); // 짧은 이름을 만들지 않는 볼륨
+    // 25차 리뷰 9번. 명령이 실패해 아무것도 내지 않은 것을 짧은 이름이 없는 볼륨으로 읽지 않는다.
+    if !out.status.success() || short.is_empty() {
+        let said = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("cmd 가 짧은 이름을 알려 주지 않았다({}): {said}", out.status).into());
+    }
+    if Path::new(&short).file_name() == file.file_name() {
+        return Ok(()); // 짧은 이름을 만들지 않는 볼륨. 긴 이름이 그대로 나온다
     }
     assert_eq!(long_path(&file)?, RawPath::new(&short).file_ends()?.here.as_path(), "{short}");
     Ok(())
@@ -353,8 +358,13 @@ fn spelling_a_name_never_opens_what_is_in_the_folder() -> Check {
 #[test]
 fn a_name_is_spelled_next_to_an_entry_that_denies_access() -> Check {
     let users = Path::new(r"C:\Users");
-    if !users.join("Public").is_dir() || fs::symlink_metadata(users.join("Default User")).is_err() {
-        return Ok(()); // 그런 항목이 없는 장비
+    // 없다는 답만 "그런 항목이 없는 장비"다. 다른 오류는 테스트의 실패다(25차 리뷰 9번).
+    for needed in ["Public", "Default User"] {
+        match fs::symlink_metadata(users.join(needed)) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(format!("{needed}: {e}").into()),
+        }
     }
     assert_eq!(users.join("Public"), disk(&users.join("PUBLIC"))?.as_path());
     assert_eq!(users.join("Public"), disk(&users.join("Public."))?.as_path());
