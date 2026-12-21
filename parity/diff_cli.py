@@ -443,8 +443,8 @@ def repo_scenarios(sides: Sides, repos: list[Path]) -> list[Scenario]:
 
 
 UNAPPROVED = "미승인"
-# GitHub 계정 이름의 꼴. 영문자와 숫자, 사이의 하이픈 하나씩, 39자까지다.
-LOGIN = re.compile(r"[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}")
+# GitHub 계정 이름의 꼴. 영문자와 숫자, 사이의 하이픈 하나씩이고 하이픈까지 세어 39자까지다.
+LOGIN = re.compile(r"(?=.{1,39}\Z)[A-Za-z0-9](?:-?[A-Za-z0-9])*\Z")
 
 
 def approval_is_well_formed(value: object) -> bool:

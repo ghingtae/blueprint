@@ -1,6 +1,7 @@
 """parity/diff_cli.py 가 차이를 숨기지 않는지 본다. 두 판을 실제로 돌리지 않고 비교기의 판정만 확인한다."""
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -75,7 +76,10 @@ class Approval(unittest.TestCase):
         누가 승인할 수 있는지는 브랜치 보호와 CODEOWNERS 가 정하고, 여기서는 by 가 GitHub 계정 이름의 꼴인지만 본다."""
         for name in ("미승인.", "pending.", "²", "미승인", "김경태", "team/someone", "a@example.com", "-a", "a-", "a--b", "a" * 40):
             self.refused(f'{{ on = 2026-12-21, by = "{name}" }}')
-        for name in ("someone-else", "a", "a" * 39):
+        # 11차 리뷰 5번. 39자는 하이픈까지 센 길이다.
+        for name in ("a-" + "b" * 38, "a-" * 38 + "a", "a" * 39 + "\n"):
+            self.refused(f'{{ on = 2026-12-21, by = {json.dumps(name)} }}')
+        for name in ("someone-else", "a", "a" * 39, "a-" + "b" * 37, "a-" * 19 + "a"):
             diffs, _ = diff_cli.load_expected(expected(f'{{ on = 2026-12-21, by = "{name}" }}'))
             self.assertEqual([], diff_cli.unapproved(diffs), name)
 
