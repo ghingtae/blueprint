@@ -1,7 +1,10 @@
 """parity/compare.py 의 승인된 표 판정. 표는 다르게 판정된 파일의 경로와 판정이고, 말뭉치의 파일 수와 무관해야 한다."""
 from __future__ import annotations
 
+import json
 import os
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -92,3 +95,15 @@ class Corpus(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TscKeywords(unittest.TestCase):
+    """Rust 판은 이스케이프로 적은 이름을 tsc 가 키워드로 읽는지 표로 가린다(script.rs 의 TSC_KEYWORDS). 그 표가 설치된 typescript 의 것과 같아야 한다."""
+
+    def test_the_keyword_table_in_rust_is_the_one_the_installed_typescript_has(self):
+        source = (compare.HARNESS / "crates/structure/adapter/outbound/src/script.rs").read_text(encoding="utf-8")
+        table = source.split("const TSC_KEYWORDS: &[&str] = &[", 1)[1].split("];", 1)[0]
+        script = 'const ts=require("typescript"),K=ts.SyntaxKind,o=[];for(let k=K.FirstKeyword;k<=K.LastKeyword;k++)o.push(ts.tokenToString(k));console.log(JSON.stringify(o.sort()))'
+        r = subprocess.run(["node", "-e", script], cwd=compare.HARNESS, capture_output=True, text=True)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual(json.loads(r.stdout), re.findall(r'"([a-z]+)"', table))

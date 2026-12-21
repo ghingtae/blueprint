@@ -8,6 +8,7 @@
 
 주석은 조각을 무작위로 이어 붙여 만든다. 조각의 종류는 아래 표의 이름마다 하나다. 리뷰가 낸 반례가 속한 종류를 모두 둔다.
 tsc 는 JSDoc 안의 타입 식에서 식을, 식 안의 함수 본문에서 문장을 읽으므로(설계 7.4절) 주석의 절반은 본문을 그런 자리에 넣는다.
+이름을 이스케이프로 적은 코드도 같은 수만큼 만들어 .ts, .js 파일로 읽는다. tsc 가 진단을 낸 코드 파일은 Rust 판도 막아야 하고, 못 막으면 놓친 것으로 센다.
 같은 주석을 .ts, .js, .tsx 파일로 한 번씩 읽는다. tsc 가 읽은 (줄, 모듈)은 Rust 판에 같은 수만큼 있어야 한다.
 같은 줄에 같은 모듈이 두 번 나오면 둘 다 있어야 한다. Rust 만 더 읽은 것은 실패가 아니다.
 빈 catch 는 Rust 판이 `catch [(...)] {}` 꼴만 읽는다(설계 7.4절). tsc 가 빈 것으로 읽는 나머지 꼴은 놓침으로 세어 따로 찍고 실패로 치지 않는다.
@@ -71,6 +72,35 @@ FRAMES = [
     "{}", "{}", "@import {}", "@import {{{}", "@type {{import({}", "@type {{{{ [() => {{ {} }}]: string }}}}", "@import X from () => {{ {} }}", "@type (a = {}) => void", "@type {{{{ [{}]: string }}}}",
     "@import X from {}", "@type {{import('m0', {{ with: {{type: {} }} }}).X}}", "@param {{string}} [mode='fast'] it's\n * @type {{{{ [() => {{ {} }}]: 1 }}}}",
 ]
+
+
+# 9차 리뷰 1번. 코드 본문의 이름을 이스케이프로 적는다. tsc 가 `\u{...}` 앞의 글자를 빠뜨려 두 파서가 이름을 다르게 읽는 꼴이 섞인다.
+WORDS = ["import", "export", "require", "from", "catch", "type", "as", "await", "async", "module", "of", "rquire", "x"]
+CODE_FRAMES = [
+    "{}('m1');", "{}\n('m1');", "x = {}('m1');", "x = {}\n('m1');", "({})('m1');", "x.{}('m1');", "{} x from 'm1';", "{} * from 'm1';", "import x {} 'm1';", "export * {} 'm1';",
+    "import {} X from 'm1';", "let x: {}('m1');", "import x = {}('m1');", "try {{}} {} {{}}", "try {{}} {} (e) {{}}", "{} {}('m1');", "async function f() {{ {} {}('m1'); }}",
+    "{}: for (;;) {{ require('m1'); }}", "let {} = require('m1');", "x = {{ {}: require('m1') }};", "{}\n{}\n('m1');", "x = {} => require('m1');", "new {}('m1');",
+]
+
+
+def escaped(rng: random.Random, word: str) -> str:
+    out = ""
+    for ch in word:
+        how = rng.random()
+        if how < 0.5:
+            out += ch
+        elif how < 0.7:
+            out += f"\\u{ord(ch):04x}"
+        elif how < 0.9:
+            out += f"\\u{{{ord(ch):x}}}"
+        else:
+            out += rng.choice(["junk", "q", "Z9"]) + f"\\u{{{ord(ch):x}}}"
+    return out
+
+
+def code(rng: random.Random) -> str:
+    frame = rng.choice(CODE_FRAMES)
+    return frame.format(*(escaped(rng, rng.choice(WORDS)) for _ in range(frame.count("{}")))) + "\n"
 
 
 def body(rng: random.Random) -> str:
@@ -142,12 +172,31 @@ def main() -> int:
                     path = folder / f"c{n}.{ext}"
                     path.write_text(f"/** {text} */\nlet x;\n", encoding="utf-8", newline="")
                     paths.append(path)
+            codes = [code(rng) for _ in range(a.count)]
+            for n, text in enumerate(codes):
+                for ext in ("ts", "js"):
+                    path = Path(tmp) / f"d{n // 200}" / f"k{n}.{ext}"
+                    path.write_text(text, encoding="utf-8", newline="")
+                    paths.append(path)
             want, got = typescript(paths), rust(a.bin, paths)
         compared = with_imports = with_catches = refused = over_budget = unpaired = only_rust = extra = catches_missed = 0
         missed = []
         catch_samples = []
+        code_files = code_refused = code_only_rust = 0
         for path in paths:
             w, g = want[str(path)], got[str(path)]
+            if path.name.startswith("k"):
+                # 코드 본문은 두 판이 같은 것을 읽어야 한다. tsc 가 진단을 낸 파일은 Rust 판도 막아야 하고, 읽은 의존과 빈 catch 는 모두 있어야 한다.
+                code_files += 1
+                text = codes[int(path.stem[1:])]
+                if g.get("error") is not None:
+                    code_refused += 1
+                    code_only_rust += not w.get("diagnostics")
+                elif w.get("diagnostics"):
+                    missed.append((path.name, text, w["diagnostics"][:1]))
+                elif gone := lost(w["imports"], g["imports"]) + lost(w["emptyCatches"], g["emptyCatches"]):
+                    missed.append((path.name, text, gone))
+                continue
             if w.get("diagnostics") or "error" in w:
                 continue
             compared += 1
@@ -170,7 +219,8 @@ def main() -> int:
                 missed.append((path.name, bodies[int(path.stem[1:])], gone))
         print(
             f"씨앗 {seed}, 파일 {len(paths)}개: tsc 가 진단 없이 읽은 파일 {compared}개(의존이 있는 파일 {with_imports}개, 빈 catch 가 있는 파일 {with_catches}개), "
-            f"Rust 가 오류로 막음 {refused}(한도를 넘음 {over_budget}, 짝 없는 서로게이트 {unpaired}), Rust 만 더 읽은 파일 {only_rust}개({extra}건), 놓친 의존 {len(missed)}, 놓친 빈 catch {catches_missed}건"
+            f"Rust 가 오류로 막음 {refused}(한도를 넘음 {over_budget}, 짝 없는 서로게이트 {unpaired}), Rust 만 더 읽은 파일 {only_rust}개({extra}건), 놓친 의존 {len(missed)}, 놓친 빈 catch {catches_missed}건. "
+            f"이스케이프로 이름을 적은 코드 파일 {code_files}개(Rust 가 오류로 막음 {code_refused}, 그 가운데 tsc 는 진단이 없는 파일 {code_only_rust})"
         )
         for name, text in catch_samples:
             print(f"    빈 catch 놓침(실패가 아니다) {name} {text!r}")
