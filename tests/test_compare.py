@@ -64,6 +64,24 @@ class Corpus(unittest.TestCase):
                 compare.corpus_files(Path(tmp), (".py",))
             self.assertEqual(2, stopped.exception.code)
 
+    """7차 리뷰 16번. 폴더를 훑은 뒤 사라진 파일과 상위 폴더가 바뀐 파일을 대상 없는 링크로 읽으면 그 파일을 견주지 않고 통과한다."""
+
+    def test_a_listed_file_that_vanished_or_whose_folder_changed_stops_the_run(self):
+        for error in (FileNotFoundError(2, "No such file or directory"), NotADirectoryError(20, "Not a directory")):
+            with tempfile.TemporaryDirectory() as tmp:
+                for name in ("a.py", "b.py"):
+                    (Path(tmp) / name).write_text("import os\n", encoding="utf-8")
+                real = os.stat
+
+                def stat(path, *args, error=error, **kwargs):
+                    if str(path).endswith("b.py"):
+                        raise error
+                    return real(path, *args, **kwargs)
+
+                with mock.patch("os.stat", stat), self.assertRaises(SystemExit) as stopped:
+                    compare.corpus_files(Path(tmp), (".py",))
+                self.assertEqual(2, stopped.exception.code, error)
+
     def test_a_link_to_nothing_and_a_folder_are_not_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "a.py").write_text("import os\n", encoding="utf-8")

@@ -69,13 +69,17 @@ def corpus_files(top: Path, suffixes: tuple[str, ...], skip_dirs: tuple[str, ...
 
 
 def is_regular_file(path: Path, failed: list[str]) -> bool:
-    """일반 파일인가. 대상 없는 링크는 파일이 아니다. 그 밖에 조회하지 못한 것은 없는 파일로 치지 않고 failed 에 적는다."""
+    """일반 파일인가. 대상 없는 링크는 파일이 아니다. 그 밖에 조회하지 못한 것은 없는 파일로 치지 않고 failed 에 적는다.
+    폴더를 훑은 뒤에 파일이 사라졌거나 상위 폴더가 바뀐 것도 조회하지 못한 것이다. 링크인지는 링크 자신에게 묻는다."""
     try:
         return stat.S_ISREG(os.stat(path).st_mode)
-    except (FileNotFoundError, NotADirectoryError):
-        return False
     except OSError as e:
-        failed.append(f"{path}: {e.strerror}")
+        try:
+            dangling = isinstance(e, (FileNotFoundError, NotADirectoryError)) and stat.S_ISLNK(os.lstat(path).st_mode)
+        except OSError:
+            dangling = False
+        if not dangling:
+            failed.append(f"{path}: {e.strerror}")
         return False
 
 
