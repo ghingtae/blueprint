@@ -223,7 +223,7 @@ pub fn to_create<'p>(plan: &'p FilePlan, existing: &[Existing]) -> Result<Vec<&'
         .collect())
 }
 
-/// 템플릿의 워크플로에 적힌 하네스 버전(`harness_ref: v0.2.0` 의 값). `--harness-ref` 의 기본값이다.
+/// 템플릿의 워크플로에 적힌 하네스 버전(`harness_ref:` 의 값). `--harness-ref` 의 기본값이다.
 pub fn template_harness_ref(workflow_template: &str) -> Option<&str> {
     let value = workflow_template
         .lines()
