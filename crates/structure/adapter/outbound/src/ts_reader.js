@@ -5,10 +5,17 @@
 //   {"version":글,"files":{경로:결과,...}}  경로는 stdin 의 경로와 같은 집합이다
 //   결과 = {"error":글}                     파일을 읽지 못했다
 //        | {"imports":[[줄,글],...],"diagnostics":[[줄,글],...],"emptyCatches":[줄,...]}
-// 줄은 0 이상 2^32 미만의 정수다. 적힌 키 말고 다른 키는 없고, null 이 들어갈 자리는 없다.
+// 줄은 0 이상 2^32 미만의 정수다. 적힌 키 말고 다른 키는 없고, null 이 들어갈 자리는 없다. 객체 자리에 배열은 오지 않는다.
+// message 의 글에는 짝 없는 서로게이트가 없다. version 의 글에 있으면 꼴이 아니다(Rust 판의 문자열이 담지 못한다).
 const fs = require("fs");
+const path = require("path");
 const bases = process.argv.slice(1);
-const firstLine = e => String((e && e.message) || e).split(/\r?\n/)[0];
+// 던진 값의 첫 줄. 문자열로 바꾸지 못하는 값도 있다. 짝 없는 서로게이트는 Rust 판이 담지 못해 U+FFFD 로 바꾼다.
+const firstLine = e => {
+  let text;
+  try { text = String((e && e.message) || e); } catch { text = "문자열로 바꿀 수 없는 값을 던졌다"; }
+  return text.split(/\r?\n/)[0].replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");
+};
 let ts = null;
 let broken = null;
 // 찾는 일은 node 의 require.resolve 에 맡긴다. 그 폴더에서 typescript 자체를 찾지 못했을 때만 다음 폴더로 간다.
@@ -18,7 +25,8 @@ for (const base of bases) {
     found = require.resolve("typescript", { paths: [base] });
   } catch (e) {
     if (e.code === "MODULE_NOT_FOUND" && firstLine(e) === "Cannot find module 'typescript'") continue;
-    broken = `${base}: ${firstLine(e)}`;
+    // 패키지를 찾았지만 그 package.json 이 가리키는 파일이 없으면 e.path 가 그 package.json 이다. 두 판은 첫 base 가 달라 패키지의 자리를 알린다.
+    broken = `${typeof e.path === "string" ? path.dirname(e.path) : base}: ${firstLine(e)}`;
     break;
   }
   try {

@@ -398,6 +398,11 @@ def fits(value: object, shape: object) -> bool:
     return type(value) is type(shape) and value == shape
 
 
+def well_formed(text: str) -> bool:
+    """짝 없는 서로게이트가 없다. Rust 판의 문자열은 그 값을 담지 못한다."""
+    return not any("\ud800" <= c <= "\udfff" for c in text)
+
+
 def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
     todo = [p for p in files if p not in cfg.ts_imports]
     if not todo:
@@ -420,10 +425,11 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
         stderr = r.stderr.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
         raise ToolError(f"TypeScript import 를 읽지 못했다: {stderr.strip()[:300]}")
     try:
-        data = json.loads(r.stdout.decode("utf-8"))
-    except ValueError:
+        # -0 은 Rust 판(serde_json)이 정수로 읽지 않는다. 너무 깊이 중첩된 값은 RecursionError 를 낸다. 둘 다 약속한 꼴이 아니다.
+        data = json.loads(r.stdout.decode("utf-8"), parse_int=lambda t: -0.0 if t == "-0" else int(t))
+    except (ValueError, RecursionError):
         raise ToolError(TS_GARBLED)
-    if fits(data, {"error": "missing"}) or fits(data, {"error": "load", "message": str}):
+    if fits(data, {"error": "missing"}) or (fits(data, {"error": "load", "message": str}) and well_formed(data["message"])):
         cfg.typescript_unavailable.add(root.path)
         if data["error"] == "missing":
             raise ToolError("typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다")
@@ -432,6 +438,7 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
         type(data) is dict
         and data.keys() == {"version", "files"}
         and fits(data["version"], str)
+        and well_formed(data["version"])
         and type(data["files"]) is dict
         and data["files"].keys() == sent
         and all(fits(result, TS_READ) or fits(result, TS_UNREADABLE) for result in data["files"].values())

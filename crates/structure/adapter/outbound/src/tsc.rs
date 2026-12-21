@@ -89,6 +89,9 @@ fn compile(bases: &[&Path], files: &BTreeSet<&str>) -> Result<Vec<u8>, ScriptToo
 
 /// 넘긴 파일마다의 결과. 응답 전체를 읽은 뒤에 돌려준다. 어느 한 곳이라도 꼴이 다르면 아무 결과도 돌려주지 않는다.
 fn reply(stdout: &[u8], sent: &BTreeSet<&str>) -> Result<BTreeMap<String, Result<SourceFacts, Unparseable>>, ScriptToolError> {
+    if !is_object(stdout) {
+        return Err(garbled());
+    }
     if let Ok(failure) = serde_json::from_slice::<Failure>(stdout) {
         return Err(ScriptToolError::Unavailable(match failure {
             Failure::Missing {} => "typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다".into(),
@@ -103,6 +106,11 @@ fn reply(stdout: &[u8], sent: &BTreeSet<&str>) -> Result<BTreeMap<String, Result
         .into_iter()
         .map(|(name, raw)| Ok((name, facts(raw.get(), &version)?)))
         .collect()
+}
+
+/// serde 는 struct 를 JSON 배열로도 받는다. 약속한 꼴의 struct 자리는 객체뿐이다. 객체인지는 첫 글자로 안다.
+fn is_object(json: &[u8]) -> bool {
+    json.trim_ascii_start().starts_with(b"{")
 }
 
 /// 비정상 종료한 node 가 stderr 에 남긴 말. Python 판의 `r.stderr.strip()[:300]` 과 같은 글이 되게 자른다.
@@ -147,6 +155,9 @@ fn run(bases: &[&Path], file_list: &str) -> Result<Output, ScriptToolError> {
 
 /// 파일 하나의 결과. 결과가 약속한 꼴이 아니면 컴파일러 출력의 오류다(그 파일의 문법 오류가 아니다).
 fn facts(raw: &str, version: &str) -> Result<Result<SourceFacts, Unparseable>, ScriptToolError> {
+    if !is_object(raw.as_bytes()) {
+        return Err(garbled());
+    }
     match serde_json::from_str(raw) {
         Ok(FileResult::Unreadable { error }) => Ok(Err(unparseable(format!("파일을 읽을 수 없다: {error}")))),
         Ok(FileResult::Read {
@@ -321,6 +332,53 @@ mod tests {
         );
     }
 
+    /// `main` 을 `index.js` 로 둔 typescript 패키지를 가진 폴더.
+    fn a_package_whose_index_is(index: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let package = dir.path().join("node_modules").join("typescript");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join("package.json"), r#"{"name":"typescript","main":"index.js"}"#).unwrap();
+        std::fs::write(package.join("index.js"), index).unwrap();
+        dir
+    }
+
+    fn load_failure(dir: &Path, base: &Path) -> String {
+        let file = a_ts_file(dir);
+        match read(&[base, &harness()], std::slice::from_ref(&file)) {
+            Err(ScriptToolError::Unavailable(why)) => why,
+            got => panic!("{got:?}"),
+        }
+    }
+
+    /// 16차 리뷰 5번. 패키지가 짝 없는 서로게이트가 든 오류를 던져도 불러오지 못한 것이고, 원인이 남는다.
+    #[test]
+    fn a_load_error_with_an_unpaired_surrogate_keeps_its_cause() {
+        let broken = a_package_whose_index_is("throw new Error('oops\\ud800');\n");
+        let why = load_failure(broken.path(), broken.path());
+        assert!(why.contains("불러오지 못해") && why.contains("oops\u{fffd}"), "{why}");
+    }
+
+    /// 16차 리뷰 6번. 문자열로 바꿀 수 없는 값을 던져도 불러오지 못한 것으로 알린다.
+    #[test]
+    fn a_thrown_value_that_cannot_become_text_is_still_a_load_failure() {
+        let broken = a_package_whose_index_is("throw Object.create(null);\n");
+        let why = load_failure(broken.path(), broken.path());
+        assert!(why.contains("불러오지 못해"), "{why}");
+    }
+
+    /// 16차 리뷰 4번. 찾다가 실패하면 찾기 시작한 폴더가 아니라 패키지의 자리를 알린다. 두 판은 첫 폴더가 다르다.
+    #[test]
+    fn a_package_that_fails_to_resolve_is_reported_at_the_package() {
+        let broken = a_package_whose_index_is("");
+        let package = broken.path().join("node_modules").join("typescript");
+        std::fs::write(package.join("package.json"), r#"{"name":"typescript","main":"./missing_entry.js"}"#).unwrap();
+        std::fs::remove_file(package.join("index.js")).unwrap();
+        let below = broken.path().join("below");
+        std::fs::create_dir(&below).unwrap();
+        let why = load_failure(broken.path(), &below);
+        assert!(why.contains(&format!("{}: ", package.display())), "{why}");
+    }
+
     const OK: &str = r#"{"imports":[[1,"pg"]],"diagnostics":[],"emptyCatches":[2]}"#;
 
     /// 15차 리뷰 2, 3, 4, 7, 8, 9번. 응답 전체가 약속한 꼴이어야 한다. 아니면 어느 경우든 같은 말의 도구 오류다.
@@ -347,11 +405,24 @@ mod tests {
             r#"{"error":"other"}"#.into(),
             "[]".into(),
             String::new(),
+            // 16차 리뷰 1번. serde 는 struct 를 JSON 배열로도 받는다. 약속한 꼴은 객체뿐이다.
+            format!(r#"["6.0.3",{{"a.ts":{OK}}}]"#),
+            r#"["missing"]"#.into(),
+            r#"["load","boom"]"#.into(),
+            files(r#""a.ts":[[[1,"pg"]],[],[2]]"#),
+            files(r#""a.ts":["x"]"#),
+            // 16차 리뷰 7번. -0 은 줄 번호가 아니다. Python 판도 거절한다.
+            files(r#""a.ts":{"imports":[[-0,"pg"]],"diagnostics":[],"emptyCatches":[]}"#),
+            // 16차 리뷰 3번. 깊이 중첩된 값. Python 판도 같은 말로 거절한다.
+            format!("{}{}", "[".repeat(200_000), "]".repeat(200_000)),
         ]
         .into_iter()
         .map(String::into_bytes)
         .collect();
-        replies.push(format!(r#"{{"version":"6.0.3\xff","files":{{"a.ts":{OK}}}}}"#).into_bytes());
+        // 16차 리뷰 8번. 잘못된 바이트(`~` 자리의 0xFF)는 JSON 문자열 안에 있어야 한다. 손실 디코딩으로 바꾸면 이 둘이 통과한다.
+        let ff = |json: String| json.bytes().map(|b| if b == b'~' { 0xff } else { b }).collect();
+        replies.push(ff(format!(r#"{{"version":"6.0.3~","files":{{"a.ts":{OK}}}}}"#)));
+        replies.push(ff(files(r#""a.ts":{"imports":[[1,"pg~"]],"diagnostics":[],"emptyCatches":[]}"#)));
         replies.push(b"{\"version\":\"6.0.3\",\"files\":{\"a.ts\":\xff}}".to_vec());
         for stdout in replies {
             let got = reply(&stdout, &BTreeSet::from(["a.ts"]));

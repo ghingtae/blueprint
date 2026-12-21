@@ -172,6 +172,38 @@ class TypeScriptCompilerTest(unittest.TestCase):
         self.assertIn("불러오지 못해", error)
         self.assertIn("boom", error)
 
+    def load_failure(self, index: str | None, main: str = "index.js", below: str = "") -> str:
+        """typescript 패키지가 이렇게 깨진 자리를 blueprint 로 두고 돌린 도구 오류. below 는 찾기 시작할 하위 폴더다."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            package = Path(d) / "node_modules" / "typescript"
+            package.mkdir(parents=True)
+            (package / "package.json").write_text(json.dumps({"name": "typescript", "main": main}))
+            if index is not None:
+                (package / "index.js").write_text(index)
+            harness = Path(d) / below
+            (harness / "crates" / "structure" / "adapter" / "outbound" / "src").mkdir(parents=True)
+            shutil.copy(HARNESS / "crates/structure/adapter/outbound/src/ts_reader.js", harness / "crates/structure/adapter/outbound/src")
+            error = self.run_with_harness(harness)
+            self.assertIsNotNone(error)
+            return error.replace(str(package.resolve()), "<package>").replace(str(package), "<package>")
+
+    def test_a_load_error_with_an_unpaired_surrogate_keeps_its_cause(self):
+        """16차 리뷰 5번. 원인의 짝 없는 서로게이트는 U+FFFD 로 바꿔 Rust 판과 같은 말을 낸다."""
+        error = self.load_failure("throw new Error('oops\\ud800');\n")
+        self.assertEqual("typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: <package>/index.js: oops\ufffd", error)
+
+    def test_a_thrown_value_that_cannot_become_text_is_still_a_load_failure(self):
+        """16차 리뷰 6번."""
+        error = self.load_failure("throw Object.create(null);\n")
+        self.assertTrue(error.startswith("typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: <package>/index.js: "), error)
+
+    def test_a_package_that_fails_to_resolve_is_reported_at_the_package(self):
+        """16차 리뷰 4번. 찾기 시작한 폴더(두 판이 다르다)가 아니라 패키지의 자리를 알린다."""
+        error = self.load_failure(None, "./missing_entry.js", "below")
+        self.assertTrue(error.startswith("typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: <package>: Cannot find module"), error)
+
     GARBLED = "TypeScript 컴파일러의 출력이 약속한 꼴이 아니다"
     OK = '{"imports":[[1,"pg"]],"diagnostics":[],"emptyCatches":[2]}'
 
@@ -225,12 +257,25 @@ class TypeScriptCompilerTest(unittest.TestCase):
             '{"error":"other"}',
             "[]",
             "",
+            # 16차 리뷰 1번. Rust 판과 같이 객체만 받는다.
+            f'["6.0.3",{{{name}:{self.OK}}}]',
+            '["missing"]',
+            '["load","boom"]',
+            files(f'{name}:[[[1,"pg"]],[],[2]]'),
+            files(f'{name}:["x"]'),
+            # 16차 리뷰 7번. -0 은 줄 번호가 아니다. Rust 판도 거절한다.
+            files(f'{name}:{{"imports":[[-0,"pg"]],"diagnostics":[],"emptyCatches":[]}}'),
+            # 16차 리뷰 3번. 깊이 중첩된 값은 traceback 이 아니라 같은 말의 도구 오류다.
+            "[" * 200_000 + "]" * 200_000,
+            # 16차 리뷰 5번. 짝 없는 서로게이트는 ts_reader.js 가 내지 않는다. Rust 판은 담지 못해 꼴 오류다.
+            '{"error":"load","message":"oops\\ud800"}',
+            f'{{"version":"6.0.3\\udc00","files":{{{name}:{self.OK}}}}}',
         ]
         cases = [r.encode() for r in replies]
         cases.append(f'{{"version":"6.0.3\xff","files":{{{name}:{self.OK}}}}}'.encode("latin-1"))
         cases.append(f'{{"version":"6.0.3","files":{{{name}:'.encode() + b"\xff}}")
         for stdout in cases:
-            with self.subTest(stdout=stdout):
+            with self.subTest(stdout=stdout[:120]):
                 error, cfg = self.tool_error_from(stdout)
                 self.assertEqual(self.GARBLED, error)
                 self.assertEqual({}, cfg.ts_imports)
