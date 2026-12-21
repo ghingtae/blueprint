@@ -1,6 +1,6 @@
 # Python 테스트와 Rust 테스트의 대응표
 
-작성일 2026-12-21. `design/bcode-rust.md` 11절 1단계의 완료 조건("`tests/test_hooks.py` 와 `tests/test_new_service.py` 의 시나리오마다 대응하는 Rust 테스트가 있고 통과한다")을 확인하는 표다.
+작성일 2026-12-21. `Design/bcode-rust.md` 11절 1단계의 완료 조건("`tests/test_hooks.py` 와 `tests/test_new_service.py` 의 시나리오마다 대응하는 Rust 테스트가 있고 통과한다")을 확인하는 표다.
 
 Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅은 `crates/app/tests/hooks.rs`, `new-service` 는 `crates/app/tests/new_service.rs` 에 있다. 아래 표의 Rust 이름은 그 파일 안의 함수 이름이다. `links::` 로 시작하는 것은 심볼릭 링크를 만드는 테스트라 `cfg(unix)` 이고 Windows 에서는 돌지 않는다.
 
@@ -46,7 +46,7 @@ Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅
 
 달라진 점이 있는 대응이다.
 
-- `test_reports_typescript_violation_through_the_compiler` 는 Node 의 TypeScript 컴파일러가 있어야 통과한다. Rust 테스트도 같다(2026-12-22. Rust 판도 node 와 `typescript` 패키지로 읽는다. `design/bcode-rust.md` 7.3절). node 가 없는 PATH 에서는 두 판 모두 "node 를 찾지 못해" 를 알리고 2 로 끝난다.
+- `test_reports_typescript_violation_through_the_compiler` 는 Node 의 TypeScript 컴파일러가 있어야 통과한다. Rust 테스트도 같다(2026-12-22. Rust 판도 node 와 `typescript` 패키지로 읽는다. `Design/bcode-rust.md` 7.3절). node 가 없는 PATH 에서는 두 판 모두 "node 를 찾지 못해" 를 알리고 2 로 끝난다.
 - `test_reports_violation_when_the_path_is_typed_in_other_case` 와 `test_unicode_normalization_of_the_path_does_not_crash` 는 두 판 모두 대소문자나 유니코드 정규화를 구분하지 않는 볼륨에서만 단언한다. 구분하는 볼륨(Linux 러너)에서는 단언 없이 끝난다.
 - `test_file_outside_any_service_is_ignored` 는 두 판 모두 임시 폴더 위에 `archcheck.toml` 이 있으면 단언 없이 끝난다.
 - `session_start_gives_guidance_only_inside_a_service` 는 Python 테스트보다 하나를 더 본다. 안내의 "규칙 원천" 경로가 레포의 `rules/rules.toml` 이다(unix 에서만 글자까지 견준다).
@@ -121,7 +121,7 @@ Python 판에 없고 Rust 판에만 있는 `new-service` 테스트다.
 
 ## 3·4·5차 독립 리뷰 뒤에 더한 테스트
 
-Python 판에 대응하는 테스트가 없는 것들이다. 리뷰가 든 입력을 재현하려고 새로 썼다. 지적과 테스트의 대응은 `design/bcode-rust.md` 의 부록 D, E, F 에 있다. 세 번째 열은 두 판을 직접 견주는 자리다. 비어 있으면 Rust 테스트만 있다.
+Python 판에 대응하는 테스트가 없는 것들이다. 리뷰가 든 입력을 재현하려고 새로 썼다. 지적과 테스트의 대응은 `Design/bcode-rust.md` 의 부록 D, E, F 에 있다. 세 번째 열은 두 판을 직접 견주는 자리다. 비어 있으면 Rust 테스트만 있다.
 
 | 무엇을 보나 | 테스트 | 두 판을 견주는 자리 |
 |---|---|---|

@@ -2,7 +2,7 @@
 
 작성일 2026-12-21. 대상 브랜치 `rust-spike`. 이전 초안(`.audit/rust-port-design.md`, 커밋하지 않은 파일)을 독립 리뷰 지적 23건과 사용자가 새로 정한 다섯 가지에 맞춰 고쳐 쓴 문서다. 같은 날 2차 독립 리뷰의 지적 18건을 반영해 다시 고쳤고(부록 C), 1단계의 앞부분(core 와 structure, `bcode check`)을 구현하며 실제 코드와 다르던 서술을 코드에 맞췄다. 3차(core 와 structure, 13건)와 4차(guard, scaffold, 훅, 동등성 비교, CI, 19건) 독립 리뷰의 지적을 처리한 내용은 부록 D 와 부록 E 에 있다.
 
-이 문서는 `docs/` 밖에 둔다. `scripts/sync_book.py` 는 `docs/` 아래의 모든 문서 파일을 공개 전자책 레포로 내보내고, mkdocs 는 nav 에 없는 파일도 사이트로 만든다. 설계 문서는 전자책의 내용이 아니므로 `design/` 에 둔다.
+이 문서는 `docs/` 밖에 둔다. `scripts/sync_book.py` 는 `docs/` 아래의 모든 문서 파일을 공개 전자책 레포로 내보내고, mkdocs 는 nav 에 없는 파일도 사이트로 만든다. 설계 문서는 전자책의 내용이 아니므로 `Design/` 에 둔다.
 
 숫자는 모두 한 장비(Apple M4 10코어, macOS, rustc 1.100.1, CPython 3.15.0, Node 24.6.0, typescript 6.0.3)에서 잰 값이다. 문장 끝에 (실측), (문서 확인), (추정), (미확인)을 붙여 근거의 종류를 가른다. Windows 와 Linux 에서는 아무것도 실행하지 않았다.
 
@@ -72,7 +72,7 @@ blueprint/
 ├── scripts/new_service.py     4단계에서 지운다(bcode new-service 가 대신한다)
 ├── skills/, agents/, templates/, .claude-plugin/     플러그인 내용
 ├── docs/, book/, mkdocs.yml, docs_hooks.py           전자책
-└── design/bcode-rust.md       이 문서
+└── Design/bcode-rust.md       이 문서
 ```
 
 배포되는 플러그인 트리에는 이 밖에 `bin/` 이 더해진다(8.3절). `bin/` 은 CI 가 만들고 소스 브랜치에는 커밋하지 않는다.
@@ -957,7 +957,7 @@ Windows 에서 더 할 일이다.
 - 비교기의 판정은 `tests/test_diff_cli.py` 가 두 판 대신 정한 바이트를 쓰는 작은 프로세스를 돌려 확인한다(승인 형식, 예외 파일의 꼴과 읽을 수 없는 예외 파일, 미승인 집계, 예외 없는 바이트 차이, 적힌 바이트와 한 바이트 다른 출력, `--suggest` 의 왕복, 임시 폴더 경로와 `<TMP>`, UTF-8 이 아닌 경로의 훅 이벤트, UTF-8 이 아닌 시나리오 이름과 출력 인코딩, 단계별 출력, 단계마다 만든 결과, repo 밖의 결과와 링크로 바뀐 repo, 상위에 남긴 것, FIFO, 두 판의 같은 폴더, 읽지 못한 폴더, 지우지 못한 실행 폴더). 20차 리뷰 일곱 건, 21차 리뷰의 비교기 네 건, 22차 리뷰의 비교기 여섯 건을 하나씩 되살리면 테스트가 실패한다(실측. 부록 T, U, V).
 - 손으로 고른 시나리오 밖은 `Parity/fuzz_guard.py` 가 본다. 보호 경로, 연산자, 따옴표, `#`, 경로 조각을 무작위로 이어 붙인 Bash 명령을 두 판의 guard 에 넣고, Python 판이 막는데 Rust 판이 놓친 명령이 하나라도 있으면 실패한다. 씨앗 셋에 2000개씩 6000개에서 놓침 0건이다(실측). Rust 만 막는 명령(582개)은 실패가 아니다. 5차 리뷰 뒤에 낱말 목록에 빈 따옴표, U+001C, U+001F, U+00A0, heredoc 을 더했다. 리뷰가 찾은 두 명령은 그 글자들이 목록에 없어 이 스크립트가 보지 못한 것이었다. 25차 리뷰 뒤에는 Bash 를 기준으로도 본다. 보호 경로를 따옴표, `$'..'`, 줄 이어쓰기, 명령 치환, 중괄호로 적은 명령을 진짜 Bash 로 돌려, `cat`, `ls`, `echo` 가 받은 인자에 보호 경로가 있는데 Rust 판이 놓치면 실패한다. 씨앗 셋 6000개 가운데 Bash 가 보호 경로를 넘긴 4698개에서 놓침 0건이다(실측. 고치기 전 실행 파일은 씨앗 1 의 1565개 가운데 446개를 놓쳤다).
 
-`tests/test_hooks.py` 와 `CliTest` 를 실행 명령만 바꿔 Rust 판에 돌린다는 초판의 계획은 버린다(지적 19). 대응하는 Rust 테스트를 따로 둔다(`design/test-mapping.md`). `CliTest` 의 "Node 가 없으면 검사하지 못했다가 나온다"는 단언은 2026-12-22 뒤로 Rust 판에도 그대로 맞는다(`without_node_placement_is_still_checked_and_the_gap_is_reported`).
+`tests/test_hooks.py` 와 `CliTest` 를 실행 명령만 바꿔 Rust 판에 돌린다는 초판의 계획은 버린다(지적 19). 대응하는 Rust 테스트를 따로 둔다(`Design/test-mapping.md`). `CliTest` 의 "Node 가 없으면 검사하지 못했다가 나온다"는 단언은 2026-12-22 뒤로 Rust 판에도 그대로 맞는다(`without_node_placement_is_still_checked_and_the_gap_is_reported`).
 
 ### 9.3 예외 형식
 
@@ -1087,7 +1087,7 @@ rust = [
 
 | 완료 조건 | 결과 |
 |---|---|
-| 훅과 `new-service` 시나리오의 Rust 테스트 | `tests/test_hooks.py` 의 테스트 함수 25개 전부, `tests/test_new_service.py` 의 12개 가운데 11개에 대응하는 Rust 테스트가 있다. 남은 하나(`--org` 필수)는 동작을 일부러 바꿔 반대 방향의 테스트가 대신한다. 대응표는 `design/test-mapping.md` |
+| 훅과 `new-service` 시나리오의 Rust 테스트 | `tests/test_hooks.py` 의 테스트 함수 25개 전부, `tests/test_new_service.py` 의 12개 가운데 11개에 대응하는 Rust 테스트가 있다. 남은 하나(`--org` 필수)는 동작을 일부러 바꿔 반대 방향의 테스트가 대신한다. 대응표는 `Design/test-mapping.md` |
 | lint | `cargo clippy --workspace --all-targets -- -D warnings` 가 경고 0건. "쓰지 않는 의존" 경고도 없어졌다. `cargo fmt --check` 통과 |
 | 자기 검사 | `bcode check` 와 `python3 archcheck/archcheck.py` 둘 다 "위반 없음" |
 | Python 테스트 | 84개 통과. 3·4·5차 리뷰 뒤에 열아홉 늘었다(`tests/test_diff_cli.py` 열, `tests/test_release_workflow.py` 넷, `tests/test_compare.py` 다섯) |
@@ -1176,7 +1176,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 - **musl 정적 빌드와 일곱 대상의 교차 빌드를 해 보지 않았다.**
 - **crate 18개의 빌드 시간.** 뼈대의 `cargo check` 는 1.7초였다(코드가 없을 때). 의존 crate 를 개발 빌드에서도 최적화하게 한 뒤(7.5절) 파서 crate 들을 다시 빌드하는 데 47초가 걸렸다(실측. `cargo test -p structure-outbound` 한 번). 그 뒤의 증분 빌드는 1초 안팎이다. 빈 target 에서 workspace 전체를 빌드하는 시간은 재지 않았다.
 - **PowerShell 명령의 낱말 가르기는 근사다(4.5절).** 따옴표와 백틱, 연산자 글자만 안다. Windows 에서 돌려 보지 않았다.
-- **훅 시나리오 가운데 쓰는 도중의 실패는 실행 파일 수준에서 확인하지 못했다.** `new-service` 가 파일을 연 뒤 `write` 가 실패하는 경우다. 25차 리뷰 뒤 그 쓰기는 임시 폴더 안에서 일어나고, 실패하면 임시 폴더만 지운다. 제자리에 놓기 전에 실패하는 다른 경우(폴더 자리에 파일이 있다)로 같은 경로를 확인했다(`design/test-mapping.md`).
+- **훅 시나리오 가운데 쓰는 도중의 실패는 실행 파일 수준에서 확인하지 못했다.** `new-service` 가 파일을 연 뒤 `write` 가 실패하는 경우다. 25차 리뷰 뒤 그 쓰기는 임시 폴더 안에서 일어나고, 실패하면 임시 폴더만 지운다. 제자리에 놓기 전에 실패하는 다른 경우(폴더 자리에 파일이 있다)로 같은 경로를 확인했다(`Design/test-mapping.md`).
 - **`release.yml` 은 초안이고 한 번도 돌리지 않았다.** 3단계에 만들 파일 셋(선택 스크립트, 선택기 crate, `verify_release.sh`)이 없으면 첫 작업에서 실패하게 했다.
 - **`toml` crate 는 TOML 1.1 을 읽는다.** Python 3.14 이하의 Python 판보다 느슨하다(7.7절, 열린 결정 15). Python 3.15.0 의 `tomllib` 도 1.1 을 읽는다(실측).
 - **guard 가 Python 판을 품는다는 것은 무작위 명령 6000개, 문자 범위가 든 무작위 패턴 6000개와 손으로 고른 시나리오로 본 것이다.** 증명이 아니다. 패턴 일치는 CPython 의 `fnmatch.translate` 를 따라 적은 것이라 CPython 이 그 변환을 바꾸면 어긋난다(잰 버전은 3.15.0. 부록 I 10번). 명령을 만드는 낱말 목록(`Parity/fuzz_guard.py` 의 `ATOMS`)에 없는 글자 조합은 보지 못했다. Bash 가 기준인 검사(부록 Y 4번)도 그 재료(`BASH_PATHS`, `BASH_DECOYS`, `BASH_JOINTS`)로 지은 명령만 본다. 값을 계산해야 아는 인자(변수와 명령 치환의 값, 와일드카드, `$'\x2e'` 같은 이스케이프 표기)는 guard 가 보지 않는다.

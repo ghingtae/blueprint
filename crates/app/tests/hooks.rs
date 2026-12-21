@@ -1,4 +1,4 @@
-//! `bcode hook ...` 을 실행 파일로 돌려 종료 코드와 출력을 확인한다. tests/test_hooks.py 의 시나리오마다 대응하는 테스트가 있다(design/test-mapping.md).
+//! `bcode hook ...` 을 실행 파일로 돌려 종료 코드와 출력을 확인한다. tests/test_hooks.py 의 시나리오마다 대응하는 테스트가 있다(Design/test-mapping.md).
 
 mod common;
 
