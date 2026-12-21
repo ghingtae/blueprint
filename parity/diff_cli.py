@@ -11,7 +11,7 @@
     diff_cli.py --suggest                   예외에 없는 차이를 expected_diffs.toml 에 붙일 수 있는 꼴로 찍는다
     diff_cli.py --unapproved                두 판을 돌리지 않고 expected_diffs.toml 의 미승인 예외만 센다. 하나라도 있으면 1 로 끝난다
 
-시나리오 하나는 두 판을 같은 입력으로 한 번씩 돌린 것이다. stderr 는 기록으로 쪼갠다. 위반 하나(세 줄)가 기록 하나이고,
+시나리오 하나는 두 판을 같은 입력으로 한 번씩 돌린 것이다. stderr 는 기록으로 쪼갠다. 위반 하나(머리 줄부터 고치는 법 줄까지)가 기록 하나이고,
 그 밖의 줄(맺음 줄, 안내 줄)도 줄마다 기록 하나다. 기록을 가리는 열쇠는 (규칙, 파일, 줄, 상세)이고 같은 열쇠는 개수까지 맞춘다.
 
 정규화는 셋뿐이고 전부 여기 규칙으로 고정돼 있다. 파일마다 예외를 두지 않는다.
@@ -110,27 +110,25 @@ class Scenario:
     results: dict[str, Result] = field(default_factory=dict)
 
 
-# 비정상 종료한 node 의 stderr 앞 300자. 컴파일러가 스택을 다 써서 죽으면 넘친 자리가 node 를 띄운 argv 와 환경의 크기에 따라
+# 비정상 종료한 node 의 stderr. 컴파일러가 스택을 다 써서 죽으면 넘친 자리가 node 를 띄운 argv 와 환경의 크기에 따라
 # 달라진다. 두 판은 첫 base 가 달라(blueprint 폴더, 실행 파일 폴더) 같은 자리에서 넘친다는 보장이 없다. 그 글만 비교하지 않는다.
-# 그 글은 "일부 파일을 검사하지 못했다" 줄의 이 말 바로 뒤에 있고, 훅에서는 사용자에게 알리라는 말이 뒤따른다.
-NODE_SAID = re.compile(r"^(?:archcheck|bcode): 일부 파일을 검사하지 못했다\. TypeScript import 를 읽지 못했다: ", re.M)
-NODE_SAID_LIMIT = 300
+# 두 판은 그 글의 앞 300자를 줄바꿈을 " | " 로 접어 한 줄로 낸다. 그래서 뺄 곳은 위반 기록 밖의 줄 가운데 이 말로 시작하는 줄의
+# 이 말 뒤, 그 줄 끝까지(훅이면 사용자에게 알리라는 말 앞까지)다. 줄바꿈을 넘지 않고, 그런 줄이 몇 개든 모두 뺀다.
+NODE_SAID = re.compile(r"(?:archcheck|bcode): 일부 파일을 검사하지 못했다\. TypeScript import 를 읽지 못했다: ")
 TELL_THE_USER = ". 이 사실을 사용자에게 알린다."
 
 
-def without_node_dump(stderr: str) -> str:
-    m = NODE_SAID.search(stderr)
+def without_node_dump(line: str) -> str:
+    m = NODE_SAID.match(line)
     if not m:
-        return stderr
-    rest = stderr[m.end():]
-    end = rest.find(TELL_THE_USER, 0, NODE_SAID_LIMIT + len(TELL_THE_USER))
-    if end < 0:
-        end = min(NODE_SAID_LIMIT, len(rest.rstrip("\n")))
-    return stderr[: m.end()] + "<node 의 stderr>" + rest[end:]
+        return line
+    end = len(line) - len(TELL_THE_USER) if line.endswith(TELL_THE_USER) else len(line)
+    return line[: m.end()] + "<node 의 stderr>" + line[end:]
 
 
 def records_of(stderr: str) -> tuple[list[Record], dict[Record, set[str]]]:
-    lines = without_node_dump(stderr).split("\n")
+    """위반 하나는 머리 줄부터 규칙, 고치는 법 줄까지다. 상세(모듈 이름 등)에 줄바꿈이 있으면 그 줄들도 상세다."""
+    lines = stderr.split("\n")
     out: list[Record] = []
     wording: dict[Record, set[str]] = {}
     i = 0
@@ -139,19 +137,23 @@ def records_of(stderr: str) -> tuple[list[Record], dict[Record, set[str]]]:
         m = re.match(r"^위반 \[(\w+)\] ", line)
         title = f"{RULES[m[1]]['title']}: " if m and m[1] in RULES else None
         rest = line[m.end():] if m else ""
-        if title and rest.startswith(title) and i + 2 < len(lines) and lines[i + 1].startswith("  규칙: ") and lines[i + 2].startswith("  고치는 법: "):
+        end = None
+        if title and rest.startswith(title):
+            end = next((j for j in range(i + 1, len(lines) - 1) if lines[j].startswith("  규칙: ") and lines[j + 1].startswith("  고치는 법: ")), None)
+        if end is not None:
             where, _, detail = rest[len(title):].partition(" ")
+            detail = "\n".join([detail, *lines[i + 1 : end]])
             at = re.fullmatch(r"(.*):(\d+)", where)
             file, number = (at[1], int(at[2])) if at else (where, 0)
             if m[1] in ("A11", "A12") and not (file.endswith(SCRIPT_SUFFIXES) and detail.startswith(COMPILER_SAID)):
                 detail = next((p for p in VIOLATION_TAILS if detail.startswith(p)), detail)
             record = Record(m[1], file, number, detail)
-            wording.setdefault(record, set()).add(lines[i + 1] + "\n" + lines[i + 2])
+            wording.setdefault(record, set()).add(lines[end] + "\n" + lines[end + 1])
             out.append(record)
-            i += 3
+            i = end + 2
             continue
         if line:
-            out.append(Record("line", "", 0, next((p for p in LINE_TAILS if line.startswith(p)), line)))
+            out.append(Record("line", "", 0, next((p for p in LINE_TAILS if line.startswith(p)), without_node_dump(line))))
         i += 1
     return out, wording
 

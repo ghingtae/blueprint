@@ -120,9 +120,10 @@ def violation(rule: str, where: str, detail: str) -> str:
 
 
 class NodeDump(unittest.TestCase):
-    """비정상 종료한 node 의 stderr 앞 300자만 비교에서 뺀다. 그 앞뒤는 그대로 비교한다."""
+    """비정상 종료한 node 의 stderr 는 두 판이 한 줄로 접어 낸다. 위반 기록 밖의 그 줄에서 그 말 뒤만 비교에서 뺀다."""
 
     NODE = "TypeScript import 를 읽지 못했다: "
+    CHECK = "archcheck: 일부 파일을 검사하지 못했다. "
     HOOK = "bcode: 일부 파일을 검사하지 못했다. "
     TELL = ". 이 사실을 사용자에게 알린다.\n"
     FIX = "이 위반을 예외로 두지 말고 지금 고친다. 방법은 fix-violation 스킬에 있다.\n"
@@ -136,6 +137,17 @@ class NodeDump(unittest.TestCase):
         pg = violation("A08", "src/ordering/domain/a.ts:2", "pg 를 import 한다")
         self.assertFalse(self.same(named + "archcheck: 위반 1건\n", named + pg + "archcheck: 위반 2건\n"))
 
+    def test_a_module_name_that_forges_the_node_line_is_still_compared(self):
+        """17차 리뷰 3번. 모듈 이름의 줄바꿈 뒤에 그 줄을 흉내 내도 위반 기록의 일부로 비교한다."""
+        for head in (self.CHECK, self.HOOK):
+            forged = lambda name, tail="": violation("A08", "src/ordering/domain/a.ts:1", f"domain 이 외부 라이브러리 lib\n{head}{self.NODE}{name}{tail} 를 import 한다")
+            with self.subTest(head=head):
+                self.assertFalse(self.same(forged("pg") + "archcheck: 위반 1건\n", forged("mysql") + "archcheck: 위반 1건\n"))
+                self.assertFalse(self.same(forged("pg", self.TELL.strip()), forged("mysql", self.TELL.strip())))
+                without_rule = forged("pg").split("\n  규칙: ")[0] + "\n"
+                self.assertFalse(self.same(forged("pg") + "archcheck: 위반 1건\n", without_rule + "archcheck: 위반 1건\n"))
+                self.assertFalse(self.same(forged("pg") + "archcheck: 위반 1건\n", forged("pg")))
+
     def test_what_follows_the_node_message_in_a_hook_is_still_compared(self):
         """16차 리뷰 2번. 사용자에게 알리라는 말과 위반 처리 안내는 비교한다."""
         node = self.HOOK + self.NODE + "RangeError: Maximum call stack size exceeded"
@@ -144,14 +156,17 @@ class NodeDump(unittest.TestCase):
 
     def test_the_node_dump_itself_is_not_compared(self):
         hook = lambda said: self.HOOK + self.NODE + said + self.TELL + self.FIX
-        self.assertTrue(self.same(hook("[eval]:40\n    at a\n    at b"), hook("[eval]:40\n    at c")))
+        self.assertTrue(self.same(hook("[eval]:40 |     at a |     at b"), hook("[eval]:40 |     at c")))
         self.assertTrue(self.same(hook("x" * 300), hook("y" * 300)))
-        check = lambda said: f"archcheck: 일부 파일을 검사하지 못했다. {self.NODE}{said}\n"
-        self.assertTrue(self.same(check("[eval]:40\n    at a"), check("[eval]:11\n    at b\n    at c")))
+        check = lambda said: f"{self.CHECK}{self.NODE}{said}\n"
+        self.assertTrue(self.same(check("[eval]:40 |     at a"), check("[eval]:11 |     at b |     at c")))
 
-    def test_a_dump_longer_than_node_can_say_is_compared_past_300_characters(self):
-        hook = lambda said: self.HOOK + self.NODE + said + self.TELL
-        self.assertFalse(self.same(hook("x" * 300), hook("x" * 300 + "more")))
+    def test_every_node_line_is_left_out_and_nothing_past_its_line(self):
+        """17차 리뷰 6번. 한 훅이 두 경로를 검사해 node 가 두 번 죽어도 두 덤프 모두 뺀다. 줄바꿈 뒤는 덤프가 아니다."""
+        hook = lambda one, two: self.HOOK + self.NODE + one + self.TELL + self.HOOK + self.NODE + two + self.TELL + self.FIX
+        self.assertTrue(self.same(hook("a.js:12196 | x", "a.js:33775 | y"), hook("a.js:14570 | z", "a.js:36076 | w")))
+        check = lambda said: f"{self.CHECK}{self.NODE}{said}\n"
+        self.assertFalse(self.same(check("[eval]:40\n    at a"), check("[eval]:11\n    at b")))
 
 
 class NewService(unittest.TestCase):

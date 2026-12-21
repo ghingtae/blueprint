@@ -218,15 +218,16 @@ fn reply(stdout: &[u8], sent: &BTreeSet<&str>) -> Result<BTreeMap<String, Result
     Ok(files.into_iter().map(|(name, result)| (name, facts(result, &version))).collect())
 }
 
-/// 비정상 종료한 node 가 stderr 에 남긴 말. Python 판의 `r.stderr.strip()[:300]` 과 같은 글이 되게 자른다.
+/// 비정상 종료한 node 가 stderr 에 남긴 말. Python 판의 `r.stderr.strip()[:300]` 과 같은 글이 되게 자르고, 줄바꿈을 " | " 로 접어 한 줄로 낸다.
 fn said(stderr: &[u8]) -> String {
     let stderr = String::from_utf8_lossy(stderr).replace("\r\n", "\n").replace('\r', "\n");
     // Python 의 `str.strip()` 은 U+001C~U+001F 도 공백으로 본다.
-    stderr
+    let cut: String = stderr
         .trim_matches(|c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c))
         .chars()
         .take(300)
-        .collect()
+        .collect();
+    cut.replace('\n', " | ")
 }
 
 /// `node -e <스크립트> <bases...>` 를 돌리고 stdin 으로 파일 목록을 넘긴다. Python 판과 같은 호출이다.
@@ -384,14 +385,15 @@ mod tests {
         }
     }
 
-    /// 14차 리뷰 5번. Python 의 `text=True` 는 CRLF 와 CR 을 LF 로 바꾼 뒤 300자를 자른다.
+    /// 14차 리뷰 5번. Python 판처럼 CRLF 와 CR 을 LF 로 바꾼 뒤 300자를 자른다.
+    /// 17차 리뷰 3, 6번. 자른 글의 줄바꿈은 " | " 로 접어 한 줄로 낸다. 비교 도구가 그 줄만 덤프로 본다.
     #[test]
-    fn stderr_is_cut_after_line_endings_become_lf() {
+    fn stderr_is_cut_after_line_endings_become_lf_and_folded_into_one_line() {
         let stderr = format!("{}END\r\n", "1234\r\n".repeat(55));
-        let want = format!("{}END", "1234\n".repeat(55));
+        let want = format!("{}END", "1234 | ".repeat(55));
         assert_eq!(want, said(stderr.as_bytes()));
-        assert_eq!(300, said("가\r\n".repeat(200).as_bytes()).chars().count());
-        assert_eq!("a\nb", said(b"\r\na\rb\r\n"));
+        assert_eq!("가 | ".repeat(150), said("가\r\n".repeat(200).as_bytes()));
+        assert_eq!("a | b", said(b"\r\na\rb\r\n"));
     }
 
     fn harness() -> std::path::PathBuf {

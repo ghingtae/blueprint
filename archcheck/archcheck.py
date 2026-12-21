@@ -437,7 +437,8 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
         raise ToolError("node 를 찾지 못해 TypeScript 파일을 검사할 수 없다. Node.js 를 설치한다")
     if r.returncode != 0:
         stderr = r.stderr.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
-        raise ToolError(f"TypeScript import 를 읽지 못했다: {stderr.strip()[:300]}")
+        # 줄바꿈은 " | " 로 접어 한 줄로 낸다. Rust 판도 같다.
+        raise ToolError(f"TypeScript import 를 읽지 못했다: {stderr.strip()[:300].replace(chr(10), ' | ')}")
     try:
         # -0 은 Rust 판(serde_json)이 정수로 읽지 않는다. 너무 깊이 중첩된 값은 RecursionError 를 낸다. 둘 다 약속한 꼴이 아니다.
         data = json.loads(r.stdout.decode("utf-8"), parse_int=lambda t: -0.0 if t == "-0" else int(t), object_pairs_hook=unique_keys)

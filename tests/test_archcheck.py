@@ -314,6 +314,11 @@ class TypeScriptCompilerTest(unittest.TestCase):
         error, _ = self.load_from(b"", b"bad \xff byte\r\n", 1)
         self.assertEqual("TypeScript import 를 읽지 못했다: bad � byte", error)
 
+    def test_node_stderr_is_folded_into_one_line(self):
+        """17차 리뷰 3, 6번. Rust 판과 같이 자른 글의 줄바꿈을 " | " 로 접는다. 비교 도구가 그 줄만 덤프로 본다."""
+        self.assertEqual("TypeScript import 를 읽지 못했다: a | b", self.load_from(b"", b"\r\na\rb\r\n", 1)[0])
+        self.assertEqual("TypeScript import 를 읽지 못했다: " + "가 | " * 150, self.load_from(b"", "가\r\n".encode() * 200, 1)[0])
+
 
 if __name__ == "__main__":
     unittest.main()
