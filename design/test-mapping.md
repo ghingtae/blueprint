@@ -138,4 +138,4 @@ Python 판에 대응하는 테스트가 없는 것들이다. 리뷰가 든 입�
 | `build.rs` 가 다시 도는 조건 | `crates/app/tests/build_watch.rs` | |
 | 동등성 비교기의 판정 | `tests/test_diff_cli.py`(Python) | |
 | 1층 비교기의 승인된 표 판정 | `tests/test_compare.py`(Python) | |
-| 배포 워크플로의 순서 | `tests/test_release_workflow.py`(Python. 워크플로를 돌리지 않고 글의 순서만 본다) | |
+| 배포 워크플로의 순서 | `tests/test_release_workflow.py`(Python. 워크플로를 돌리지 않는다. 글의 순서를 보고, 해시 대조와 공개 단계의 스크립트를 뽑아 가짜 `git`, `gh` 로 돌린다) | |
