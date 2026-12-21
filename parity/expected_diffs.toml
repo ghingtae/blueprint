@@ -13,6 +13,7 @@
 #   shell-comment     셸 명령의 # 는 낱말 처음에서만 주석이다. shlex 는 낱말 중간의 # 뒤를 버려 뒤따르는 보호 경로를 놓쳤다. Rust 만 A10.
 #                     주석 안의 글도 낱말로 판정한다(${x:-;#} 처럼 주석이 아닌 # 를 주석으로 읽어도 뒤의 경로를 놓치지 않게). 따옴표를 벗긴 꼴로도 본다. Python 판은 주석을 버렸다. Rust 만 A10.
 #   stdlib-table      Python 표준 라이브러리 표. Python 판은 돌리는 Python 의 표를, Rust 판은 대상 버전(python = "3.x")의 표를 쓴다. 대상 버전 뒤에 들어온 모듈은 Rust 만 A08.
+#                     버전을 적지 않은 루트는 Python 판을 돌릴 수 있던 3.11~3.15 어디에서나 표준이던 이름만 표준으로 본다. 3.11 뒤에 들어온 모듈은 Rust 만 A08.
 #   shell-operator    셸 낱말은 따옴표 밖의 연산자(; | & ( ) < >)에서 끝난다. shlex 는 공백에서만 갈라 연산자 뒤에 붙은 보호 경로를 놓쳤다. Rust 만 A10.
 #   guard-path-spelling  셸 낱말의 경로 표기를 정리한 꼴(.claude/./settings.json 은 .claude/settings.json)로도 판정한다. Rust 만 A10.
 #   guard-case-fold   guard 의 패턴 일치는 어느 운영체제에서나 대소문자를 접는다. Python 판은 Windows 에서만 접었다. Rust 만 A10.
@@ -196,4 +197,16 @@ python = [
 ]
 rust = [
   { code = 1, stdout = "", stderr = "위반 [A08] domain 은 프레임워크, DB, HTTP 를 모른다: src/ordering/domain/newer.py:1 domain 이 외부 라이브러리 tomllib 를 import 한다\n  규칙: domain 은 언어 표준 라이브러리와 rules.toml 의 domain_allowed 에 적은 순수 라이브러리만 import 한다 (근거: 1편 6.2절 표 4)\n  고치는 법: DB, HTTP, 프레임워크가 필요한 코드는 adapter/outbound 로 옮기고 domain 에는 포트만 둔다. DB 식별자 같은 기술 타입은 domain 의 값 객체로 감싼다\narchcheck: 위반 1건\n" },
+]
+
+[[diff]]
+scenario = "cli:python-module-newer-than-the-oldest-runtime"
+class = "stdlib-table"
+approved = false
+note = "24차 리뷰 6번. 버전을 적지 않은 루트의 import profiling(3.15 에 들어옴). Python 판은 돌리는 Python(3.15)의 표를 써서 통과시키고, 3.11~3.14 로 돌리면 A08 이다. Rust 는 3.11 에도 있던 이름만 표준으로 본다. 사용자 승인을 기다린다"
+python = [
+  { code = 0, stdout = "", stderr = "" },
+]
+rust = [
+  { code = 1, stdout = "", stderr = "위반 [A08] domain 은 프레임워크, DB, HTTP 를 모른다: src/ordering/domain/newer.py:1 domain 이 외부 라이브러리 profiling 를 import 한다\n  규칙: domain 은 언어 표준 라이브러리와 rules.toml 의 domain_allowed 에 적은 순수 라이브러리만 import 한다 (근거: 1편 6.2절 표 4)\n  고치는 법: DB, HTTP, 프레임워크가 필요한 코드는 adapter/outbound 로 옮기고 domain 에는 포트만 둔다. DB 식별자 같은 기술 타입은 domain 의 값 객체로 감싼다\narchcheck: 위반 1건\n" },
 ]

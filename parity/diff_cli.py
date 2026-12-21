@@ -416,6 +416,10 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     svc = copy(sandbox, "python_old", "cli-stdlib-newer")
     (svc / "src/ordering/domain/newer.py").write_text("import tomllib\n")
     check("cli:python-module-newer-than-the-target", svc, ["src/ordering/domain/newer.py"])
+    # 버전을 적지 않은 루트에서 3.11 뒤에 들어온 모듈(profiling 은 3.15). Python 판은 3.11~3.14 로 돌리면 막았다(24차 리뷰 6번).
+    svc = copy(sandbox, "python", "cli-stdlib-no-version")
+    (svc / "src/ordering/domain/newer.py").write_text("import profiling\n")
+    check("cli:python-module-newer-than-the-oldest-runtime", svc, ["src/ordering/domain/newer.py"])
     check("cli:config-from-another-folder", HARNESS / "tests", ["--config", str(FX / "python" / "archcheck.toml")])
     check("cli:no-config", sandbox / "lone", [])
     check("cli:self-check", HARNESS, [])

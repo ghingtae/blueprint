@@ -353,17 +353,20 @@ const PYTHON_STDLIB_ADDED: [(u8, &[&str]); 6] = [
     (15, &["_math_integer", "profiling"]),
 ];
 
-/// 이 Python 버전에서 이 이름이 표준 라이브러리인가. 버전을 적지 않으면 표의 버전(3.15)으로 본다.
+/// Python 판을 돌릴 수 있던 가장 낮은 Python(`hooks/_load.py`).
+const OLDEST_PYTHON_THAT_RAN_THE_CHECKER: u8 = 11;
+
+/// 이 Python 버전에서 이 이름이 표준 라이브러리인가.
+/// 버전을 적지 않은 루트를 Python 판은 돌리는 Python 의 표로 보았다. 3.11 부터 3.15 까지 어느 것으로 돌려도 표준이던 이름만
+/// 표준으로 본다. 3.11 뒤에 들어온 이름도, 3.15 에 없는 이름도 표준이 아니다. 어느 Python 으로 돌린 Python 판보다도 덜 막지 않는다.
 pub(crate) fn is_python_stdlib(name: &str, version: Option<PythonMinor>) -> bool {
-    // 대상 버전이 그 표의 버전보다 낮은가.
-    let before = |table: &[(u8, &[&str])]| {
-        version.is_some_and(|v| {
-            table
-                .iter()
-                .any(|(changed_in, names)| v.get() < *changed_in && names.contains(&name))
-        })
-    };
-    (python_stdlib::MODULES.binary_search(&name).is_ok() && !before(&PYTHON_STDLIB_ADDED)) || before(&PYTHON_STDLIB_REMOVED)
+    let listed_after =
+        |table: &[(u8, &[&str])], minor: u8| table.iter().any(|(changed_in, names)| minor < *changed_in && names.contains(&name));
+    let in_table = python_stdlib::MODULES.binary_search(&name).is_ok();
+    match version {
+        Some(v) => (in_table && !listed_after(&PYTHON_STDLIB_ADDED, v.get())) || listed_after(&PYTHON_STDLIB_REMOVED, v.get()),
+        None => in_table && !listed_after(&PYTHON_STDLIB_ADDED, OLDEST_PYTHON_THAT_RAN_THE_CHECKER),
+    }
 }
 
 #[cfg(test)]

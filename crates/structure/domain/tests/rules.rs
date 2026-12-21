@@ -160,12 +160,21 @@ fn a_module_added_to_the_standard_library_is_external_before_that_version() {
     ] {
         assert_eq!([RuleId::A08], check(name, &at(added_in - 1)).as_slice(), "{name}");
         assert!(check(name, &at(added_in)).is_empty(), "{name}");
-        assert!(check(name, &PYTHON).is_empty(), "버전을 적지 않으면 표의 버전(3.15)이다: {name}");
+        // 24차 리뷰 6번. 버전을 적지 않은 루트를 Python 판은 돌리는 Python(3.11 이상)의 표로 보았다. 3.11 로 돌리면 막던 이름을 통과시키지 않는다.
+        assert_eq!(
+            added_in > 11,
+            !check(name, &PYTHON).is_empty(),
+            "버전을 적지 않으면 3.11 에도 있던 이름만 표준이다: {name}"
+        );
     }
     let with_profiling = declared(&["ordering", "profiling"]);
     let cross = |root: &RootLang| rules(&with_profiling, root, RootShape::default(), "ordering/domain/a.py", py("profiling"));
     assert_eq!([RuleId::A04], cross(&at(11)).as_slice());
     assert!(cross(&at(15)).is_empty());
+    assert_eq!([RuleId::A04], cross(&PYTHON).as_slice());
+    // 없어진 모듈은 버전을 적지 않으면 표준이 아니다. 3.15 로 돌린 Python 판이 막았다.
+    assert_eq!([RuleId::A08], check("telnetlib", &PYTHON).as_slice());
+    assert!(check("telnetlib", &at(12)).is_empty());
 }
 
 #[test]
