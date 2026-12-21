@@ -54,8 +54,10 @@ unicode-normalization = "0.1"
 caseless = "0.2"
 same-file = "1"
 lexopt = "0.3"
-serde_json = "1"
+# preserve_order: 템플릿 settings.json 의 키 순서를 지킨다.
+serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
+sha2 = "0.10"
 ruff_python_parser = "=0.0.25"
 ruff_python_ast = "=0.0.25"
 ruff_text_size = "=0.0.25"

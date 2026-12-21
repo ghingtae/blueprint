@@ -91,6 +91,26 @@ class NewServiceTest(unittest.TestCase):
             self.assertEqual(1, new_service.main([d] + ARGS))
             self.assertEqual([], [p for p in Path(d).rglob("*") if p.is_file()])
 
+    def test_a_failing_structure_check_after_creation_keeps_the_files(self):
+        # 되돌리기는 파일을 만드는 동안의 실패에만 쓴다. 기존 소스의 위반을 보여 주는 것이 방금 만든 설정이다.
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "src/ordering/domain").mkdir(parents=True)
+            (Path(d) / "src/ordering/domain/order.ts").write_text('import express from "express";\n')
+            r = subprocess.run(SCRIPT + [d] + ARGS, capture_output=True, text=True)
+            self.assertEqual(1, r.returncode, r.stdout)
+            self.assertIn("[A08]", r.stderr)
+            for rel in ("archcheck.toml", "CLAUDE.md", ".github/workflows/arch.yml", "src/.gitkeep"):
+                self.assertTrue((Path(d) / rel).is_file(), rel)
+
+    def test_a_folder_that_cannot_be_made_leaves_nothing_behind(self):
+        # .github 자리에 파일이 있으면 설정과 안내 문서를 만든 뒤에 실패한다. Rust 판과 같은 시나리오다.
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".github").write_text("폴더가 아니다")
+            r = subprocess.run(SCRIPT + [d] + ARGS, capture_output=True, text=True)
+            self.assertEqual(1, r.returncode, r.stdout)
+            self.assertIn("이번에 만든 파일을 지웠다", r.stderr)
+            self.assertEqual([".github"], sorted(str(p.relative_to(d)) for p in Path(d).rglob("*") if p.is_file()))
+
     def test_requires_the_github_org(self):
         with tempfile.TemporaryDirectory() as d:
             args = ARGS[: ARGS.index("--org")]

@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::{env, fs};
 
+use sha2::{Digest, Sha256};
 use toml::{Table, Value};
 
 const TEXT_KEYS: [&str; 5] = ["title", "rule", "doc", "fix", "enforced_by"];
@@ -19,7 +20,8 @@ const LANGS: [(&str, &str); 5] = [
 fn main() -> Result<(), Box<dyn Error>> {
     let rules_file = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../../rules/rules.toml");
     println!("cargo:rerun-if-changed={}", rules_file.display());
-    let data: Table = fs::read_to_string(&rules_file)?.parse()?;
+    let rules_text = fs::read_to_string(&rules_file)?;
+    let data: Table = rules_text.parse()?;
 
     let rules = data.get("rule").and_then(Value::as_array).ok_or("rules.toml 에 [[rule]] 이 없다")?;
     let mut ids = Vec::new();
@@ -71,6 +73,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         "pub const PROTECTED_PATHS: &[&str] = &{:?};",
         strings(protected, "protected.paths")?
     )?;
+
+    let digest: String = Sha256::digest(rules_text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    writeln!(out, "/// 이 규칙 표를 만든 rules/rules.toml 의 sha256. `bcode version` 이 말한다.")?;
+    writeln!(out, "pub const RULES_SHA256: &str = {digest:?};")?;
 
     fs::write(PathBuf::from(env::var("OUT_DIR")?).join("rules.rs"), out)?;
     Ok(())

@@ -1,0 +1,2 @@
+# 줄 끝을 운영체제와 관계없이 LF 로 둔다. 실행 파일에 넣는 templates/ 와 rules.toml 의 해시가 Windows 에서도 같아야 한다.
+* text=auto eol=lf

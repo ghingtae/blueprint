@@ -10,6 +10,7 @@ core-types.workspace = true
 core-platform.workspace = true
 scaffold-domain.workspace = true
 scaffold-application.workspace = true
+lexopt.workspace = true
 
 [lints]
 workspace = true
