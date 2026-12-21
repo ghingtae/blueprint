@@ -62,7 +62,7 @@ RULES = {r["id"]: r for r in tomllib.loads((HARNESS / "rules" / "rules.toml").re
 # 의도된 차이의 분류(설계 9.3절). 여기 없는 분류는 예외로 받지 않는다.
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
-    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-catch", "surrogate-refused", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
+    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-catch", "jsdoc-once", "surrogate-refused", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
     "no-node-needed", "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
 }
 
@@ -369,6 +369,14 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     (svc / "src/ordering/domain/broken.ts").write_text("/** @import X from () => { try {} catch (e) { private foo } } */\nexport const a = 1;\n", encoding="utf-8")
     (svc / "src/ordering/domain/example.ts").write_text("/**\n * @example\n * try { f() } catch (e) {}\n */\nexport const b = 1;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:jsdoc-empty-catch", svc, ["src/ordering/domain/broken.ts", "src/ordering/domain/example.ts"]))
+    # tsc 는 JSDoc 하나를 같은 자리에서 시작하는 노드마다 붙인다(문장, 화살표 함수, 매개변수). Python 판은 붙은 수만큼 같은 위반을 되풀이해 낸다.
+    svc = copy(sandbox, "typescript", "cli-jsdoc-nodes")
+    (svc / "src/ordering/domain/nodes.ts").write_text("/** @type {import('pg')} */\nx => 0;\n", encoding="utf-8")
+    out.append(check_scenario(sides, "cli:jsdoc-on-several-nodes", svc, ["src/ordering/domain/nodes.ts"]))
+    # tsc 는 `\\u{...}` 앞의 글자를 이름에서 빠뜨린다. 코드 본문의 `re\\u0071bad\\u{75}ire` 는 두 판 모두에게 require 다(9차 리뷰 1번).
+    svc = copy(sandbox, "typescript", "cli-escaped-name")
+    (svc / "src/ordering/domain/escaped_name.ts").write_text("re\\u0071bad\\u{75}ire('pg');\n", encoding="utf-8")
+    out.append(check_scenario(sides, "cli:require-written-with-escapes", svc, ["src/ordering/domain/escaped_name.ts"]))
     # 짝 없는 서로게이트가 든 모듈 이름. Python 판은 그 값으로 규칙을 판정하고 Rust 판은 파일을 해석하지 못했다고 알린다(설계 7.4절).
     svc = copy(sandbox, "typescript", "cli-unpaired-surrogate")
     (svc / "src/ordering/domain/surrogate.ts").write_text("/** @type {import('pg/\\uD800/x')} */\nexport const a = 1;\n", encoding="utf-8")
