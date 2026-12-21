@@ -2,7 +2,7 @@
 //!
 //! 최선 노력이다. tsc 가 내는 JSDoc 진단을 모두 내지는 못한다(설계 7.4절의 알려진 한계).
 //! 읽는 시간은 주석 길이의 제곱까지 든다. 그래서 주석 하나의 길이에 한도를 두고, 넘으면 읽지 않고 오류로 알린다.
-//! 의존은 여기서 읽지 않는다. `jsdoc_deps` 가 주석 원문에서 따로 찾으므로, 여기서 구조를 잘못 읽어도 의존은 숨지 않는다.
+//! 의존은 여기서 읽지 않는다. `raw_scan` 이 파일 원문에서 따로 찾으므로, 여기서 구조를 잘못 읽어도 의존은 숨지 않는다.
 //!
 //! 문법 오류는 tsc 가 타입 식으로 읽는 자리에서만 찾는다. 태그 바로 뒤의 `{...}`, 매개변수 이름 뒤의 `{...}`,
 //! 중괄호 없이 타입을 적어도 되는 태그(`@type`, `@this`, `@enum`, `@extends` 들)의 타입이다. 산문 속의 `{` 는 오류로 보지 않는다.
@@ -16,8 +16,11 @@ use std::cell::Cell;
 
 use oxc_allocator::Allocator;
 use oxc_parser::Parser;
+use oxc_parser::config::TokensParserConfig;
 use oxc_span::SourceType;
 use oxc_syntax::identifier::{is_identifier_part, is_identifier_start};
+
+use crate::script::{NAME_LETTER_TSC_DOES_NOT_KNOW, has_a_letter_tsc_does_not_know, name_tokens};
 
 /// 이보다 깊은 괄호 중첩은 타입 파서에 넘기지 않는다. 소스 본문의 한도와 같다.
 const MAX_TYPE_DEPTH: usize = 1000;
@@ -596,16 +599,26 @@ fn type_error(expr: &str) -> Option<(usize, String)> {
         || expr.contains("function(")
         || expr.replace("=>", "").contains('=');
     if jsdoc_only {
-        return None;
+        // 토큰으로 가르지 않으므로 문자열 안의 글자도 막는다.
+        let letter = expr
+            .char_indices()
+            .find(|(_, c)| has_a_letter_tsc_does_not_know(c.encode_utf8(&mut [0; 4])))?;
+        return Some((letter.0, NAME_LETTER_TSC_DOES_NOT_KNOW.into()));
     }
     const PREFIX: &str = "type T = ";
     let wrapped = format!("{PREFIX}{expr}\n;");
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, &wrapped, SourceType::ts()).parse();
+    let parsed = Parser::new(&allocator, &wrapped, SourceType::ts())
+        .with_config(TokensParserConfig)
+        .parse();
     let offset_of = |d: &oxc_diagnostics::OxcDiagnostic| d.labels.iter().map(|l| l.offset() as usize).min().unwrap_or(0);
-    let first = parsed.diagnostics.iter().min_by_key(|d| offset_of(d))?;
-    let at = offset_of(first).saturating_sub(PREFIX.len());
-    Some((at.min(expr.len()), first.to_string()))
+    let syntax = parsed.diagnostics.iter().map(|d| (offset_of(d), d.to_string()));
+    // tsc 가 이름의 글자로 받지 않는 글자는 타입 이름에서도 Invalid character 다(12차 리뷰 4번).
+    let letters = name_tokens(&parsed.tokens, &wrapped)
+        .filter(|(_, raw)| raw.is_some_and(has_a_letter_tsc_does_not_know))
+        .map(|(offset, _)| (offset, NAME_LETTER_TSC_DOES_NOT_KNOW.to_owned()));
+    let (offset, message) = syntax.chain(letters).min_by_key(|(offset, _)| *offset)?;
+    Some((offset.saturating_sub(PREFIX.len()).min(expr.len()), message))
 }
 
 fn too_deep_message() -> String {

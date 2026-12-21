@@ -7,9 +7,9 @@ mod git;
 mod identifier_gap;
 mod js_depth;
 mod jsdoc;
-mod jsdoc_deps;
 mod line_based;
 mod python;
+mod raw_scan;
 mod script;
 mod text;
 
