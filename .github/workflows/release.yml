@@ -189,14 +189,18 @@ jobs:
           # 해시를 남기지 않은 작업이 있으면 그 줄은 해시 없이 이름만 남는다. 대조할 줄이 일곱이 아니면 멈춘다.
           [ "$(grep --count --extended-regexp '^[0-9a-f]{64}  [A-Za-z0-9._-]+$' "$RUNNER_TEMP/built.sha256")" -eq 7 ]
           cd bin
+          # 받은 것의 이름이 기대한 일곱과 정확히 같은가를 먼저 본다. 숨김 파일과 하위 폴더까지 센다(ls 와 * 는 숨김 파일을 빼지만 증명과 git add 는 넣는다).
+          cut -c67- "$RUNNER_TEMP/built.sha256" | LC_ALL=C sort > "$RUNNER_TEMP/expected.names"
+          find . -mindepth 1 | cut -c3- | LC_ALL=C sort > "$RUNNER_TEMP/received.names"
+          diff "$RUNNER_TEMP/expected.names" "$RUNNER_TEMP/received.names"
+          [ -z "$(find . -mindepth 1 ! -type f)" ]
           sha256sum --check --strict "$RUNNER_TEMP/built.sha256"
-          [ "$(ls | wc -l)" -eq 7 ]
       - name: 선택 스크립트는 리뷰한 원본을 그대로 복사한다
         run: |
           cp launcher/bcode.sh bin/bcode
           chmod +x bin/bcode bin/bcode-Darwin-* bin/bcode-Linux-*
-          ls -l bin
-          [ "$(ls bin | wc -l)" -eq 8 ]
+          ls -lA bin
+          [ "$(find bin -mindepth 1 | wc -l)" -eq 8 ]
       - name: bin/ 의 모든 파일에 빌드 출처 증명을 만든다
         uses: actions/attest-build-provenance@v2
         with:
@@ -237,16 +241,25 @@ jobs:
           # 다시 돌린 실행에서는 태그가 이미 같은 커밋을 가리킨다. 다른 커밋이면 git 이 거절한다.
           git push origin "refs/tags/$version"
           # Release 는 초안으로 만들어 파일을 다 올린 뒤에 공개한다. 중간에 실패하면 초안이 남고, 다시 돌리면 거기서 잇는다.
-          # 조회가 실패해도 없는 것으로 보고 만들기를 시도한다. 이미 있으면 만들기가 실패해 멈춘다.
-          draft="$(gh release view "$version" --json isDraft --jq .isDraft)" || draft=absent
-          if [ "$draft" = false ]; then
-            echo "Release $version 은 이미 공개돼 있다. 파일을 바꾸지 않고 아래 단계의 검증만 한다"
-            exit 0
-          fi
-          if [ "$draft" = absent ]; then
-            gh release create "$version" --draft --verify-tag --title "bcode $version" --notes "소스 태그 $GITHUB_REF_NAME ($GITHUB_SHA) 에서 빌드했다."
-          fi
+          # 없다는 것은 목록 조회가 성공하고 그 안에 이 태그가 없을 때만 안다. 조회가 실패하면(통신, 인증) 여기서 멈춘다.
+          # 태그 하나를 묻는 조회는 없는 것과 실패를 같은 종료 코드로 알려 쓰지 않는다. 초안은 태그로 찾는 API 에 나오지 않아 목록에서 고른다.
+          found="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$version\") | .draft")"
+          case "$found" in
+            "") gh release create "$version" --draft --verify-tag --title "bcode $version" --notes "소스 태그 $GITHUB_REF_NAME ($GITHUB_SHA) 에서 빌드했다." ;;
+            true) ;;
+            false)
+              echo "Release $version 은 이미 공개돼 있다. 파일을 바꾸지 않고 아래 단계의 검증만 한다"
+              exit 0 ;;
+            *)
+              echo "태그 $version 의 Release 가 하나가 아니다. 공개하지 않는다: $found" >&2
+              exit 1 ;;
+          esac
           gh release upload "$version" bin/* "$RUNNER_TEMP/SHA256SUMS" --clobber
+          # 초안에 든 것이 방금 올린 아홉 파일과 정확히 같을 때만 공개한다. 이전 작업이 남긴 다른 첨부가 있으면 무엇인지 모르므로
+          # 지우지 않고 멈춘다. 사람이 초안을 보고 지운 뒤 publish 를 다시 돌린다.
+          { find bin -mindepth 1 | cut -c5-; echo SHA256SUMS; } | LC_ALL=C sort > "$RUNNER_TEMP/expected.assets"
+          gh release view "$version" --json assets --jq '.assets[].name' | LC_ALL=C sort > "$RUNNER_TEMP/draft.assets"
+          diff "$RUNNER_TEMP/expected.assets" "$RUNNER_TEMP/draft.assets"
           gh release edit "$version" --draft=false
       - name: 공개된 태그와 Release 를 받아 한 번 더 확인한다
         env:
