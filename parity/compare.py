@@ -8,12 +8,18 @@
     compare.py --python 3.10           말뭉치를 그 버전 문법으로 읽는다(여러 번 줄 수 있다)
     compare.py --bin PATH              비교용 실행 파일(기본: target/release/examples/probe)
     compare.py --min-files N           구문을 해석해 비교한 파일이 묶음마다 N개보다 적으면 실패한다(기본 1)
-    compare.py --expect FILE           묶음마다 판정별 파일 수가 FILE 에 적힌 표와 정확히 같아야 한다
+    compare.py --expect FILE           묶음마다 다르게 판정된 파일과 그 판정이 FILE 에 적힌 표와 같아야 한다
+    compare.py --print-expected        이번 실행의 판정을 FILE 에 붙일 수 있는 꼴로 찍는다
+    compare.py --skip-dir NAME         말뭉치에서 그 이름의 폴더를 건너뛴다(여러 번 줄 수 있다. 표준 라이브러리 폴더 안의 site-packages)
 
 기준은 Python 판이다. Python 은 archcheck.parse_python 이 쓰는 ast 순회를, TypeScript 는 archcheck.TS_READER 를 그대로 쓴다.
 비교하는 것은 구조 검사가 쓰는 값이다. Python 의 import 한 줄은 (줄, 상대 단계, 점으로 이은 이름)이다.
 종료 코드: 0 모두 같음(또는 --expect 의 표와 같음), 1 다른 파일이 있음, 2 비교하지 못함(말뭉치가 없거나 비었거나 폴더를 읽지 못함).
 양쪽이 모두 읽지 못한 파일(UTF-8 이 아닌 파일 등)은 '같다'에 넣지 않고 따로 센다. 구문 해석을 비교한 것이 아니기 때문이다.
+
+--expect 의 표는 파일 수가 아니라 다르게 판정된 파일의 상대 경로와 판정이다. 같은 CPython 버전이라도 설치마다 말뭉치의 파일 수가 다르다
+(배포판이 test 폴더를 줄이거나 site-packages 를 표준 라이브러리 폴더 안에 둔다). 표에 없는 파일이 다르게 판정되면 실패, 표에 있는 파일이
+다른 판정을 받아도 실패다. 표에 있는데 이 말뭉치에 없는 파일은 실패가 아니다. 같다고 읽힌 파일 수는 표의 min_same 이상이어야 한다.
 """
 from __future__ import annotations
 
@@ -41,13 +47,14 @@ SAME = "같다"
 BOTH_UNREADABLE = "둘 다 읽지 못함(비교에서 뺌)"
 
 
-def corpus_files(top: Path, suffixes: tuple[str, ...]) -> list[Path]:
-    """top 아래의 파일. 없는 폴더, 읽지 못한 하위 폴더는 조용히 건너뛰지 않고 실행을 끝낸다."""
+def corpus_files(top: Path, suffixes: tuple[str, ...], skip_dirs: tuple[str, ...] = ()) -> list[Path]:
+    """top 아래의 파일. 없는 폴더, 읽지 못한 하위 폴더는 조용히 건너뛰지 않고 실행을 끝낸다. skip_dirs 는 이름으로 건너뛸 폴더다."""
     if not top.is_dir():
         stop(f"compare: 말뭉치 폴더가 없다: {top}")
     failed: list[str] = []
     found = []
-    for folder, _, names in os.walk(top, onerror=lambda e: failed.append(f"{e.filename}: {e.strerror}")):
+    for folder, dirs, names in os.walk(top, onerror=lambda e: failed.append(f"{e.filename}: {e.strerror}")):
+        dirs[:] = [d for d in dirs if d not in skip_dirs]
         found += [Path(folder) / n for n in names if n.endswith(suffixes)]
     if failed:
         stop("compare: 읽지 못한 폴더가 있어 비교하지 않았다: " + "; ".join(failed[:5]))
@@ -118,8 +125,32 @@ def verdict(want: dict, got: dict) -> str:
     return "Python 판만 오류" if got["error"] is None else "Rust 판만 오류"
 
 
-def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], base: Path, show: int, min_files: int, expected: dict | None) -> bool:
+def against_expected(verdicts: dict[str, str], table: dict) -> list[str]:
+    """상대 경로별 판정을 승인된 표와 견줘 어긋난 점을 돌려준다. 비어 있으면 통과다."""
+    listed: dict[str, str] = table["different"]
+    problems = []
+    for rel, v in sorted(verdicts.items()):
+        if rel in listed and v != listed[rel]:
+            problems.append(f"{rel}: 표는 '{listed[rel]}' 인데 '{v}' 다")
+        elif rel not in listed and v not in (SAME, BOTH_UNREADABLE):
+            problems.append(f"{rel}: 표에 없는 파일이 '{v}' 로 판정됐다")
+    same = sum(v == SAME for v in verdicts.values())
+    if same < table["min_same"]:
+        problems.append(f"같다고 확인한 파일이 {same}개다. 표는 적어도 {table['min_same']}개를 요구한다")
+    return problems
+
+
+def expected_toml(key: str, verdicts: dict[str, str]) -> str:
+    """이번 판정을 stdlib_expected.toml 에 붙일 수 있는 꼴로. min_same 은 사람이 정한다."""
+    rows = "".join(f"{json.dumps(rel, ensure_ascii=False)} = {json.dumps(v, ensure_ascii=False)}\n" for rel, v in sorted(verdicts.items()) if v not in (SAME, BOTH_UNREADABLE))
+    return f'[[group]]\nkey = "{key}"\nmin_same = 1900\n\n[group.different]\n{rows}'
+
+
+def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], base: Path, show: int, min_files: int, expected: dict | None, print_expected: bool = False) -> bool:
     verdicts = {f: verdict(want[f], got[f]) for f in want}
+    by_rel = {Path(f).relative_to(base).as_posix(): v for f, v in verdicts.items()}
+    if print_expected:
+        print(expected_toml(key, by_rel))
     counts = Counter(verdicts.values())
     imports = sum(len(w.get("imports", [])) for w in want.values())
     print(f"\n### {title}")
@@ -150,10 +181,13 @@ def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], ba
         if table is None:
             print(f"  실패: --expect 의 표에 이 묶음({key})이 없다")
             return False
-        if dict(counts) != table:
-            print(f"  실패: 판정별 파일 수가 승인된 표와 다르다. 표: {table}")
-            return False
-        return True
+        problems = against_expected(by_rel, table)
+        absent = sorted(set(table["different"]) - by_rel.keys())
+        if absent:
+            print(f"  표에 있지만 이 말뭉치에 없는 파일 {len(absent)}개(실패가 아니다): {absent[:5]}")
+        for problem in problems[:20]:
+            print(f"  실패: {problem}")
+        return not problems
     return counts.keys() <= {SAME, BOTH_UNREADABLE}
 
 
@@ -189,14 +223,20 @@ def fixture_files() -> tuple[list[tuple[Path, str | None]], list[Path]]:
 
 
 def load_expected(path: Path | None) -> dict | None:
-    """승인된 판정 표. 말뭉치가 CPython 버전에 딸려 있으므로 그 버전에서만 쓴다."""
+    """승인된 판정 표. 말뭉치가 CPython 버전에 딸려 있으므로 그 버전에서만 쓴다. 묶음마다 {"min_same": 수, "different": {상대 경로: 판정}} 이다."""
     if path is None:
         return None
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     running = sys.version.split()[0]
     if data["cpython"] != running:
         stop(f"compare: {path.name} 는 CPython {data['cpython']} 의 표다. 지금은 {running} 이다")
-    return {group["key"]: group["verdicts"] for group in data["group"]}
+    tables = {}
+    for group in data["group"]:
+        different = group.get("different", {})
+        if not isinstance(group.get("min_same"), int) or not all(isinstance(v, str) and v not in (SAME, BOTH_UNREADABLE) for v in different.values()):
+            stop(f"compare: {path.name} 의 묶음 {group.get('key')} 이 형식에 맞지 않는다. min_same 은 수, different 는 경로 = 판정 이고 '{SAME}' 은 적지 않는다")
+        tables[group["key"]] = {"min_same": group["min_same"], "different": different}
+    return tables
 
 
 def main() -> int:
@@ -208,12 +248,15 @@ def main() -> int:
     ap.add_argument("--show", type=int, default=12)
     ap.add_argument("--min-files", type=int, default=1)
     ap.add_argument("--expect", type=Path)
+    ap.add_argument("--print-expected", action="store_true")
+    ap.add_argument("--skip-dir", action="append", default=[])
     a = ap.parse_args()
+    skip = tuple(a.skip_dir)
     expected = load_expected(a.expect)
     ok = True
     if a.py_corpus or a.ts_corpus:
-        py = [(p, v) for v in (a.python or [None]) for p in corpus_files(a.py_corpus, (".py",))] if a.py_corpus else []
-        ts = corpus_files(a.ts_corpus, TS_EXT) if a.ts_corpus else []
+        py = [(p, v) for v in (a.python or [None]) for p in corpus_files(a.py_corpus, (".py",), skip)] if a.py_corpus else []
+        ts = corpus_files(a.ts_corpus, TS_EXT, skip) if a.ts_corpus else []
         base = a.py_corpus or a.ts_corpus
     else:
         py, ts = fixture_files()
@@ -230,11 +273,11 @@ def main() -> int:
             want = {str(p): python_baseline(p, version) for p in group}
             got = rust(a.bin, [{"path": str(p), "lang": "python", "python": version} for p in group])
             title = f"Python · python = {version or '지정 없음'} · 기준 CPython {sys.version.split()[0]}"
-            ok &= report(title, f"python-{version or 'any'}", want, got, base, a.show, a.min_files, expected)
+            ok &= report(title, f"python-{version or 'any'}", want, got, base, a.show, a.min_files, expected, a.print_expected)
     if ts:
         want = typescript_baseline(ts)
         got = rust(a.bin, [{"path": str(p), "lang": "typescript"} for p in ts])
-        ok &= report("TypeScript · oxc_parser", "typescript", want, got, base if not a.ts_corpus else a.ts_corpus, a.show, a.min_files, expected)
+        ok &= report("TypeScript · oxc_parser", "typescript", want, got, base if not a.ts_corpus else a.ts_corpus, a.show, a.min_files, expected, a.print_expected)
     return 0 if ok else 1
 
 

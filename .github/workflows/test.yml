@@ -69,8 +69,8 @@ jobs:
       - name: 1층. 구문 읽기(CPython 표준 라이브러리, 버전 지정 없음과 3.9, 3.11, 3.13)
         run: |
           STD=$(python3 -c "import sysconfig;print(sysconfig.get_paths()['stdlib'])")
-          python3 parity/compare.py --py-corpus "$STD" --min-files 1900 --expect parity/stdlib_expected.toml
-          python3 parity/compare.py --py-corpus "$STD" --min-files 1900 --python 3.9 --python 3.11 --python 3.13 --expect parity/stdlib_expected.toml
+          python3 parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-files 1900 --expect parity/stdlib_expected.toml
+          python3 parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-files 1900 --python 3.9 --python 3.11 --python 3.13 --expect parity/stdlib_expected.toml
       - name: 1층. 구문 읽기(typescript/lib)
         run: python3 parity/compare.py --ts-corpus node_modules/typescript/lib --min-files 100
       - name: 1층. 무작위 JSDoc 주석에서 tsc 가 읽는 의존을 Rust 판도 모두 읽는가
