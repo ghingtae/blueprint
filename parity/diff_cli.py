@@ -10,6 +10,7 @@
     diff_cli.py --only TEXT                 이름에 TEXT 가 든 시나리오만 돌린다. 쓰이지 않은 예외는 보지 않는다
     diff_cli.py --suggest                   예외에 없는 차이를 expected_diffs.toml 에 붙일 수 있는 꼴로 찍는다
     diff_cli.py --unapproved                두 판을 돌리지 않고 expected_diffs.toml 의 미승인 예외만 센다. 하나라도 있으면 1 로 끝난다
+    diff_cli.py --approvers-from-ref REF    승인할 수 있는 사람을 읽을 기준 커밋(기본: origin/main). 읽지 못하면 2 로 끝난다
 
 시나리오 하나는 두 판을 같은 입력으로 한 번씩 돌린 것이다. stderr 는 기록으로 쪼갠다. 위반 하나(세 줄)가 기록 하나이고,
 그 밖의 줄(맺음 줄, 안내 줄)도 줄마다 기록 하나다. 기록을 가리는 열쇠는 (규칙, 파일, 줄, 상세)이고 같은 열쇠는 개수까지 맞춘다.
@@ -25,7 +26,10 @@
 그 시나리오의 [[exit]] 가 양쪽 값을 그대로 적어야 하고, 그 시나리오에 [[diff]] 가 있어야 한다.
 
 [[diff]] 의 approved 는 둘 중 하나다. `false` 면 승인을 기다리는 예외이고, `{ on = 2026-12-28, by = "이름" }` 이면 승인된 예외다.
-on 은 TOML 의 날짜 값이고 by 는 .github/CODEOWNERS 가 이 예외 파일의 주인으로 적은 GitHub 계정이어야 한다. 글은 받지 않는다.
+on 은 TOML 의 날짜 값이고 by 는 기준 브랜치의 .github/CODEOWNERS 가 이 예외 파일의 주인으로 적은 GitHub 계정이어야 한다. 글은 받지 않는다.
+주인은 GitHub 과 같이 가린다. 예외 파일에 마지막으로 일치한 줄의 계정이고, 그 줄에 계정이 없으면 주인이 없다. CODEOWNERS 는 작업 폴더가 아니라
+기준 브랜치의 커밋에서 읽는다(git show). 작업 폴더에서 읽으면 한 PR 이 자기를 주인으로 올리고 예외를 스스로 승인한다(9차 리뷰 2, 3번).
+이 검사는 PR 이 고칠 수 있는 스크립트와 워크플로로 돌아가므로 실수를 막는 장치다. 실제 통제는 주인의 리뷰를 요구하는 브랜치 보호다.
 글에서 승인 여부를 읽으면 "2026-12-21 pending!" 같은 미룬 기록이 승인으로 읽힌다(4차부터 7차까지의 리뷰가 네 번 찾았다).
 승인자 목록을 예외 파일에 두고 거기 적힌 말이 이름인지 가리는 것도 같은 일이다(8차 리뷰가 `미승인.` 을 통과시켰다). 사정을 적는 글은 note 에 둔다.
 미승인 예외로 설명되는 차이는 "예외 밖의 차이"는 아니지만 승인된 차이도 아니다. 따로 세어 알리고,
@@ -427,24 +431,87 @@ def repo_scenarios(sides: Sides, repos: list[Path]) -> list[Scenario]:
 
 
 UNAPPROVED = "미승인"
-OWNERS_FILE = HARNESS / ".github" / "CODEOWNERS"
-OWNED = "/parity/expected_diffs.toml"
+OWNERS_PATH = ".github/CODEOWNERS"
+OWNED = "parity/expected_diffs.toml"
 # GitHub 계정 이름. 영문자와 숫자, 사이의 하이픈 하나씩, 39자까지다. 팀(@org/team)과 메일 주소는 사람 하나를 가리키지 않아 받지 않는다.
 LOGIN = re.compile(r"@([A-Za-z0-9](?:-?[A-Za-z0-9]){0,38})")
 
 
-def approvers(owners_file: Path) -> set[str]:
-    """승인할 수 있는 사람. CODEOWNERS 에서 예외 파일의 경로를 그대로 적은 마지막 줄의 GitHub 계정들이다.
-    적힌 말이 사람 이름인지 글의 뜻으로 가리지 않는다. 그 줄이 없거나 파일이 없으면 승인할 수 있는 사람이 없다."""
+def codeowners_at(ref: str, repo: Path = HARNESS) -> str | None:
+    """기준 브랜치(`ref`)의 CODEOWNERS 원문. 그 커밋에 파일이 없으면 None 이고, 커밋을 읽지 못하면 2 로 끝난다.
+    작업 폴더의 파일은 읽지 않는다. 검사받는 변경이 승인자 목록을 스스로 고칠 수 있기 때문이다(9차 리뷰 2번)."""
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        try:
+            return subprocess.run(["git", "-C", str(repo), *args], capture_output=True)
+        except OSError as e:
+            stop(f"git 을 돌리지 못해 승인할 수 있는 사람을 읽지 못했다: {e}")
+
+    commit = git("rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}")
+    if commit.returncode != 0:
+        stop(
+            f"기준 브랜치 {ref!r} 를 읽지 못해 승인할 수 있는 사람을 알 수 없다. git fetch origin 을 하거나 --approvers-from-ref 로 기준 커밋을 준다"
+            f"(CI 에서는 PR 의 base 커밋): {commit.stderr.decode(errors='replace').strip()[:200]}"
+        )
+    sha = commit.stdout.decode().strip()
+    listed = git("ls-tree", "-z", "--name-only", sha, "--", OWNERS_PATH)
+    if listed.returncode != 0:
+        stop(f"{ref} 의 파일 목록을 읽지 못했다: {listed.stderr.decode(errors='replace').strip()[:200]}")
+    if not listed.stdout:
+        return None
+    shown = git("show", f"{sha}:{OWNERS_PATH}")
+    if shown.returncode != 0:
+        stop(f"{ref} 의 {OWNERS_PATH} 를 읽지 못했다: {shown.stderr.decode(errors='replace').strip()[:200]}")
     try:
-        lines = owners_file.read_text(encoding="utf-8").splitlines()
-    except FileNotFoundError:
-        return set()
+        return shown.stdout.decode("utf-8")
+    except UnicodeDecodeError as e:
+        stop(f"{ref} 의 {OWNERS_PATH} 가 UTF-8 이 아니다: {e}")
+
+
+def owns(pattern: str, path: str) -> bool | None:
+    """CODEOWNERS 의 패턴이 레포 루트 기준 경로 `path` 의 파일에 일치하는가. GitHub 이 받지 않는 꼴(`!`, `[ ]`, `\\`)과 뜻을 정하지 못하는 꼴은 None 이다.
+    `/` 로 시작하거나 중간에 `/` 가 있으면 루트 기준이고, 없으면 어느 깊이의 이름에도 일치한다. `/` 로 끝나면 그 폴더 아래 전부다.
+    `*` 는 `/` 를 넘지 않는다. `docs/*` 는 바로 아래 파일만이고, 그 밖에 폴더 이름으로 끝나는 패턴은 그 아래 전부에도 일치한다."""
+    if not pattern.strip("/") or pattern.startswith("!") or "***" in pattern or any(c in pattern for c in "[]\\"):
+        return None
+    segments = pattern.split("/")
+    if segments[0] == "":
+        segments = segments[1:]
+    elif len([s for s in segments if s]) == 1 and segments[0] != "**":
+        segments = ["**", *segments]
+    if segments[-1] == "":
+        segments[-1] = "**"
+    out, need_slash, last = "", False, len(segments) - 1
+    for i, segment in enumerate(segments):
+        if segment == "**":
+            if i == 0 and i == last:
+                out += ".+"
+            elif i == 0:
+                out, need_slash = out + "(?:.+/)?", False
+            elif i == last:
+                out += "/.*"
+            else:
+                out, need_slash = out + "(?:/.+)?", True
+            continue
+        out += "/" if need_slash else ""
+        if segment == "*":
+            out += "[^/]+"
+        else:
+            out += "".join("[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c) for c in segment)
+            out += "(?:/.*)?" if i == last else ""
+        need_slash = True
+    return re.fullmatch(out, path) is not None
+
+
+def approvers(codeowners: str | None) -> set[str]:
+    """승인할 수 있는 사람. CODEOWNERS 에서 예외 파일에 마지막으로 일치한 줄의 GitHub 계정들이다(GitHub 의 규칙이다. 9차 리뷰 3번).
+    그 줄에 계정이 없으면 소유권을 푼 것이라 아무도 없다. 일치하는지 정하지 못한 줄도 소유권을 푼 줄로 본다. 원문이 None 이면 아무도 없다.
+    적힌 말이 사람 이름인지 글의 뜻으로 가리지 않는다."""
     owners: list[str] = []
-    for line in lines:
+    for line in (codeowners or "").splitlines():
         fields = line.split("#", 1)[0].split()
-        if fields[:1] == [OWNED]:
-            owners = fields[1:]
+        if fields and owns(fields[0], OWNED) is not False:
+            owners = fields[1:] if owns(fields[0], OWNED) else []
     return {login.group(1) for login in map(LOGIN.fullmatch, owners) if login}
 
 
@@ -473,14 +540,14 @@ def standing(diffs: list[dict], exits: list[dict], used: set[int], before: set[i
     return "승인" if all(is_approved(d) for d in new) else UNAPPROVED
 
 
-def load_expected(path: Path, owners_file: Path = OWNERS_FILE) -> tuple[list[dict], list[dict]]:
+def load_expected(path: Path, may_approve: set[str]) -> tuple[list[dict], list[dict]]:
     if not path.is_file():
         stop(f"승인된 차이 목록이 없다: {path}")
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         stop(f"{path.name} 를 읽을 수 없다: {e}")
-    diffs, exits, may_approve = data.get("diff", []), data.get("exit", []), approvers(owners_file)
+    diffs, exits = data.get("diff", []), data.get("exit", [])
     for d in diffs:
         missing = {"scenario", "side", "rule", "file", "detail", "class", "approved"} - d.keys()
         if missing or d["side"] not in ("rust-only", "python-only", "changed") or d["class"] not in CLASSES:
@@ -488,7 +555,7 @@ def load_expected(path: Path, owners_file: Path = OWNERS_FILE) -> tuple[list[dic
         if d["side"] == "changed" and not {"python_line", "rust_line"} <= d.keys() or d["side"] != "changed" and "line" not in d:
             stop(f"{path.name} 의 [[diff]] 에 줄이 없다. changed 는 python_line 과 rust_line, 그 밖은 line 이다: {d}")
         if not approval_is_well_formed(d["approved"], may_approve) or not isinstance(d.get("note", ""), str):
-            stop(f'{path.name} 의 [[diff]] 의 approved 는 false 이거나 {{ on = 2026-12-28, by = "계정" }} 이다. on 은 날짜 값, by 는 {owners_file.name} 의 "{OWNED} @계정" 줄에 적힌 GitHub 계정이다(지금 {sorted(may_approve)}). 사정은 note 에 글로 적는다: {d}')
+            stop(f'{path.name} 의 [[diff]] 의 approved 는 false 이거나 {{ on = 2026-12-28, by = "계정" }} 이다. on 은 날짜 값, by 는 기준 브랜치의 {OWNERS_PATH} 가 이 파일의 주인으로 적은 GitHub 계정이다(지금 {sorted(may_approve)}). 사정은 note 에 글로 적는다: {d}')
     for e in exits:
         if {"scenario", "python", "rust", "because"} - e.keys() or not e["because"] or not set(e["because"]) <= CLASSES:
             stop(f"{path.name} 의 [[exit]] 가 형식에 맞지 않는다: {e}")
@@ -572,12 +639,14 @@ def main() -> int:
     ap.add_argument("--only")
     ap.add_argument("--suggest", action="store_true")
     ap.add_argument("--unapproved", action="store_true")
+    ap.add_argument("--approvers-from-ref", default="origin/main", metavar="REF")
     a = ap.parse_args()
+    may_approve = approvers(codeowners_at(a.approvers_from_ref))
     if a.unapproved:
-        waiting = unapproved(load_expected(a.expected)[0])
+        waiting = unapproved(load_expected(a.expected, may_approve)[0])
         for d in waiting:
             print(f"미승인 예외 {d['scenario']}: {d['side']} [{d['rule']}] {d['file']} ({d['class']})")
-        print(f"미승인 예외 {len(waiting)}건. 승인하면 .github/CODEOWNERS 의 \"{OWNED} @계정\" 줄에 적힌 사람이 approved 를 {{ on = 날짜, by = \"계정\" }} 으로 고쳐 적는다.")
+        print(f"미승인 예외 {len(waiting)}건. 승인하면 {a.approvers_from_ref} 의 {OWNERS_PATH} 가 /{OWNED} 의 주인으로 적은 사람이 approved 를 {{ on = 날짜, by = \"계정\" }} 으로 고쳐 적는다.")
         return 1 if waiting else 0
     if not a.bin.is_file():
         stop(f"비교할 실행 파일이 없다: {a.bin}. 먼저 cargo build -p bcode 를 돌린다")
@@ -585,7 +654,7 @@ def main() -> int:
         stop("이 비교는 macOS 와 Linux 에서만 돌린다. 시나리오가 심볼릭 링크를 만든다")
     if not shutil.which("node") or not (HARNESS / "node_modules" / "typescript").is_dir() or not shutil.which("git"):
         stop("Python 판이 TypeScript 를 읽으려면 node 와 node_modules/typescript 가, 훅 시나리오에는 git 이 필요하다(npm ci)")
-    diffs, exits = load_expected(a.expected)
+    diffs, exits = load_expected(a.expected, may_approve)
     sides = Sides(a.bin.resolve())
 
     with tempfile.TemporaryDirectory() as tmp:
