@@ -2,20 +2,24 @@
 //! 의존, 빈 catch, 문법 오류는 컴파일러가 읽은 그대로다. 여기서는 결과를 옮기기만 한다.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::io::{self, Write};
+use std::marker::PhantomData;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use core_platform::DiskFile;
-use serde::Deserialize;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{self, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
-use serde_json::value::RawValue;
 use structure_application::port::ScriptToolError;
 use structure_domain::{RawImport, SourceFacts, Unparseable};
 
 const READER: &str = include_str!("ts_reader.js");
 
 /// `ts_reader.js` 의 출력 꼴. 꼴은 그 스크립트 머리 주석에 적었고, Python 판도 같은 꼴로 검사한다.
+/// 객체 자리는 `Object` 로 읽는다. derive 한 struct 는 같은 키가 두 번 나오면 거절한다.
 #[derive(Deserialize)]
 #[serde(tag = "error", rename_all = "lowercase", deny_unknown_fields)]
 enum Failure {
@@ -27,22 +31,129 @@ enum Failure {
 #[serde(deny_unknown_fields)]
 struct Reply {
     version: String,
-    /// 파일마다의 결과는 따로 읽는다. 한 파일의 짝 없는 서로게이트가 다른 파일의 결과를 지우지 않는다.
-    files: BTreeMap<String, Box<RawValue>>,
+    files: Files,
 }
 
+/// 파일마다의 결과. `BTreeMap` 은 같은 경로가 두 번 나오면 앞의 값을 버리므로 직접 읽는다.
+struct Files(BTreeMap<String, FileResult>);
+
 #[derive(Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
+#[serde(try_from = "FileFields")]
 enum FileResult {
     Unreadable {
-        error: String,
+        error: Text,
     },
     Read {
-        imports: Vec<(u32, String)>,
-        diagnostics: Vec<(u32, String)>,
-        #[serde(rename = "emptyCatches")]
+        imports: Vec<(u32, Text)>,
+        diagnostics: Vec<(u32, Text)>,
         empty_catches: Vec<u32>,
     },
+}
+
+/// 파일 결과의 키. `error` 하나이거나 나머지 셋이다. 있는 키의 null 은 꼴이 아니다.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileFields {
+    #[serde(default, deserialize_with = "present")]
+    error: Option<Text>,
+    #[serde(default, deserialize_with = "present")]
+    imports: Option<Vec<(u32, Text)>>,
+    #[serde(default, deserialize_with = "present")]
+    diagnostics: Option<Vec<(u32, Text)>>,
+    #[serde(default, deserialize_with = "present", rename = "emptyCatches")]
+    empty_catches: Option<Vec<u32>>,
+}
+
+/// 파일 결과 안의 글. Rust 의 문자열은 짝 없는 서로게이트를 담지 못한다. 그런 글은 `None` 으로 두고,
+/// 응답 전체의 꼴을 본 뒤에 그 파일만 읽지 못한 것으로 둔다. 바이트로 읽으면 serde_json 이 서로게이트를 WTF-8 로 넘긴다.
+struct Text(Option<String>);
+
+/// serde 는 struct 를 JSON 배열로도 받는다. 약속한 꼴의 struct 자리는 객체뿐이라 객체로만 읽는다.
+struct Object<T>(T);
+
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
+impl TryFrom<FileFields> for FileResult {
+    type Error = &'static str;
+
+    fn try_from(fields: FileFields) -> Result<Self, Self::Error> {
+        match fields {
+            FileFields {
+                error: Some(error),
+                imports: None,
+                diagnostics: None,
+                empty_catches: None,
+            } => Ok(FileResult::Unreadable { error }),
+            FileFields {
+                error: None,
+                imports: Some(imports),
+                diagnostics: Some(diagnostics),
+                empty_catches: Some(empty_catches),
+            } => Ok(FileResult::Read {
+                imports,
+                diagnostics,
+                empty_catches,
+            }),
+            _ => Err("파일 결과의 키는 error 하나이거나 imports, diagnostics, emptyCatches 셋이다"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Files {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Entries;
+        impl<'de> Visitor<'de> for Entries {
+            type Value = Files;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("경로마다의 결과를 담은 객체")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Files, A::Error> {
+                let mut files = BTreeMap::new();
+                while let Some((name, Object(result))) = map.next_entry::<String, Object<FileResult>>()? {
+                    if files.insert(name, result).is_some() {
+                        return Err(de::Error::custom("같은 경로가 두 번 나온다"));
+                    }
+                }
+                Ok(Files(files))
+            }
+        }
+        deserializer.deserialize_map(Entries)
+    }
+}
+
+impl<'de> Deserialize<'de> for Text {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Bytes;
+        impl Visitor<'_> for Bytes {
+            type Value = Text;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("글")
+            }
+            // 응답 전체가 UTF-8 인지는 먼저 봤다. 여기서 UTF-8 이 아니면 짝 없는 서로게이트다.
+            fn visit_bytes<E: de::Error>(self, bytes: &[u8]) -> Result<Text, E> {
+                Ok(Text(String::from_utf8(bytes.to_vec()).ok()))
+            }
+        }
+        deserializer.deserialize_bytes(Bytes)
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Map<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Map<T> {
+            type Value = Object<T>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("객체")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Object<T>, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
+            }
+        }
+        deserializer.deserialize_map(Map(PhantomData))
+    }
 }
 
 /// `bases` 는 typescript 패키지를 찾을 폴더다. 앞의 것부터 찾는다.
@@ -89,28 +200,22 @@ fn compile(bases: &[&Path], files: &BTreeSet<&str>) -> Result<Vec<u8>, ScriptToo
 
 /// 넘긴 파일마다의 결과. 응답 전체를 읽은 뒤에 돌려준다. 어느 한 곳이라도 꼴이 다르면 아무 결과도 돌려주지 않는다.
 fn reply(stdout: &[u8], sent: &BTreeSet<&str>) -> Result<BTreeMap<String, Result<SourceFacts, Unparseable>>, ScriptToolError> {
-    if !is_object(stdout) {
-        return Err(garbled());
-    }
-    if let Ok(failure) = serde_json::from_slice::<Failure>(stdout) {
+    // `Text` 는 글을 바이트로 읽어 잘못된 바이트와 서로게이트를 가리지 못한다. 잘못된 바이트는 여기서 거절한다.
+    let stdout = std::str::from_utf8(stdout).map_err(|_| garbled())?;
+    if let Ok(Object(failure)) = serde_json::from_str::<Object<Failure>>(stdout) {
         return Err(ScriptToolError::Unavailable(match failure {
             Failure::Missing {} => "typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다".into(),
             Failure::Load { message } => format!("typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: {message}"),
         }));
     }
-    let Reply { version, files } = serde_json::from_slice(stdout).map_err(|_| garbled())?;
+    let Object(Reply {
+        version,
+        files: Files(files),
+    }) = serde_json::from_str(stdout).map_err(|_| garbled())?;
     if !files.keys().map(String::as_str).eq(sent.iter().copied()) {
         return Err(garbled());
     }
-    files
-        .into_iter()
-        .map(|(name, raw)| Ok((name, facts(raw.get(), &version)?)))
-        .collect()
-}
-
-/// serde 는 struct 를 JSON 배열로도 받는다. 약속한 꼴의 struct 자리는 객체뿐이다. 객체인지는 첫 글자로 안다.
-fn is_object(json: &[u8]) -> bool {
-    json.trim_ascii_start().starts_with(b"{")
+    Ok(files.into_iter().map(|(name, result)| (name, facts(result, &version))).collect())
 }
 
 /// 비정상 종료한 node 가 stderr 에 남긴 말. Python 판의 `r.stderr.strip()[:300]` 과 같은 글이 되게 자른다.
@@ -153,36 +258,42 @@ fn run(bases: &[&Path], file_list: &str) -> Result<Output, ScriptToolError> {
     output.map_err(|e| failed("의 출력을 받지 못했다", &e))
 }
 
-/// 파일 하나의 결과. 결과가 약속한 꼴이 아니면 컴파일러 출력의 오류다(그 파일의 문법 오류가 아니다).
-fn facts(raw: &str, version: &str) -> Result<Result<SourceFacts, Unparseable>, ScriptToolError> {
-    if !is_object(raw.as_bytes()) {
-        return Err(garbled());
-    }
-    match serde_json::from_str(raw) {
-        Ok(FileResult::Unreadable { error }) => Ok(Err(unparseable(format!("파일을 읽을 수 없다: {error}")))),
-        Ok(FileResult::Read {
+/// 꼴에 맞는 파일 하나의 결과.
+fn facts(result: FileResult, version: &str) -> Result<SourceFacts, Unparseable> {
+    let lone = || unparseable("TypeScript 컴파일러의 결과를 옮기지 못했다. 문자열에 짝 없는 서로게이트가 있으면 옮기지 못한다".into());
+    let texts = |pairs: Vec<(u32, Text)>| {
+        pairs
+            .into_iter()
+            .map(|(line, Text(text))| Some((line, text?)))
+            .collect::<Option<Vec<_>>>()
+    };
+    match result {
+        FileResult::Unreadable { error: Text(error) } => {
+            Err(error.map_or_else(lone, |error| unparseable(format!("파일을 읽을 수 없다: {error}"))))
+        }
+        FileResult::Read {
             imports,
             diagnostics,
             empty_catches,
-        }) => Ok(match diagnostics.into_iter().next() {
-            Some((line, message)) => Err(Unparseable {
-                line,
-                message: format!("{message} (TypeScript {version})"),
-            }),
-            None => Ok(SourceFacts {
-                imports: imports
-                    .into_iter()
-                    .map(|(line, text)| RawImport::Specifier { line, text })
-                    .collect(),
-                empty_catches,
-                package: None,
-            }),
-        }),
-        // Rust 의 문자열은 짝 없는 서로게이트를 담지 못한다. 모듈 이름에 그런 값이 든 파일만 읽지 못한 것으로 둔다.
-        Err(e) if e.to_string().contains("surrogate") || e.to_string().contains("hex escape") => Ok(Err(unparseable(
-            "TypeScript 컴파일러의 결과를 옮기지 못했다. 문자열에 짝 없는 서로게이트가 있으면 옮기지 못한다".into(),
-        ))),
-        Err(_) => Err(garbled()),
+        } => {
+            let (Some(imports), Some(diagnostics)) = (texts(imports), texts(diagnostics)) else {
+                return Err(lone());
+            };
+            match diagnostics.into_iter().next() {
+                Some((line, message)) => Err(Unparseable {
+                    line,
+                    message: format!("{message} (TypeScript {version})"),
+                }),
+                None => Ok(SourceFacts {
+                    imports: imports
+                        .into_iter()
+                        .map(|(line, text)| RawImport::Specifier { line, text })
+                        .collect(),
+                    empty_catches,
+                    package: None,
+                }),
+            }
+        }
     }
 }
 
@@ -199,6 +310,12 @@ mod tests {
         }
     }
 
+    /// 파일 `a.ts` 하나를 넘기고 그 결과로 `raw` 를 받았을 때.
+    fn one(raw: &str) -> Result<Result<SourceFacts, Unparseable>, ScriptToolError> {
+        let stdout = format!(r#"{{"version":"6.0.3","files":{{"a.ts":{raw}}}}}"#);
+        reply(stdout.as_bytes(), &BTreeSet::from(["a.ts"])).map(|mut got| got.remove("a.ts").unwrap())
+    }
+
     #[test]
     fn a_file_result_becomes_imports_and_empty_catches() {
         let raw = r#"{"imports":[[1,"pg"],[3,"./order"]],"diagnostics":[],"emptyCatches":[2,5]}"#;
@@ -207,7 +324,7 @@ mod tests {
             empty_catches: vec![2, 5],
             package: None,
         };
-        assert_eq!(Ok(Ok(want)), facts(raw, "6.0.3"));
+        assert_eq!(Ok(Ok(want)), one(raw));
     }
 
     #[test]
@@ -217,13 +334,13 @@ mod tests {
             line: 7,
             message: "';' expected. (TypeScript 6.0.3)".to_owned(),
         };
-        assert_eq!(Ok(Err(want)), facts(raw, "6.0.3"));
+        assert_eq!(Ok(Err(want)), one(raw));
     }
 
     #[test]
     fn a_file_node_could_not_read_is_unparseable() {
         let want = unparseable("파일을 읽을 수 없다: EACCES: permission denied".to_owned());
-        assert_eq!(Ok(Err(want)), facts(r#"{"error":"EACCES: permission denied"}"#, "6.0.3"));
+        assert_eq!(Ok(Err(want)), one(r#"{"error":"EACCES: permission denied"}"#));
     }
 
     /// 8차 리뷰 11번. 짝 없는 서로게이트를 다른 글자로 바꿔 읽으면 다른 모듈 이름과 같아진다. 그 파일만 읽지 못한 것으로 둔다.
@@ -238,11 +355,19 @@ mod tests {
         assert_eq!(Some(&Ok(SourceFacts::default())), got.get("b.ts"));
     }
 
+    /// 17차 리뷰 2번. 서로게이트가 든 결과에 다른 꼴 오류가 함께 있으면 그 파일만 A12 로 두지 않고 응답 전체가 꼴 오류다. 부르는 쪽이 파일마다 다시 묻는다.
+    #[test]
+    fn a_surrogate_does_not_excuse_another_shape_error_in_a_batch() {
+        let stdout = r#"{"version":"6.0.3","files":{"a.ts":{"imports":[[-0,"\ud800"]],"diagnostics":[],"emptyCatches":[]},"b.ts":{"imports":[],"diagnostics":[],"emptyCatches":[]}}}"#;
+        let got = reply(stdout.as_bytes(), &BTreeSet::from(["a.ts", "b.ts"]));
+        assert!(matches!(&got, Err(ScriptToolError::Failed(why)) if why == GARBLED), "{got:?}");
+    }
+
     #[test]
     fn every_kind_of_unpaired_surrogate_fails_only_that_file() {
         for name in [r"\ud800", r"\udc00", r"\ud800\u0041", r"\ud800\udbff"] {
             let raw = format!(r#"{{"imports":[[1,"{name}"]],"diagnostics":[],"emptyCatches":[]}}"#);
-            assert!(matches!(facts(&raw, "6.0.3"), Ok(Err(_))), "{name}: {:?}", facts(&raw, "6.0.3"));
+            assert!(matches!(one(&raw), Ok(Err(_))), "{name}: {:?}", one(&raw));
         }
     }
 
@@ -255,11 +380,7 @@ mod tests {
             r#"{"error":3}"#,
             "[]",
         ] {
-            assert!(
-                matches!(facts(raw, "6.0.3"), Err(ScriptToolError::Failed(_))),
-                "{raw}: {:?}",
-                facts(raw, "6.0.3")
-            );
+            assert!(matches!(one(raw), Err(ScriptToolError::Failed(_))), "{raw}: {:?}", one(raw));
         }
     }
 
@@ -415,6 +536,19 @@ mod tests {
             files(r#""a.ts":{"imports":[[-0,"pg"]],"diagnostics":[],"emptyCatches":[]}"#),
             // 16차 리뷰 3번. 깊이 중첩된 값. Python 판도 같은 말로 거절한다.
             format!("{}{}", "[".repeat(200_000), "]".repeat(200_000)),
+            // 17차 리뷰 1, 4번. 같은 객체에 같은 키가 두 번 나오면 어느 자리든 꼴이 아니다. Python 판도 거절한다.
+            files(&format!(r#""a.ts":{{"imports":[]}},"a.ts":{OK}"#)),
+            files(&format!(r#""a.ts":{{"error":"EACCES"}},"a.ts":{OK}"#)),
+            files(r#""a.ts":{"imports":[[1,"pg"]],"imports":[],"diagnostics":[],"emptyCatches":[]}"#),
+            files(r#""a.ts":{"error":"x","error":"y"}"#),
+            format!(r#"{{"version":"6.0.3","version":"6.0.3","files":{{"a.ts":{OK}}}}}"#),
+            r#"{"error":"load","message":"a","message":"b"}"#.into(),
+            r#"{"error":"missing","error":"missing"}"#.into(),
+            // 17차 리뷰 2번. 짝 없는 서로게이트가 있어도 그 밖의 꼴 오류가 있으면 꼴 오류다.
+            files(r#""a.ts":{"imports":[[-0,"\ud800"]],"diagnostics":[],"emptyCatches":[]}"#),
+            files(r#""a.ts":{"imports":[[1,"\ud800"]],"diagnostics":[[2,"x"],false],"emptyCatches":[]}"#),
+            files(r#""a.ts":{"error":"\ud800","imports":[]}"#),
+            files(r#""a.ts":{"imports":[[1,"\ud800"]],"imports":[],"diagnostics":[],"emptyCatches":[]}"#),
         ]
         .into_iter()
         .map(String::into_bytes)
@@ -424,14 +558,15 @@ mod tests {
         replies.push(ff(format!(r#"{{"version":"6.0.3~","files":{{"a.ts":{OK}}}}}"#)));
         replies.push(ff(files(r#""a.ts":{"imports":[[1,"pg~"]],"diagnostics":[],"emptyCatches":[]}"#)));
         replies.push(b"{\"version\":\"6.0.3\",\"files\":{\"a.ts\":\xff}}".to_vec());
-        for stdout in replies {
-            let got = reply(&stdout, &BTreeSet::from(["a.ts"]));
-            assert!(
-                matches!(&got, Err(ScriptToolError::Failed(why)) if why == GARBLED),
-                "{}: {got:?}",
-                String::from_utf8_lossy(&stdout)
-            );
-        }
+        let accepted: Vec<String> = replies
+            .iter()
+            .filter_map(|stdout| {
+                let got = reply(stdout, &BTreeSet::from(["a.ts"]));
+                let garbled = matches!(&got, Err(ScriptToolError::Failed(why)) if why == GARBLED);
+                (!garbled).then(|| format!("{}: {got:?}", String::from_utf8_lossy(&stdout[..stdout.len().min(200)])))
+            })
+            .collect();
+        assert!(accepted.is_empty(), "{accepted:#?}");
     }
 
     #[test]

@@ -60,7 +60,7 @@ RULES = {r["id"]: r for r in tomllib.loads((HARNESS / "rules" / "rules.toml").re
 # 의도된 차이의 분류(설계 9.3절). 여기 없는 분류는 예외로 받지 않는다.
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
-    "toml-newer", "depth-limit", "surrogate-refused", "stdlib-table",
+    "toml-newer", "depth-limit", "stdlib-table",
     "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
 }
 
@@ -435,7 +435,7 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     svc = copy(sandbox, "typescript", "cli-compiler-crash")
     (svc / "src/ordering/domain/deep.ts").write_text("x = " + "(" * 200_000 + "1" + ")" * 200_000 + ";\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:file-that-crashes-the-compiler", svc, []))
-    # 짝 없는 서로게이트가 든 모듈 이름. Python 판은 그 값으로 규칙을 판정한다. Rust 의 문자열은 그 값을 담지 못해 Rust 판은 그 파일을 A12 로 알린다(surrogate-refused).
+    # 짝 없는 서로게이트가 든 모듈 이름. Rust 의 문자열은 그 값을 담지 못한다. 두 판 모두 그 파일만 A12 로 알린다.
     svc = copy(sandbox, "typescript", "cli-unpaired-surrogate")
     (svc / "src/ordering/domain/surrogate.ts").write_text("/** @type {import('pg/\\uD800/x')} */\nexport const a = 1;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:unpaired-surrogate-in-a-module-name", svc, ["src/ordering/domain/surrogate.ts"]))

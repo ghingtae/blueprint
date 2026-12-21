@@ -212,8 +212,8 @@ class TypeScriptCompilerTest(unittest.TestCase):
         root = cfg.roots[0]
         return cfg, root, next(ac.iter_sources(root, cfg.contexts))
 
-    def tool_error_from(self, stdout: bytes, stderr: bytes = b"", code: int = 0):
-        """node 가 이 출력을 내면 load_typescript_imports 가 내는 ToolError 와 그 뒤의 캐시."""
+    def load_from(self, stdout: bytes, stderr: bytes = b"", code: int = 0):
+        """node 가 이 출력을 낼 때 load_typescript_imports 가 낸 ToolError 의 말(없으면 None)과 그 뒤의 cfg."""
         import os
         import tempfile
 
@@ -225,9 +225,11 @@ class TypeScriptCompilerTest(unittest.TestCase):
             node.write_text(f'#!/bin/sh\ncat >/dev/null\ncat "{d}/out"\ncat "{d}/err" >&2\nexit {code}\n')
             node.chmod(0o755)
             with unittest.mock.patch.dict(os.environ, {"PATH": f"{d}:{os.environ['PATH']}"}):
-                with self.assertRaises(ac.ToolError) as caught:
+                try:
                     ac.load_typescript_imports([f], cfg, root)
-        return str(caught.exception), cfg
+                except ac.ToolError as e:
+                    return str(e), cfg
+        return None, cfg
 
     def test_any_reply_of_another_shape_is_one_tool_error(self):
         """15차 리뷰 2, 3, 4, 7, 8, 9번. 응답 전체가 약속한 꼴이어야 한다. 아니면 어느 경우든 Rust 판과 같은 말의 도구 오류다."""
@@ -270,19 +272,42 @@ class TypeScriptCompilerTest(unittest.TestCase):
             # 16차 리뷰 5번. 짝 없는 서로게이트는 ts_reader.js 가 내지 않는다. Rust 판은 담지 못해 꼴 오류다.
             '{"error":"load","message":"oops\\ud800"}',
             f'{{"version":"6.0.3\\udc00","files":{{{name}:{self.OK}}}}}',
+            # 17차 리뷰 1, 4번. 같은 객체에 같은 키가 두 번 나오면 어느 자리든 꼴이 아니다. Rust 판도 거절한다.
+            files(f'{name}:{{"imports":[]}},{name}:{self.OK}'),
+            files(f'{name}:{{"error":"EACCES"}},{name}:{self.OK}'),
+            files(f'{name}:{{"imports":[[1,"pg"]],"imports":[],"diagnostics":[],"emptyCatches":[]}}'),
+            files(f'{name}:{{"error":"x","error":"y"}}'),
+            f'{{"version":"6.0.3","version":"6.0.3","files":{{{name}:{self.OK}}}}}',
+            '{"error":"load","message":"a","message":"b"}',
+            '{"error":"missing","error":"missing"}',
+            # 17차 리뷰 2번. 짝 없는 서로게이트가 있어도 그 밖의 꼴 오류가 있으면 꼴 오류다.
+            files(f'{name}:{{"imports":[[-0,"\\ud800"]],"diagnostics":[],"emptyCatches":[]}}'),
+            files(f'{name}:{{"imports":[[1,"\\ud800"]],"diagnostics":[[2,"x"],false],"emptyCatches":[]}}'),
+            files(f'{name}:{{"error":"\\ud800","imports":[]}}'),
         ]
         cases = [r.encode() for r in replies]
         cases.append(f'{{"version":"6.0.3\xff","files":{{{name}:{self.OK}}}}}'.encode("latin-1"))
         cases.append(f'{{"version":"6.0.3","files":{{{name}:'.encode() + b"\xff}}")
         for stdout in cases:
             with self.subTest(stdout=stdout[:120]):
-                error, cfg = self.tool_error_from(stdout)
+                error, cfg = self.load_from(stdout)
                 self.assertEqual(self.GARBLED, error)
                 self.assertEqual({}, cfg.ts_imports)
 
+    def test_an_unpaired_surrogate_in_a_well_formed_reply_fails_only_that_file(self):
+        """17차 리뷰 2번. 응답 전체가 꼴에 맞고 파일 결과에 짝 없는 서로게이트만 있으면 Rust 판과 같이 그 파일만 읽지 못한 것(A12)이다."""
+        _, _, f = self.fixture_file()
+        for result in ('{"imports":[[1,"pg/\\ud800/x"]],"diagnostics":[],"emptyCatches":[]}', '{"error":"\\udc00"}', '{"imports":[],"diagnostics":[[3,"\\ud800"]],"emptyCatches":[1]}'):
+            with self.subTest(result=result):
+                error, cfg = self.load_from(f'{{"version":"6.0.3","files":{{{json.dumps(str(f))}:{result}}}}}'.encode())
+                self.assertIsNone(error)
+                self.assertEqual(([], [(0, self.SURROGATE)]), cfg.ts_imports[f])
+
+    SURROGATE = "TypeScript 컴파일러의 결과를 옮기지 못했다. 문자열에 짝 없는 서로게이트가 있으면 옮기지 못한다"
+
     def test_node_stderr_that_is_not_utf8_is_still_a_tool_error(self):
         """15차 리뷰 7번. 비정상 종료한 node 의 stderr 를 UTF-8 로 읽지 못해도 검사 실패로 알린다."""
-        error, _ = self.tool_error_from(b"", b"bad \xff byte\r\n", 1)
+        error, _ = self.load_from(b"", b"bad \xff byte\r\n", 1)
         self.assertEqual("TypeScript import 를 읽지 못했다: bad � byte", error)
 
 

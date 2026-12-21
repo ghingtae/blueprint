@@ -398,9 +398,23 @@ def fits(value: object, shape: object) -> bool:
     return type(value) is type(shape) and value == shape
 
 
-def well_formed(text: str) -> bool:
-    """짝 없는 서로게이트가 없다. Rust 판의 문자열은 그 값을 담지 못한다."""
-    return not any("\ud800" <= c <= "\udfff" for c in text)
+def well_formed(value: object) -> bool:
+    """어느 글에도 짝 없는 서로게이트가 없다. Rust 판의 문자열은 그 값을 담지 못한다."""
+    if type(value) is str:
+        return not any("\ud800" <= c <= "\udfff" for c in value)
+    if type(value) is list:
+        return all(well_formed(v) for v in value)
+    if type(value) is dict:
+        return all(well_formed(v) for v in value.values())
+    return True
+
+
+def unique_keys(pairs: list[tuple[str, object]]) -> dict:
+    """같은 객체에 같은 키가 두 번 나오면 약속한 꼴이 아니다. json.loads 는 뒤의 값으로 덮어쓴다."""
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise ValueError("같은 키가 두 번 나온다")
+    return out
 
 
 def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
@@ -426,7 +440,7 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
         raise ToolError(f"TypeScript import 를 읽지 못했다: {stderr.strip()[:300]}")
     try:
         # -0 은 Rust 판(serde_json)이 정수로 읽지 않는다. 너무 깊이 중첩된 값은 RecursionError 를 낸다. 둘 다 약속한 꼴이 아니다.
-        data = json.loads(r.stdout.decode("utf-8"), parse_int=lambda t: -0.0 if t == "-0" else int(t))
+        data = json.loads(r.stdout.decode("utf-8"), parse_int=lambda t: -0.0 if t == "-0" else int(t), object_pairs_hook=unique_keys)
     except (ValueError, RecursionError):
         raise ToolError(TS_GARBLED)
     if fits(data, {"error": "missing"}) or (fits(data, {"error": "load", "message": str}) and well_formed(data["message"])):
@@ -445,6 +459,10 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
     ):
         raise ToolError(TS_GARBLED)
     for f, result in data["files"].items():
+        # 응답 전체가 꼴에 맞을 때만 여기 온다. 짝 없는 서로게이트가 든 파일은 Rust 판과 같이 그 파일만 읽지 못한 것으로 둔다.
+        if not well_formed(result):
+            cfg.ts_imports[Path(f)] = ([], [(0, "TypeScript 컴파일러의 결과를 옮기지 못했다. 문자열에 짝 없는 서로게이트가 있으면 옮기지 못한다")])
+            continue
         if "error" in result:
             cfg.ts_imports[Path(f)] = ([], [(0, f"파일을 읽을 수 없다: {result['error']}")])
             continue
