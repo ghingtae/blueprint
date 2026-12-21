@@ -11,10 +11,13 @@
 //! 공백은 ECMAScript 의 공백이다(U+00A0, U+3000 같은 글자도 든다). 줄 처음의 `*` 는 공백으로 바꿔 두므로
 //! 타입은 태그 다음 줄에서 시작해도 되고 줄을 넘어 이어져도 된다.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+
 use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
-use oxc_syntax::identifier::is_identifier_part;
+use oxc_syntax::identifier::{is_identifier_part, is_identifier_start};
 
 /// 이보다 깊은 괄호 중첩은 타입 파서에 넘기지 않는다. 소스 본문의 한도와 같다.
 const MAX_TYPE_DEPTH: usize = 1000;
@@ -48,24 +51,11 @@ const TYPED_TAGS: [&str; 18] = [
 ];
 /// 중괄호 없이 타입을 적어도 되는 태그. tsc 는 태그 뒤에서 바로 타입을 읽고, 타입이 없으면 오류다.
 const BARE_TYPE_TAGS: [&str; 6] = ["type", "this", "enum", "implements", "augments", "extends"];
-/// tsc 가 이름으로 읽지 않는 타입 낱말. 뒤의 `.` 이 이름을 잇지 않는다.
-const KEYWORD_TYPES: [&str; 15] = [
-    "any",
-    "unknown",
-    "string",
-    "number",
-    "bigint",
-    "symbol",
-    "boolean",
-    "undefined",
-    "never",
-    "object",
-    "void",
-    "null",
-    "true",
-    "false",
-    "this",
-];
+/// 타입 자리에서 뒤에 `.` 이 와도 이름으로 다시 읽히지 않는 낱말. 타입이 거기서 끝난다.
+/// tsc 는 `string`, `any`, `object` 같은 나머지 타입 낱말 열 개를 `.` 앞에서는 이름으로 다시 읽는다(`parseKeywordAndNoDot`).
+const TYPES_NEVER_A_NAME: [&str; 5] = ["void", "null", "true", "false", "this"];
+/// 중괄호 없이 적으면 tsc 가 타입이 아니라 클래스 이름을 읽는 태그(`Foo.Bar<T>`).
+const CLASS_NAME_TAGS: [&str; 3] = ["implements", "augments", "extends"];
 /// 타입을 이름 뒤에 적어도 되는 태그(`@param name {type}`).
 const NAME_FIRST_TAGS: [&str; 5] = ["param", "arg", "argument", "property", "prop"];
 
@@ -77,6 +67,9 @@ pub(crate) fn read(content: &str, base: usize) -> JsDoc {
         bytes: text.as_bytes(),
         base,
         found: JsDoc::default(),
+        known_line_end: Cell::new((0, 0)),
+        unclosed_strings: Default::default(),
+        unclosed_braces: RefCell::new(HashSet::new()),
     };
     let mut at = 0;
     while let Some((tag_at, name_end)) = reader.next_tag(at, false) {
@@ -125,11 +118,19 @@ fn is_space(c: char) -> bool {
         )
 }
 
+/// 아래 셋은 실패한 찾기를 되풀이하지 않으려고 적어 둔다. 태그마다 주석 끝까지 다시 찾으면 읽는 시간이 길이의 제곱이 된다(9차 리뷰 8번).
 struct Reader<'t> {
     text: &'t str,
     bytes: &'t [u8],
     base: usize,
     found: JsDoc,
+    /// (찾기 시작한 곳, 거기서 찾은 줄 끝). 그 사이에서 물으면 답이 같다.
+    known_line_end: Cell<(usize, usize)>,
+    /// 따옴표 종류마다 (닫히지 않은 문자열이 시작한 곳, 찾기를 그만둔 곳). 그 사이의 같은 따옴표는 그 문자열 안에서 이스케이프된 것이라
+    /// 거기서 시작해도 같은 길을 걸어 닫히지 않는다.
+    unclosed_strings: [Cell<(usize, usize)>; 3],
+    /// 짝을 찾다가 끝난 걸음에서 닫히지 않은 채 남은 `{` 들. 거기서 시작해도 같은 길을 걸어 닫히지 않는다.
+    unclosed_braces: RefCell<HashSet<usize>>,
 }
 
 impl<'t> Reader<'t> {
@@ -180,16 +181,27 @@ impl<'t> Reader<'t> {
     /// 따옴표에서 시작하는 문자열이 끝나는 위치(닫는 따옴표 다음). 따옴표가 아니거나 같은 줄에서 닫히지 않으면 `None`.
     fn string_end(&self, at: usize) -> Option<usize> {
         let quote = self.byte(at).filter(|b| is_quote(*b))?;
+        let [single, double, backtick] = &self.unclosed_strings;
+        let unclosed = match quote {
+            b'\'' => single,
+            b'"' => double,
+            _ => backtick,
+        };
+        let (from, to) = unclosed.get();
+        if from < at && at < to {
+            return None;
+        }
         let mut i = at + 1;
         while let Some(byte) = self.byte(i) {
             match byte {
                 b'\\' => i += 1,
-                b'\n' if quote != b'`' => return None,
+                b'\n' if quote != b'`' => break,
                 _ if byte == quote => return Some(i + 1),
                 _ => {}
             }
             i += 1;
         }
+        unclosed.set((at, i));
         None
     }
 
@@ -212,10 +224,14 @@ impl<'t> Reader<'t> {
     }
 
     fn line_end(&self, from: usize) -> usize {
-        self.bytes
-            .get(from..)
-            .and_then(|rest| rest.iter().position(|b| *b == b'\n'))
-            .map_or(self.bytes.len(), |n| from + n)
+        let (asked_from, known) = self.known_line_end.get();
+        if (asked_from..=known).contains(&from) {
+            return known;
+        }
+        let rest = self.bytes.get(from..).unwrap_or_default();
+        let end = rest.iter().position(|b| *b == b'\n').map_or(self.bytes.len(), |n| from + n);
+        self.known_line_end.set((from, end));
+        end
     }
 
     fn error(&mut self, at: usize, message: impl Into<String>) {
@@ -272,9 +288,16 @@ impl<'t> Reader<'t> {
         if typed && self.byte(first) == Some(b'{') {
             checked_brace = Some(first);
         } else if BARE_TYPE_TAGS.contains(&name) {
-            let end = self.bare_type_end(first);
+            let end = if CLASS_NAME_TAGS.contains(&name) {
+                self.class_name_end(first)
+            } else {
+                self.bare_type_end(first)
+            };
             let expr = self.slice(first, end);
-            if let Some((at, message)) = type_error(expr) {
+            // tsc 는 중괄호 없는 타입을 숫자, 문자열, 부호로 시작하지 못한다(`@type "a" | "b"` 는 Type expected 다).
+            if expr.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '"' | '\'' | '-' | '+')) {
+                self.error(first, "JSDoc 의 중괄호 없는 타입은 리터럴로 시작하지 못한다. `{...}` 로 싼다");
+            } else if let Some((at, message)) = type_error(expr) {
                 // 뒤에 아무것도 없으면 tsc 처럼 태그가 있는 줄을 가리킨다.
                 let nothing_follows = first == self.bytes.len();
                 self.error(if nothing_follows { start } else { first + at }, message);
@@ -357,25 +380,30 @@ impl<'t> Reader<'t> {
 
     /// `open` 의 `{` 와 짝이 맞는 `}` 의 위치. 문자열 안의 중괄호는 세지 않는다.
     fn brace_end(&self, open: usize) -> Option<usize> {
-        let mut depth = 0usize;
+        if self.unclosed_braces.borrow().contains(&open) {
+            return None;
+        }
+        let mut opened = Vec::new();
         let mut i = open;
         while let Some(byte) = self.byte(i) {
             match byte {
-                b'{' => depth += 1,
+                b'{' => opened.push(i),
                 b'}' => {
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 {
+                    opened.pop();
+                    if opened.is_empty() {
                         return Some(i);
                     }
                 }
                 _ if is_quote(byte) => {
-                    i = self.string_end(i)?;
+                    let Some(end) = self.string_end(i) else { break };
+                    i = end;
                     continue;
                 }
                 _ => {}
             }
             i += 1;
         }
+        self.unclosed_braces.borrow_mut().extend(opened);
         None
     }
 
@@ -407,10 +435,13 @@ impl<'t> Reader<'t> {
                 // 점까지 타입에 넣어 파서가 거절하게 한다. 이은 이름 뒤에서 타입이 계속되면(`Foo. Bar.`, `Foo. Bar<`) 끝까지 읽어 문법을 본다.
                 // 이름에서 끝나면 점 앞에서 끊는다. tsc 는 `string. 설명` 을 받는데 TypeScript 문법으로는 `string.설명` 이 타입이 아니다.
                 b'.' if depth == 0 && self.space_at(i + 1).is_some() => {
+                    if self.ends_in_a_type_word(start, i) {
+                        return i;
+                    }
                     let name_at = self.skip_space(i + 1);
                     let rest = self.text.get(name_at..).unwrap_or_default();
                     let name_len = rest.len() - rest.trim_start_matches(is_identifier_part).len();
-                    if name_len == 0 || rest.starts_with(|c: char| c.is_ascii_digit()) {
+                    if !rest.starts_with(is_identifier_start) {
                         return i + 1;
                     }
                     // 이름 뒤의 공백 다음에서 타입이 계속되는가. `<`, `[` 는 같은 줄에 있을 때만 타입을 잇고 `.` 은 줄을 넘어서도 잇는다.
@@ -419,11 +450,14 @@ impl<'t> Reader<'t> {
                     let gap_end = self.skip_space(name_end);
                     let glued = gap_end == name_end && gap_end < self.bytes.len();
                     let same_line = !self.slice(name_end, gap_end).contains(is_line_end);
+                    if self.two_names_follow_a_break(i + 1, name_at) {
+                        return i + 1;
+                    }
                     let goes_on = glued
                         || self.continues_type(start, name_end, gap_end, conditional.at(self, name_end))
                             && self.bytes.get(gap_end..gap_end + 2) != Some(b"=>")
                         || same_line && matches!(self.byte(gap_end), Some(b'<' | b'['))
-                        || self.byte(gap_end) == Some(b'.');
+                        || self.dot_at(gap_end);
                     if !goes_on {
                         return i;
                     }
@@ -448,6 +482,47 @@ impl<'t> Reader<'t> {
         i
     }
 
+    /// `@extends`, `@augments`, `@implements` 뒤에 중괄호 없이 적은 이름이 끝나는 위치. `.` 과 `<` 는 앞 이름에 붙어 있어야 잇는다.
+    /// `.` 뒤의 공백은 넘고 줄 끝은 넘지 못한다(점까지 넣어 파서가 거절하게 한다). `<` 부터는 타입이다. 그 밖의 것은 설명이라 읽지 않는다(`@extends Foo | 설명`).
+    fn class_name_end(&self, start: usize) -> usize {
+        let mut i = start;
+        loop {
+            let rest = self.text.get(i..).unwrap_or_default();
+            if !rest.starts_with(is_identifier_start) {
+                return i;
+            }
+            i += rest.len() - rest.trim_start_matches(is_identifier_part).len();
+            match self.byte(i) {
+                Some(b'.') => {
+                    let name_at = self.skip_space(i + 1);
+                    if self.slice(i + 1, name_at).contains(is_line_end) {
+                        return i + 1;
+                    }
+                    i = name_at;
+                }
+                Some(b'<') => return self.bare_type_end(i),
+                _ => return i,
+            }
+        }
+    }
+
+    /// 점 다음 줄에 이름 둘이 같은 줄에 이어지는가. tsc 는 그때 점 뒤의 이름이 빠졌다고 본다(`parseRightSideOfDot`).
+    /// `after_dot..name_at` 은 점 뒤의 공백이다.
+    fn two_names_follow_a_break(&self, after_dot: usize, name_at: usize) -> bool {
+        let rest = self.text.get(name_at..).unwrap_or_default();
+        let name_end = name_at + rest.len() - rest.trim_start_matches(is_identifier_part).len();
+        let gap_end = self.skip_space(name_end);
+        let second_name = self
+            .text
+            .get(gap_end..)
+            .unwrap_or_default()
+            .starts_with(|c| is_identifier_start(c) || c == '\\');
+        self.slice(after_dot, name_at).contains(is_line_end)
+            && gap_end > name_end
+            && !self.slice(name_end, gap_end).contains(is_line_end)
+            && second_name
+    }
+
     /// 공백 `gap_start..gap_end` 를 사이에 두고 타입 식이 이어지는가. `conditional` 은 공백 앞이 조건부 타입 안인가다.
     fn continues_type(&self, start: usize, gap_start: usize, gap_end: usize, conditional: bool) -> bool {
         let before = self.slice(start, gap_start);
@@ -464,15 +539,26 @@ impl<'t> Reader<'t> {
     }
 
     /// 공백 `gap_start..gap_end` 뒤의 `.` 이 앞의 이름을 잇는가. tsc 는 이름 뒤의 공백과 줄 끝을 넘어 `.` 을 읽는다(`Foo . Bar`).
-    /// `string` 같은 타입 낱말은 이름이 아니라 잇지 않는다. `...` 과 `.5` 는 `.` 토큰이 아니다.
     fn dot_continues_a_name(&self, start: usize, gap_start: usize, gap_end: usize) -> bool {
-        let before = self.slice(start, gap_start);
-        let name = before.rsplit(|c: char| !is_identifier_part(c)).next().unwrap_or_default();
-        let after_dot = self.byte(gap_end + 1);
-        self.byte(gap_end) == Some(b'.')
-            && !after_dot.is_some_and(|b| b == b'.' || b.is_ascii_digit())
-            && !name.is_empty()
-            && !KEYWORD_TYPES.contains(&name)
+        let name = self.name_before(start, gap_start);
+        self.dot_at(gap_end) && !name.is_empty() && !self.ends_in_a_type_word(start, gap_start)
+    }
+
+    /// `at` 에 `.` 토큰이 있는가. `...` 과 `.5` 는 `.` 토큰이 아니다.
+    fn dot_at(&self, at: usize) -> bool {
+        self.byte(at) == Some(b'.') && !self.byte(at + 1).is_some_and(|b| b == b'.' || b.is_ascii_digit())
+    }
+
+    fn name_before(&self, start: usize, end: usize) -> &'t str {
+        let before = self.slice(start, end);
+        before.rsplit(|c: char| !is_identifier_part(c)).next().unwrap_or_default()
+    }
+
+    /// `start..end` 가 `void` 같은 낱말로 끝나는가. 그 뒤의 `.` 은 이름을 잇지 않는다. 점 뒤에 적은 것은(`Foo.void`) 이름이라 잇는다.
+    fn ends_in_a_type_word(&self, start: usize, end: usize) -> bool {
+        let name = self.name_before(start, end);
+        let after_a_dot = self.slice(start, end - name.len()).trim_end_matches(is_space).ends_with('.');
+        TYPES_NEVER_A_NAME.contains(&name) && !after_a_dot
     }
 }
 
@@ -881,7 +967,6 @@ mod tests {
             " @type Foo . Bar ",
             " @type Foo . Bar x ",
             " @type Foo\n * . Bar ",
-            " @type string . x | ",
             " @type string\n * . x ",
             " @type Foo. Bar\n * . Baz ",
             " @type Foo. Bar\n * .Baz x ",
@@ -893,6 +978,153 @@ mod tests {
             " @type Foo .5 초 | ",
         ] {
             assert!(!has_error(fine), "{fine}");
+        }
+    }
+
+    /// 9차 리뷰 5번. tsc 는 `string` 같은 타입 낱말 열 개 뒤에 `.` 이 오면 그 낱말을 이름으로 다시 읽는다. `void`, `null`, `true`, `false`, `this` 는 거기서 타입이 끝난다.
+    #[test]
+    fn a_dot_after_a_type_word_reads_the_word_as_a_name() {
+        for broken in [
+            " @type string . x | ",
+            " @type string\n * . x | ",
+            " @type undefined . x | ",
+            " @type object . ",
+            " @type Foo.string . ",
+            " @type Foo. void . ",
+        ] {
+            assert!(has_error(broken), "{broken}");
+        }
+        for fine in [
+            " @type string . x ",
+            " @type void . x | ",
+            " @type null . x | ",
+            " @type true . x | ",
+            " @type this . x | ",
+        ] {
+            assert!(!has_error(fine), "{fine}");
+        }
+    }
+
+    /// tsc 는 중괄호 없는 타입을 리터럴로 시작하지 못한다. 중괄호 안이나 `|` 뒤에서는 된다.
+    #[test]
+    fn a_bare_type_does_not_start_with_a_literal() {
+        for broken in [
+            " @type 1 ",
+            " @type \"a\" | \"b\" ",
+            " @type 'a' ",
+            " @type -1 ",
+            " @type +1 ",
+            " @this 1 ",
+            " @extends 1 ",
+        ] {
+            assert!(has_error(broken), "{broken}");
+        }
+        for fine in [
+            " @type {1} ",
+            " @type {\"a\" | \"b\"} ",
+            " @type Foo | 1 ",
+            " @type (1) ",
+            " @type true ",
+        ] {
+            assert!(!has_error(fine), "{fine}");
+        }
+    }
+
+    /// `@extends`, `@augments`, `@implements` 뒤는 타입이 아니라 이름이다. `.` 과 `<` 는 앞 이름에 붙어야 잇고, 그 뒤는 설명이다.
+    #[test]
+    fn a_tag_that_names_a_class_reads_a_name_not_a_type() {
+        for broken in [
+            " @implements this. \u{b7}Bar ",
+            " @augments null.\n * null | ",
+            " @extends Foo. \u{b7}x ",
+            " @extends Foo.\n",
+            " @extends Foo. Bar. ",
+            " @extends Foo.<T> ",
+            " @extends Foo.\n * Bar baz ",
+            " @extends Foo.\n * Bar ",
+            " @extends 1 ",
+        ] {
+            assert!(has_error(broken), "{broken}");
+        }
+        for fine in [
+            " @extends Foo . \u{b7}x ",
+            " @extends Foo .\n ",
+            " @extends void . x | ",
+            " @extends Foo |",
+            " @extends Foo <",
+            " @extends Foo [",
+            " @extends Foo. Bar |",
+            " @extends Foo. Bar .",
+            " @extends Foo. Bar extends ",
+            " @extends Foo<T> . ",
+            " @extends Foo.Bar\n * < ",
+            " @implements Foo . ",
+        ] {
+            assert!(!has_error(fine), "{fine}");
+        }
+    }
+
+    /// 9차 리뷰 6번. 점 뒤의 이름은 이름을 시작할 수 있는 글자로 시작한다. 가운데점과 결합 문자는 이름 안에만 온다.
+    #[test]
+    fn the_name_after_a_dot_starts_with_a_letter_that_can_start_a_name() {
+        for broken in [" @type Foo. \u{b7}Bar ", " @type Foo. \u{301}Bar ", " @type Foo . \u{b7}Bar "] {
+            assert!(has_error(broken), "{broken}");
+        }
+        for fine in [" @type Foo. Bar\u{b7} ", " @type Foo. $a ", " @type Foo. _b "] {
+            assert!(!has_error(fine), "{fine}");
+        }
+    }
+
+    /// 9차 리뷰 7번. 점 다음 줄에 이름 둘이 같은 줄에 이어지면 tsc 는 점 뒤의 이름이 빠졌다고 본다.
+    #[test]
+    fn two_names_on_the_line_after_a_dot_mean_the_name_is_missing() {
+        for broken in [
+            " @type Foo.\n * Bar baz ",
+            " @type Foo .\n * Bar baz ",
+            " @type Foo.\r * Bar\tstring ",
+            " @type Foo.\u{2028} * Bar $x ",
+            " @type Foo.\n * Bar \\u0061 ",
+            " @type Foo.\n * Bar 설명 ",
+            " @type Foo.\n * Bar.\n * Baz qux ",
+        ] {
+            assert!(has_error(broken), "{broken}");
+        }
+        for fine in [
+            " @type Foo.\n * Bar ",
+            " @type Foo.\n * Bar\n * baz ",
+            " @type Foo. Bar baz ",
+            " @type Foo.\n * Bar | baz ",
+            " @type Foo.\n * Bar. baz ",
+            " @type Foo.\n * Bar <T> ",
+            " @type Foo.\n * Bar 1 ",
+            " @type Foo.\n * Bar.Baz qux ",
+        ] {
+            assert!(!has_error(fine), "{fine}");
+        }
+    }
+
+    /// 9차 리뷰 8번. 태그가 되풀이되는 주석을 읽는 시간도 길이에 비례한다. 태그마다 주석 끝까지 다시 찾으면 제곱이다.
+    #[test]
+    fn reading_repeated_tags_is_linear_in_the_length_of_the_comment() {
+        for piece in [
+            "@param x ",
+            "@type { ",
+            "@x { ",
+            "@param x '",
+            "@x {'{' ",
+            "@satisfies ",
+            "@returns {a} {",
+            "@param [x ",
+            "@x {'{\" ",
+            "@x {`{' {\"",
+            "@x { it's ",
+            "{@link ",
+            "@param x {",
+        ] {
+            let comment = format!(" {}", piece.repeat(1_000_000 / piece.len()));
+            let started = std::time::Instant::now();
+            read(&comment, 0);
+            assert!(started.elapsed().as_secs() < 20, "{piece:?}: {:?}", started.elapsed());
         }
     }
 
