@@ -6,7 +6,7 @@ Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅
 
 세 번째 열은 `parity/diff_cli.py` 가 같은 시나리오로 두 판의 출력을 직접 비교하는 이름이다. 비어 있으면 그 시나리오는 Rust 테스트만 있다.
 
-확인한 것(macOS, 2026-12-21). `cargo test --workspace` 가 180개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 65개를 돌려 전부 통과한다. `python3 parity/diff_cli.py` 가 235개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다. Linux 와 Windows 에서는 CI 가 돌린다. 이 문서를 쓰는 시점에는 그 결과를 보지 못했다.
+확인한 것(macOS, 2026-12-21, 3·4차 리뷰를 처리한 뒤). `cargo test --workspace --locked` 가 212개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 77개를 돌려 전부 통과한다. `python3 parity/diff_cli.py --min-scenarios 240` 이 246개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다(종료 코드 0). 그 가운데 5개 시나리오는 미승인 예외로만 설명되고, `python3 parity/diff_cli.py --unapproved` 는 미승인 예외 6건을 세고 1 로 끝난다. 사용자가 승인하기 전까지 그것이 정상이다. `python3 parity/fuzz_guard.py` 는 무작위 Bash 명령 6000개에서 Python 판이 막고 Rust 판이 놓친 것 0건으로 끝난다. Linux 와 Windows 에서는 CI 가 돌린다. 이 문서를 쓰는 시점에는 그 결과를 보지 못했다.
 
 ## tests/test_hooks.py
 
@@ -114,3 +114,24 @@ Python 판에 없고 Rust 판에만 있는 `new-service` 테스트다.
 | `scaffold-application` | `tests/create.rs` | 5 | 유스케이스가 어느 단계에서 멈추는지(가짜 포트) |
 | `scaffold-outbound` | `src/lib.rs`, `tests/files.rs` | 6 | 템플릿 채우기, 실제 폴더에 만들기와 되돌리기 |
 | `bcode` | `tests/hooks.rs`, `tests/new_service.rs`, `tests/version.rs`, `tests/check.rs` | 69 | 실행 파일의 종료 코드와 출력 |
+
+## 3·4차 독립 리뷰 뒤에 더한 테스트
+
+Python 판에 대응하는 테스트가 없는 것들이다. 리뷰가 든 입력을 재현하려고 새로 썼다. 지적과 테스트의 대응은 `design/bcode-rust.md` 의 부록 D 와 부록 E 에 있다. 세 번째 열은 두 판을 직접 견주는 자리다. 비어 있으면 Rust 테스트만 있다.
+
+| 무엇을 보나 | 테스트 | 두 판을 견주는 자리 |
+|---|---|---|
+| JSDoc 의 의존과 문법 오류(앞 토큰과 같은 줄의 주석, 템플릿 리터럴 타입, 조건부 타입, `\u{...}`, U+00A0, 다음 줄의 타입, 기본값 있는 매개변수, 괄호 한도) | `crates/structure/adapter/outbound/src/jsdoc.rs`, `script.rs` 의 단위 테스트 | fixture `typescript_edge` 의 `jsdocEdge.js`, `badjsdocNextLine.js`, `badjsdocDefault.js`. `expect.toml` 을 Python 테스트, Rust 테스트, `compare.py`, `diff_cli.py` 가 읽는다 |
+| U+2028, U+2029 가 한 줄 주석을 끝낸다 | `js_depth.rs` `a_unicode_line_separator_ends_a_line_comment` | |
+| CR 만 쓰는 Kotlin, Swift | `line_based.rs` `a_lone_carriage_return_ends_a_line` | fixture `kotlin_edge` 의 `CrOnly.kt`, `swift_edge` 의 `CrOnly.swift` |
+| Python 들여쓰기 100단 | `python.rs` `indentation_past_cpython_s_limit_is_refused` | fixture `python_edge` 의 `indent100.py` |
+| 읽는 사이에 사라진 상위 `Cargo.toml` | `cargo.rs` `a_manifest_above_that_vanishes_between_the_check_and_the_read_is_a_failure` | |
+| UTF-8 이 아닌 파일 이름 | `structure-application` 의 `check.rs` 단위 테스트, `crates/app/tests/check.rs` `on_unix::a_file_whose_name_is_not_utf8_is_checked`(macOS 에서는 건너뛴다) | |
+| 순환 링크를 파일로 지정 | `crates/app/tests/check.rs` `on_unix::a_link_loop_named_as_a_file_is_skipped_like_in_a_whole_check` | `hook:post-bash:link-and-loop` |
+| guard 의 셸 낱말(연산자 뒤의 주석, 낱말 중간의 `#`, 경로 표기) | `crates/guard/domain/tests/judge.rs`, `src/shell.rs` 의 단위 테스트 | `hook:guard:bash-comment-after-semicolon`, `bash-comment-after-pipe`, `bash-hash-ends-word`(두 판이 같다), `bash-operator-glued-to-path`, `bash-dot-segment-in-path`(Rust 만 막는다, 미승인), `parity/fuzz_guard.py` |
+| guard 의 패턴 일치(대소문자, `\` 구분자) | `judge.rs` `folding_case_never_drops_a_match_the_pattern_had_as_written`, `a_generated_pattern_written_with_backslashes_still_protects` | |
+| 이벤트의 꼴이 아닌 JSON, 닫힌 stderr, `diff.relative` | `crates/app/tests/hooks.rs` `hooks_refuse_json_that_is_not_shaped_like_an_event`, `links::a_hook_still_exits_two_when_stdin_cannot_be_read_and_stderr_is_closed`, `post_bash_finds_tracked_changes_when_git_is_set_to_print_relative_names` | |
+| `new-service` 의 특수 파일, 링크, 되돌리기 | `crates/scaffold/adapter/outbound/tests/files.rs` 의 `on_unix`, `src/files.rs` 의 단위 테스트 | |
+| `build.rs` 가 다시 도는 조건 | `crates/app/tests/build_watch.rs` | |
+| 동등성 비교기의 판정 | `tests/test_diff_cli.py`(Python) | |
+| 배포 워크플로의 순서 | `tests/test_release_workflow.py`(Python. 워크플로를 돌리지 않고 글의 순서만 본다) | |

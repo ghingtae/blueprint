@@ -1,6 +1,6 @@
 # bcode 를 Rust 실행 파일 하나로 옮기는 설계
 
-작성일 2026-12-21. 대상 브랜치 `rust-spike`. 이전 초안(`.audit/rust-port-design.md`, 커밋하지 않은 파일)을 독립 리뷰 지적 23건과 사용자가 새로 정한 다섯 가지에 맞춰 고쳐 쓴 문서다. 같은 날 2차 독립 리뷰의 지적 18건을 반영해 다시 고쳤고(부록 C), 1단계의 앞부분(core 와 structure, `bcode check`)을 구현하며 실제 코드와 다르던 서술을 코드에 맞췄다.
+작성일 2026-12-21. 대상 브랜치 `rust-spike`. 이전 초안(`.audit/rust-port-design.md`, 커밋하지 않은 파일)을 독립 리뷰 지적 23건과 사용자가 새로 정한 다섯 가지에 맞춰 고쳐 쓴 문서다. 같은 날 2차 독립 리뷰의 지적 18건을 반영해 다시 고쳤고(부록 C), 1단계의 앞부분(core 와 structure, `bcode check`)을 구현하며 실제 코드와 다르던 서술을 코드에 맞췄다. 3차(core 와 structure, 13건)와 4차(guard, scaffold, 훅, 동등성 비교, CI, 19건) 독립 리뷰의 지적을 처리한 내용은 부록 D 와 부록 E 에 있다.
 
 이 문서는 `docs/` 밖에 둔다. `scripts/sync_book.py` 는 `docs/` 아래의 모든 문서 파일을 공개 전자책 레포로 내보내고, mkdocs 는 nav 에 없는 파일도 사이트로 만든다. 설계 문서는 전자책의 내용이 아니므로 `design/` 에 둔다.
 
@@ -466,13 +466,18 @@ pub fn template_harness_ref(workflow_template: &str) -> Option<&str>;
 
 `Generated::Unreadable { target_is_the_config }` 가 "읽지 못한 설정에서는 생성 파일 수정을 막되, 설정 파일 자신은 고칠 수 있게 한다"는 계약을 싣는다. 설정 파일 자신인지는 application 이 설정 파일의 양 끝과 견줘 정한다.
 
-guard 가 Python 판과 일부러 다른 점은 셋이다. 셋 다 더 많이 막는 쪽이고 9.3절의 분류로 적었다.
+guard 가 Python 판과 일부러 다른 점은 넷이다. 넷 다 더 많이 막는 쪽이고 9.3절의 분류로 적었다. Python 판이 막던 것을 Rust 판이 놓치는 방향은 없게 했다(무작위 Bash 명령 6000개에서 놓침 0건. 실측, `parity/fuzz_guard.py`).
 
-- **패턴 일치는 어느 운영체제에서나 대소문자를 접는다(열린 결정 11 의 기본값).** macOS 의 기본 볼륨과 Windows 는 대소문자를 구분하지 않는다. `cat .ENV` 는 `.env` 를 읽는다. Python 판은 Windows 에서만 접었다(`fnmatch.fnmatch`). 파일 도구의 경로는 디스크 표기로 바꾼 뒤 맞추므로 영향이 없고, 셸 명령의 낱말과 실제 이름이 대문자인 파일에서 달라진다. `generated` 패턴도 같이 접는다. `Pattern` 은 그대로 대소문자를 구분하고 guard 의 domain 이 양쪽을 소문자로 바꿔 넘긴다.
-- **셸 명령의 `#` 는 낱말 처음에서만 주석이다.** Python 의 `shlex.split(comments=True)` 는 낱말 중간의 `#` 뒤도 버린다. `echo a#b; cat .env` 가 `echo`, `a` 로 읽혀 `.env` 가 사라졌다(실측). 셸은 그 `#` 를 주석으로 보지 않는다. 그 밖의 낱말 가르기는 `shlex` 와 같고, 표 14쌍을 Python 판의 `command_tokens` 에 넣어 대조했다(실측).
+- **패턴 일치는 어느 운영체제에서나 대소문자를 접은 것도 본다(열린 결정 11 의 기본값).** macOS 의 기본 볼륨과 Windows 는 대소문자를 구분하지 않는다. `cat .ENV` 는 `.env` 를 읽는다. Python 판은 Windows 에서만 접었다(`fnmatch.fnmatch`). 일치는 넷 중 하나라도 맞으면 맞다. 적힌 그대로, 양쪽을 소문자로 바꿔서, `\` 를 `/` 로 바꿔서, 그것을 소문자로 바꿔서다. 접은 것만 보면 안 된다(4차 리뷰 2번). 패턴 `src/[!A].ts` 를 소문자로 바꾸면 `[!a]` 가 되어, 적힌 그대로는 맞던 `src/a.ts` 가 빠진다. `\` 를 `/` 로 바꾼 일치는 Windows 의 `fnmatch` 가 두 구분자를 같게 보던 것을 옮긴 것이다(4차 리뷰 3번). `generated = ['src\generated\*.ts']` 가 `src/generated/a.ts` 를 막는다. `Pattern` 은 그대로 대소문자를 구분하고 guard 의 domain 이 네 가지를 차례로 넘긴다.
+- **셸 명령의 낱말은 셸처럼 가른다. 따옴표 밖의 연산자(`; | & ( ) < >`)에서 낱말이 끝나고, `#` 는 낱말 처음에서만 주석이다.** Python 의 `shlex.split(comments=True)` 는 공백에서만 가르고 낱말 중간의 `#` 뒤도 버린다. `echo a#b; cat .env` 가 `echo`, `a` 로 읽혀 `.env` 가 사라졌다(실측). 앞 판은 `#` 규칙만 셸에 맞추고 연산자에서는 가르지 않았다. 그래서 `cat .env;#note` 의 낱말이 `.env;#note` 가 되어 Python 판이 막던 명령을 놓쳤다(4차 리뷰 1번). 연산자 바로 뒤의 `#` 는 낱말 처음이라 주석이다. **Python 판이 보던 낱말로도 한 번 더 판정한다.** `cat .env#x` 처럼 shlex 가 `#` 에서 끊어 `.env` 로 막던 명령은 셸의 낱말(`.env#x`)로는 걸리지 않는다. shlex 와 같은 가르기를 따로 돌려, 셸의 낱말로 걸린 것을 품고 있지 않은 낱말만 더한다. 표 19쌍을 Python 판의 `command_tokens` 에 넣어 대조했다(실측).
 - **PowerShell 도구의 명령도 판정한다.** 작은따옴표(`''`), 큰따옴표, 백틱 이스케이프, 연산자 글자(`;|&(){},=<>`)로 낱말을 가르고 `-Path:값` 꼴의 값도 낱말로 낸다. 두 셸 모두 낱말의 백슬래시를 `/` 로 바꾼 것도 패턴과 맞춘다. PowerShell 쪽은 Windows 에서 돌려 보지 않았다. 변수 전개(`$env:X`)나 별칭으로 이름을 감춘 명령은 Bash 쪽과 마찬가지로 잡지 못한다.
+- **셸 낱말은 경로 표기를 정리한 꼴로도 본다(4차 리뷰 5번).** `.claude/./settings.json`, `.claude//settings.json`, `.claude/hooks/../settings.json` 은 같은 파일이다. 빈 조각과 `.` 을 버리고 `x/..` 를 지운 꼴을 원래 낱말 옆에서 한 번 더 판정한다. 링크를 풀지 않는 글자 위의 정리라 원래 낱말을 대신하지 않는다. 보고에는 명령에 적힌 낱말을 쓴다.
+
+훅 이벤트는 JSON 객체여야 한다(4차 리뷰 6번). 최상위가 `null` 이나 배열이거나 `tool_input` 이 객체가 아니면 판정하지 못한 것이고, guard 는 막는다. 구조 검사 훅도 같은 입력을 "검사하지 못했다"로 알린다(2).
 
 scaffold 가 만드는 글(설정, `CLAUDE.md`, 워크플로, 권한 파일)은 Python 판이 만들던 것과 바이트까지 같다(실측. `diff_cli.py` 의 `new-service` 시나리오 14개가 만든 파일의 sha256 을 견준다). 문구도 같게 두었다(`new_service:` 접두사, "이 스크립트를", `CLAUDE.md` 의 `python3 <blueprint>/archcheck/archcheck.py`). 3단계에서 스킬과 함께 바꾼다.
+
+scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다(4차 리뷰 9~12번). 만들 자리에 이미 있는 것은 일반 파일일 때만 읽는다. FIFO 나 장치를 읽으면 끝나지 않을 수 있다(Python 판도 일반 파일만 읽었고, 앞 판의 Rust 가 이것을 놓쳤다). 링크가 가리키는 파일을 읽지 못하면 "내용이 다르다"가 아니라 읽기 실패로 알린다. **만들 폴더 아래의 중간 폴더가 심볼릭 링크면 만들지 않는다.** `.github` 나 소스 루트가 레포 밖을 가리키는 링크면 Python 판은 그 밖에 파일을 만들었다. 만들 폴더 자체는 사용자가 준 경로라 링크여도 따라간다. 되돌릴 때는 그 자리의 파일이 이번 실행이 연 파일과 같은 파일인지 확인하고 지운다(`same-file` 의 핸들 비교). 확인과 지우기 사이의 틈은 남는다. 링크를 따라가지 않는 것은 Python 판과 다른 동작이고 사용자가 승인하지 않았다(열린 결정 16).
 
 ## 5. 포트 목록
 
@@ -498,7 +503,7 @@ scaffold 가 만드는 글(설정, `CLAUDE.md`, 워크플로, 권한 파일)은 
 
 유스케이스는 이렇다. structure 는 `Checker::check`(레포 전체와 파일 목록), `Checker::check_edited`(post-edit), `Checker::check_after_shell`(post-bash), `in_service`(session-start), `validate_config_text`. guard 는 `Guard::judge`. scaffold 는 `CreateService::create`.
 
-계층별 테스트는 방법론 9.6절을 따른다. 지금 있는 것은 이렇다(실측. `cargo test --workspace` 가 180개를 돌려 전부 통과한다. macOS 한 장비의 수다).
+계층별 테스트는 방법론 9.6절을 따른다. 지금 있는 것은 이렇다(실측. `cargo test --workspace` 가 212개를 돌려 전부 통과한다. macOS 한 장비의 수다).
 
 | crate | 테스트 | 수 |
 |---|---|---|
@@ -662,12 +667,12 @@ oxc 는 JSDoc 주석 안의 타입 식을 구문 트리로 만들지 않는다. 
 
 읽는 방식이다.
 
-1. oxc 의 주석 목록에서 `/**` 주석을 고른다. 줄 처음의 공백과 `*` 하나를 같은 길이의 공백으로 바꾼다. 위치가 원본과 그대로 맞는다.
+1. oxc 의 주석 목록에서 `/**` 로 시작하는 블록 주석을 모두 고른다. oxc 의 `is_jsdoc()` 은 쓰지 않는다. 그 함수는 앞 토큰과 같은 줄에서 시작하고 뒤에 줄 끝이 오는 주석을 "뒤쪽 주석"으로 분류해 거짓을 준다. tsc 는 괄호 식, 매개변수, 변수 선언 앞의 그런 주석을 읽는다(3차 리뷰 1번. `const x = /** @type {import("../infrastructure/db").T} */` 다음 줄의 `(value);`). 줄 처음의 공백과 `*` 하나를 같은 길이의 공백으로 바꾼다. 위치가 원본과 그대로 맞는다.
 2. 주석을 앞에서부터 한 번 훑는다. `@이름` 을 만나면 태그다. tsc 는 줄 중간의 태그도 인정한다(실측. tsc 에 25가지 모양을 넣어 확인했다). 다만 `{...}`, `@import` 절, 중괄호 없는 타입 안에서는 문자열을 통째로 건너뛰므로 그 안의 `@` 는 태그가 아니다.
 3. `@import` 는 중괄호 밖의 낱말 `from` 다음에 오는 문자열을 모듈로 읽는다. 문자열이 닫히지 않으면 오류다(`badjsdoc.js`).
-4. 그 밖의 태그는 본문의 모든 `{...}` 에서 `import("x")` 를 읽는다. 문자열 안의 중괄호는 세지 않는다. `{` 가 닫히지 않아도 남은 글에서 import 를 읽는다(tsc 도 읽는다).
-5. 모듈 이름은 JavaScript 문자열의 이스케이프를 푼 값이다(`\uXXXX`, `\u{…}`, `\xHH`, 한 글자 이스케이프, 줄 잇기).
-6. tsc 가 타입 식으로 읽는 자리는 문법도 본다. 세 자리다. 타입을 받는 태그(`@type`, `@param`, `@returns`, `@typedef`, `@property`, `@this`, `@enum`, `@template`, `@satisfies`, `@throws` 와 별칭) 바로 뒤의 `{...}`, 이름을 먼저 적는 태그(`@param`, `@property` 와 별칭)에서 이름 뒤의 `{...}`, `@type` 뒤에 중괄호 없이 적은 타입이다. 괄호 짝(`<>`, `()`, `[]`, `{}`)은 직접 세고, 나머지 문법은 그 글을 `type T = <글>;` 로 싸서 oxc 의 TypeScript 타입 파서에 넘긴다.
+4. 그 밖의 태그는 본문의 모든 `{...}` 에서 `import("x")` 를 읽는다. 문자열 안의 중괄호는 세지 않는다. `{` 가 닫히지 않아도 남은 글에서 import 를 읽는다(tsc 도 읽는다). 템플릿 리터럴 타입은 문자열이 아니다. `${...}` 안을 타입 식으로 다시 읽는다(3차 리뷰 2번. `` {`id-${import("@team/pkg").ID}`} ``).
+5. 모듈 이름은 JavaScript 문자열의 이스케이프를 푼 값이다(`\uXXXX`, `\u{…}`, `\xHH`, 한 글자 이스케이프, 줄 잇기). `\u{…}` 의 자릿수에는 한도가 없다(3차 리뷰 4번. `\u{0000073}`). 공백은 ECMAScript 의 공백이다. `from` 과 모듈 이름 사이에 U+00A0 이 와도 읽는다(3차 리뷰 5번).
+6. tsc 가 타입 식으로 읽는 자리는 문법도 본다. 세 자리다. 타입을 받는 태그(`@type`, `@param`, `@returns`, `@typedef`, `@property`, `@this`, `@enum`, `@template`, `@satisfies`, `@throws`, `@implements`, `@augments`, `@extends` 와 별칭) 바로 뒤의 `{...}`, 이름을 먼저 적는 태그(`@param`, `@property` 와 별칭)에서 이름 뒤의 `{...}`, 중괄호 없이 타입을 적어도 되는 태그(`@type`, `@this`, `@enum`, `@implements`, `@augments`, `@extends`) 뒤의 타입이다. 이름이 `[이름 = 기본값]` 꼴이면 닫는 `]` 까지가 이름이다(3차 리뷰 6번). 괄호 짝(`<>`, `()`, `[]`, `{}`)은 직접 세고, 나머지 문법은 그 글을 `type T = <글>;` 로 싸서 oxc 의 TypeScript 타입 파서에 넘긴다. 넘기기 전에 괄호 한도(1000겹)를 건다. `<` 와 템플릿 리터럴 타입의 `${` 도 센다(3차 리뷰 10번. 소스 본문의 한도 검사는 주석을 건너뛰므로 이 두 번째 oxc 호출에는 한도가 없었다).
 7. JSDoc 진단은 JavaScript 파일(`.js`, `.jsx`, `.mjs`, `.cjs`)에서만 A12 로 올린다. tsc 가 그렇게 한다. import 는 모든 파일에서 읽는다.
 
 타입 문법을 oxc 에 넘기는 이유는 TypeScript 타입 문법 전체(제네릭, 조건부 타입, 매핑 타입, 템플릿 리터럴 타입)를 손으로 다시 쓰지 않기 위해서다. 직접 쓰는 부분은 주석의 구조와 `@import` 다.
@@ -682,14 +687,16 @@ oxc 는 JSDoc 주석 안의 타입 식을 구문 트리로 만들지 않는다. 
 | 2 | 따옴표 사이의 글을 그대로 모듈 이름으로 썼다. `"../infra\u0073tructure/db"` 가 infrastructure 로 읽히지 않아 A03 이 빠졌다 | 이스케이프를 푼다 |
 | 3 | 중괄호 없는 타입(`@type Array<`)과 이름 뒤의 타입(`@param a {number \| }`)은 문법을 보지 않았다 | 6번의 세 자리를 본다 |
 
-중괄호 없는 `@type` 타입이 어디서 끝나는지는 근사다. tsc 는 타입 문법이 끝나는 곳까지 읽고 나머지를 설명으로 본다. Rust 판은 괄호가 열려 있는 동안은 줄을 넘어 읽고, 괄호 밖에서는 공백에서 끝낸다. 공백 뒤가 `|`, `&`, `=>` 이거나 공백 앞이 그 셋이나 `keyof`, `typeof`, `readonly` 면 이어 읽는다. 그래서 `@type Foo 설명 (닫히지 않은 산문` 은 `Foo` 만 타입으로 읽고 오류를 내지 않는다. 태그와 같은 줄에 타입이 없으면 중괄호 없는 타입으로 읽지 않는다.
+중괄호 없는 타입이 어디서 끝나는지는 근사다. tsc 는 타입 문법이 끝나는 곳까지 읽고 나머지를 설명으로 본다. Rust 판은 괄호가 열려 있는 동안은 이어 읽고, 괄호 밖에서는 공백, `,`, 백틱, 뒤에 공백이 오는 `.`, 조건부 타입 밖의 `:` 에서 끝낸다. 공백 뒤가 `|`, `&`, `=>`, `extends` 이거나 공백 앞이 `|`, `&`, `=>`, `keyof`, `typeof`, `readonly`, `extends`, `infer` 면 이어 읽는다. 낱말 `extends` 가 이미 나왔으면 `?` 와 `:` 도 잇는다(조건부 타입). 그래서 `@type Foo 설명 (닫히지 않은 산문` 과 `@type Foo: 설명` 은 `Foo` 만 타입으로 읽고 오류를 내지 않는다. 줄 처음의 `*` 를 공백으로 바꿔 두었으므로 타입은 태그 다음 줄에서 시작해도 되고 줄을 넘어 이어져도 된다(3차 리뷰 3번. 앞 판은 태그와 같은 줄에 타입이 없으면 읽지 않아 다음 줄의 `Array<` 를 놓쳤다). 타입이 아예 없는 `@type` 은 tsc 처럼 오류다. **의존은 타입의 끝과 관계없이 다음 태그 앞까지 읽는다.** 끝을 잘못 짚어도 의존은 놓치지 않는다.
 
 알려진 한계다.
 
 - JSDoc 에만 있는 표기(`?T`, `T=`, `!T`, `*`, `...T`, `function(a)`, `Array.<T>`)는 TypeScript 문법이 아니다. 그런 글자가 보이면 괄호 짝만 본다. 조건부 타입의 `?` 도 여기에 걸리므로 그 타입의 문법 오류는 놓친다. import 는 읽는다.
 - tsc 의 의미 진단(같은 태그 중복, `@extends` 와 `@see` 의 이름 참조)은 내지 않는다.
-- tsc 는 주석이 선언에 붙었을 때만 읽는다. Rust 판은 모든 `/**` 주석을 읽는다.
-- 중괄호 없는 타입은 `@type` 에서만 문법을 본다. tsc 도 `@type` 에서만 중괄호를 생략할 수 있다고 기억하지만(추정. tsc 소스의 `parseJSDocTypeExpression(mayOmitBraces)` 를 기억으로 적었고 이번에 실행해 확인하지 않았다), 다른 태그의 중괄호 없는 타입에서도 의존은 첫 줄에서 읽는다.
+- tsc 는 주석이 선언에 붙었을 때만 읽는다. Rust 판은 모든 `/**` 주석을 읽는다. 그래서 tsc 가 읽지 않는 자리의 주석(`let y = 1; /** @type {Array<} */` 처럼 문장 뒤에 붙은 것)에서 Rust 만 의존을 보거나 A12 를 낸다(실측. `jsdoc-wider`). 문법 오류까지 넓게 보는 것은 3차 리뷰 1번을 고치며 생긴 변화이고, 어느 주석을 tsc 가 읽는지를 구문 트리 없이 가려내지 않기로 한 결과다(열린 결정 17).
+- `@extends {import('./t').T}` 와 `@see {Array<}` 는 tsc 가 거절하고 Rust 판은 받는다(실측). 앞의 것은 의존을 읽으므로 방향 위반은 잡는다.
+- 중괄호 없는 `@satisfies` 는 tsc 처럼 오류다. `@param a\u00a0{...}` 처럼 이름 뒤에 ASCII 가 아닌 공백을 둔 타입은 tsc 가 읽지 않는데 Rust 판은 읽는다(실측. 더 엄격한 쪽).
+- 중괄호 없는 타입은 6번의 여섯 태그에서 문법을 본다. tsc 에 넣어 확인했다(실측. `@this Array<`, `@enum Array<`, `@implements`, `@augments`, `@extends` 가 오류다. `@returns` 와 `@typedef` 는 중괄호가 없으면 타입으로 읽지 않는다). 그 밖의 태그의 중괄호 없는 타입에서도 의존은 첫 줄에서 읽는다.
 
 JSDoc 전용 표기를 정규화해 oxc 에 넘기는 것까지 할지는 열린 결정이다(12절).
 
@@ -884,8 +891,8 @@ Windows 에서 더 할 일이다.
 2. `release.yml` 이 그 태그의 커밋에서만 돈다. 일곱 대상(8.2절)을 `cargo build --release --locked` 로 빌드한다. 도구 버전은 `rust-toolchain.toml` 로 고정한다.
 3. 바이너리는 빌드한 커밋의 해시와 `rules/rules.toml` 의 sha256 을 안에 담는다(`bcode version --json`). 규칙 표는 같은 빌드에서 `build.rs` 가 생성하므로 규칙과 바이너리는 한 커밋에서 나온다.
 4. `bin/` 에 들어가는 **모든 파일**에 GitHub 의 빌드 출처 증명을 만든다(`actions/attest-build-provenance`). 바이너리 일곱과 선택 스크립트 `bin/bcode` 다. 증명은 산출물의 해시를 저장소, 워크플로, 커밋에 묶는다.
-5. CI 가 배포 트리를 부모 없는 커밋으로 만들어 배포 태그 `v0.3.0` 을 붙인다. 배포 트리는 소스 태그의 플러그인 파일에 `bin/` 을 더하고, `.claude-plugin/marketplace.json` 의 플러그인 `source` 를 `"./"` 로 적은 것이다(아래 "기본 설치 명령"). Release 에도 같은 파일과 `SHA256SUMS` 를 올린다.
-6. `scripts/verify_release.sh v0.3.0` 이 대응을 확인한다. `release.yml` 의 마지막 단계가 이 스크립트를 돌리고, 누구든 다시 돌릴 수 있다. 확인하는 것은 다섯이다.
+5. CI 가 배포 트리를 러너 안에서 부모 없는 커밋으로 만들고 배포 태그 `v0.3.0` 을 붙인다. 이때는 아직 올리지 않는다. 배포 트리는 소스 태그의 플러그인 파일에 `bin/` 을 더하고, `.claude-plugin/marketplace.json` 의 플러그인 `source` 를 `"./"` 로 적은 것이다(아래 "기본 설치 명령"). `SHA256SUMS` 는 배포 트리에 넣지 않는다. 러너의 임시 폴더에 만들어 Release 에만 올린다. 트리에 넣으면 `bin/` 밖에 소스 태그에 없는 파일이 생겨 6번의 넷째 확인과 맞지 않는다(4차 리뷰 17번).
+6. `scripts/verify_release.sh` 가 대응을 확인한다. **공개하기 전에 돌린다(4차 리뷰 18번).** `release.yml` 은 `verify_release.sh --local v0.3.0` 으로 러너 안의 커밋과 `bin/` 을 먼저 대조하고, 통과한 뒤에만 배포 태그를 밀고 Release 를 만든다. 그다음 `verify_release.sh v0.3.0` 으로 공개된 것을 한 번 더 본다. 뒤의 명령은 누구든 다시 돌릴 수 있다. 앞 판은 태그와 Release 를 올린 뒤에 검증했다. 검증이 실패해도 사용자는 이미 받을 수 있었고, 같은 버전의 재시도는 이미 있는 태그와 부딪혔다. 이미 낸 버전의 소스 태그를 다시 밀면 `preflight` 가 빌드 전에 멈춘다. 확인하는 것은 다섯이다.
    - `bin/` 의 파일 목록이 정확히 여덟 개(위 그림)다. 더 있거나 덜 있으면 실패다.
    - `bin/` 의 파일마다 `gh attestation verify` 로 증명의 커밋이 `src-v0.3.0` 인지 본다. 선택 스크립트도 포함한다.
    - **`bin/bcode` 가 소스 태그의 `launcher/bcode.sh` 와 바이트까지 같다(2차 리뷰 6번).** 앞 판은 바이너리의 증명만 보고 소스 대조에서 `bin/` 을 통째로 뺐다. 그러면 바이너리 다섯을 그대로 두고 선택 스크립트만 바꿔도 검증이 통과한다. 훅과 서비스 CI 가 맨 먼저 실행하는 것이 이 스크립트다. 리뷰한 원본과 직접 대조한다.
@@ -942,7 +949,7 @@ Windows 에서 더 할 일이다.
 |---|---|---|---|
 | 1. 파서 | 파일별 import 목록, 오류 줄, 빈 catch | `parity/compare.py` 와 `parity/stdlib_expected.toml` | 있음. 새 구현을 부른다 |
 | 2. fixture 기대값 | `tests/fixtures/*/expect.toml` 의 (규칙, 파일, 줄) 집합과 A11 문구 | `cargo test` 가 같은 `expect.toml` 을 읽음(`structure-infrastructure` 의 `tests/fixtures.rs`) | 있음. 23개 통과 |
-| 3. CLI 와 훅의 출력 | 종료 코드, stdout, stderr | `parity/diff_cli.py` 와 `parity/expected_diffs.toml` | 있음. macOS 에서 235개 시나리오 통과 |
+| 3. CLI 와 훅의 출력 | 종료 코드, stdout, stderr | `parity/diff_cli.py` 와 `parity/expected_diffs.toml` | 있음. macOS 에서 246개 시나리오에 예외 밖의 차이 0건(미승인 예외로 설명되는 것 5개) |
 | 4. 실제 서비스 레포 | 3층과 같은 비교를 팀 레포에서 | `parity/diff_cli.py <레포>` | 도구는 있다. 팀 레포에서는 돌리지 않았다 |
 
 `expect.toml` 은 하나만 둔다. 두 판이 같은 파일을 읽는다. `badjsdoc.jsx` 의 A12 를 지우지 않으므로(사용자 결정 3) 기대값을 고치지 않고 Python 테스트가 그대로 통과한다. 초판은 그 줄을 지우라고 권하면서 Python 테스트의 무변경 통과도 요구해 서로 맞지 않았다(지적 18).
@@ -954,11 +961,13 @@ Windows 에서 더 할 일이다.
 - stderr 는 기록으로 쪼갠다. 위반 하나가 기록 하나다(규칙, 파일, 줄, 상세). 맺음 줄("위반 N건", "일부 파일을 검사하지 못했다", 훅의 안내 줄)도 기록이다. 비교는 기록의 집합끼리 한다.
 - 비교기에 넣는 정규화는 셋뿐이고 셋 다 규칙으로 고정한다. 파일마다 예외를 두지 않는다.
   - 훅의 위반 순서. 두 판 모두 훅에서는 찾은 순서로 낸다. 레포 전체를 훑을 때의 파일 순서가 다를 수 있어(Python 판은 `rglob` 순서, Rust 판은 경로 순) 훅 시나리오는 순서를 보지 않는다. CLI 는 두 판 다 정렬하므로 순서까지 본다.
-  - 다른 도구가 지은 문장이 붙는 꼬리. `tomllib`, `ast`, tsc, 운영체제의 오류 문장 대신 `toml`, ruff, oxc, Rust 표준 라이브러리의 문장이 붙는다. 앞부분의 한국어 문구까지만 비교한다. 대상은 `diff_cli.py` 의 `VIOLATION_TAILS`(A11, A12 의 "구문을 해석하지 못했다: ", "파일을 읽을 수 없다: ", "Cargo.toml 을 읽을 수 없다: ", "archcheck.toml 를 읽을 수 없다: ")와 `LINE_TAILS`("일부 파일을 검사하지 못했다. ", `new_service` 의 파일 오류 문구 셋)에 적은 것이 전부다.
-  - `new-service` 의 임시 폴더 경로. 이 명령은 파일을 만들므로 판마다 다른 폴더에서 돌리고, 출력에 든 그 경로를 `<DIR>` 로 바꾼다. 만든 파일은 경로와 sha256 을 기록으로 더해 내용까지 견준다.
-- 비교할 시나리오가 하나도 없거나 폴더를 읽지 못하면 실패다(종료 코드 2). 시나리오 수의 하한을 CI 에 적는다(`--min-scenarios 230`. macOS 에서 235개, Linux 에서는 대소문자와 정규화를 구분하지 않는 볼륨의 두 시나리오가 빠져 233개로 본다. Linux 의 수는 추정이고 CI 가 확인한다). 1층 비교기에서 고친 것과 같은 규칙이다.
+  - 다른 도구가 지은 문장이 붙는 꼬리. `tomllib`, `ast`, tsc, 운영체제의 오류 문장 대신 `toml`, ruff, oxc, Rust 표준 라이브러리의 문장이 붙는다. 앞부분의 한국어 문구까지만 비교한다. 대상은 `diff_cli.py` 의 `VIOLATION_TAILS`(A11, A12 의 "구문을 해석하지 못했다: ", "파일을 읽을 수 없다: ", "Cargo.toml 을 읽을 수 없다: ", "archcheck.toml 를 읽을 수 없다: ")와 `LINE_TAILS`(`new_service` 의 파일 오류 문구 셋)에 적은 것이 전부다. "일부 파일을 검사하지 못했다" 줄은 자르지 않는다(4차 리뷰 14번). 그 뒤에는 어느 파일을 왜 검사하지 못했는지와 사용자에게 알리라는 말이 있고, 둘 다 bcode 가 지은 문장이다. 지금의 시나리오에는 이 줄이 나오는 것이 없다.
+  - `new-service` 의 임시 폴더 경로. 이 명령은 파일을 만들므로 판마다 다른 폴더에서 돌리고, 출력에 든 그 경로를 `<DIR>` 로 바꾼다. 만든 파일은 경로와 sha256 을, 폴더와 링크는 경로와 종류를 기록으로 더한다(폴더를 빼면 되돌리기가 남긴 빈 폴더의 차이가 가려진다). 결과를 훑다 읽지 못한 폴더나 파일이 있으면 비교하지 않고 2 로 끝난다(4차 리뷰 16번). 명령을 두 번 돌리는 시나리오는 마지막 실행의 종료 코드만 `Result` 에 남으므로, 그 앞 실행의 종료 코드를 기록으로 남겨 견준다(4차 리뷰 15번).
+- 비교할 시나리오가 하나도 없거나 폴더를 읽지 못하면 실패다(종료 코드 2). 시나리오 수의 하한을 CI 에 적는다(`--min-scenarios 240`. macOS 에서 246개, Linux 에서는 대소문자와 정규화를 구분하지 않는 볼륨의 두 시나리오가 빠져 244개로 본다. Linux 의 수는 추정이고 CI 가 확인한다). 1층 비교기에서 고친 것과 같은 규칙이다.
 - 위반의 둘째, 셋째 줄(규칙, 고치는 법)은 열쇠에 넣지 않고 따로 견준다. 같은 열쇠의 기록에서 이 두 줄이 다르면 예외로 받을 수 없는 차이다.
 - 비교기가 실제로 실패하는지 확인했다(실측). 쓰이지 않는 예외를 하나 더하면 1 로 끝난다. `[[exit]]` 하나를 지우면 1 로 끝난다. Rust 판의 stdout 을 버리는 가짜 실행 파일을 주면 11개 시나리오가 다르다고 나온다. 종료 코드를 늘 0 으로 바꾸는 가짜를 주면 128개가 다르다고 나온다. 하한을 999 로 주면 2 로 끝난다.
+- 비교기의 판정은 `tests/test_diff_cli.py` 가 두 판을 돌리지 않고 확인한다(승인 형식, 미승인 집계, 자르지 않는 줄, 단계별 종료 코드, 읽지 못한 폴더).
+- 손으로 고른 시나리오 밖은 `parity/fuzz_guard.py` 가 본다. 보호 경로, 연산자, 따옴표, `#`, 경로 조각을 무작위로 이어 붙인 Bash 명령을 두 판의 guard 에 넣고, Python 판이 막는데 Rust 판이 놓친 명령이 하나라도 있으면 실패한다. 씨앗 셋에 2000개씩 6000개에서 놓침 0건이다(실측). Rust 만 막는 명령(655개)은 실패가 아니다.
 
 `tests/test_hooks.py` 와 `CliTest` 를 실행 명령만 바꿔 Rust 판에 돌린다는 초판의 계획은 버린다(지적 19). `CliTest` 에는 Node 가 없을 때 "검사하지 못했다"가 나와야 한다는 단언이 있다. Rust 판은 Node 없이 검사하는 것이 목표다. 그 테스트는 Python 전용으로 두고, Rust 판에는 "Node 가 없는 PATH 에서 TypeScript 의 import 위반을 잡는다"는 테스트를 새로 쓴다.
 
@@ -976,7 +985,7 @@ file = "src/ordering/domain/fstring.py"
 line = 3
 detail = "구문을 해석하지 못했다: "          # 기록의 상세. A11, A12 는 정규화한 앞부분, 그 밖은 전체
 class = "py-version-strict"                 # 아래 분류 중 하나
-approved = "2026-12-28 사용자"
+approved = "2026-12-28 사용자"                # "YYYY-MM-DD 승인한 사람" 이나 "미승인. 이유"
 
 [[exit]]
 scenario = "fixture:python_old/check-all"
@@ -991,6 +1000,7 @@ because = ["py-version-strict"]             # 이 시나리오의 [[diff]] 분�
 - **기록을 가리는 열쇠는 (시나리오, 규칙, 파일, 줄, 상세)다(2차 리뷰 14번).** 앞 판의 예외에는 상세가 없었다. `import requests, pymongo` 는 같은 파일 같은 줄에 상세만 다른 A08 두 건을 낸다. 상세 없이 "1행의 A08 하나가 빠진다"를 승인하면, 승인한 것이 `requests` 인데 나중에 `pymongo` 가 빠져도 같은 예외로 통과한다. 상세를 열쇠에 넣는다. 상세는 9.2절의 정규화를 거친 값이다(A11 과 A12 는 한국어 앞부분, 그 밖의 규칙은 전체. 그 밖의 규칙의 상세에는 import 한 이름과 양쪽 자리가 들어 있다).
 - 같은 열쇠의 기록이 여러 개면(같은 줄에서 같은 이름을 두 번 import) 개수까지 맞춘다. 예외 하나가 기록 하나를 쓴다.
 - 쓰이지 않은 예외도 실패다. 목록이 낡지 않는다.
+- **`approved` 는 두 꼴만 받는다(4차 리뷰 13번).** `"YYYY-MM-DD 승인한 사람"` 으로 시작하면 승인된 예외이고, `"미승인"` 으로 시작하면 승인을 기다리는 예외다. 그 밖의 글은 형식 오류로 2 다. 앞 판은 키가 있기만 하면 승인된 차이로 쳐서, 승인을 기다린다고 적은 일곱 항목이 "승인된 차이만 있다"로 집계되고 CI 가 통과했다. 지금은 미승인 예외로 설명되는 시나리오를 따로 세어 알리고, `diff_cli.py --unapproved` 가 미승인 예외의 수로 실패한다. CI 는 이 명령을 따로 단계로 두며 단계 이름에 "사용자가 승인하기 전까지 실패가 정상이다"라고 적는다. 미승인을 통과로 바꾸는 옵션은 두지 않는다. 승인은 사람이 이 파일의 `approved` 를 고쳐 적는 것이다.
 - 종료 코드와 stdout 의 차이는 `[[exit]]` 로 따로 적고, 그 시나리오의 `[[diff]]` 가 있어야 인정한다. 기록 차이 없이 종료 코드만 다른 것은 예외로 받을 수 없다. stdout 이 다르면 양쪽 값을 그대로 적는다. 적은 값과 실제 stdout 이 글자까지 같아야 한다.
 - `changed` 는 같은 (규칙, 파일, 상세)에서 줄이 다른 경우다. 양쪽 줄을 `python_line`, `rust_line` 으로 적는다. 상세가 다르면 `changed` 가 아니라 `python-only` 하나와 `rust-only` 하나다.
 - 4층(실제 레포)은 `scenario = "repo:<이름>@<커밋>/check-all"` 로 같은 형식을 쓴다.
@@ -1004,21 +1014,23 @@ because = ["py-version-strict"]             # 이 시나리오의 [[diff]] 분�
 | `cargo-ancestor-broken` | 깨진 상위 `Cargo.toml` 이 A12 | Rust 만 A12 | 6절 |
 | `python-crash-to-a12` | Python 판이 예외로 죽던 입력이 A12 나 A11 이 된다(해석 중의 `ValueError`, `path` 없는 루트, 문자열이 아닌 `contexts`) | 종료 코드와 기록이 다름 | 6절, 4.3절 |
 | `py-version-range` | `python` 이 3.7~3.15 밖이면 A11. Python 판은 받는다 | Rust 만 A11 | 7.2절 |
-| `toml-newer` | TOML 1.1 문법을 쓴 설정이나 `Cargo.toml` 을 Rust 판만 읽는다 | Python 만 A11, A12 | 7.7절 |
+| `toml-newer` | TOML 1.1 문법을 쓴 설정이나 `Cargo.toml` 을 Rust 판만 읽는다. Python 3.11~3.14 의 `tomllib` 은 TOML 1.0 이고 3.15 는 1.1 을 읽는다(실측. 3.15.0 이 인라인 표의 끝 쉼표를 받는다). 동등성 비교는 3.15.0 을 고정하므로 이 분류는 비교에 나오지 않는다. 3.14 이하에서는 Python 판이 그런 설정을 깨진 것으로 보고 guard 가 모든 편집을 A09 로 막았다. Rust 판은 설정을 읽으므로 `generated` 에 걸리는 파일만 막는다(4차 리뷰 4번, 기각. 부록 E) | Python 만 A11, A12, A09 | 7.7절 |
 | `depth-limit` | 괄호 한도를 넘는 파일의 A12. Python 은 CPython 과 같은 한도(200겹, 들여쓰기 100단)라 줄이 같고 문구만 다르다. TypeScript 는 Python 판이 Node 의 스택 넘침으로 "검사하지 못했다"를 내던 입력이다 | 바뀜 | 7.5절 |
-| `jsdoc-wider` | JSDoc 을 더 넓게 읽어 Rust 만 의존을 본다 | Rust 만 위반 | 7.4절 |
+| `jsdoc-wider` | JSDoc 을 더 넓게 읽어 Rust 만 의존이나 문법 오류를 본다(모든 `/**` 주석, 다음 태그 앞까지의 의존) | Rust 만 위반 | 7.4절 |
 | `jsdoc-semantic` | tsc 의 JSDoc 의미 진단을 내지 않는다 | Python 만 A12 | 7.4절 |
 | `oxc-stricter` | `.js` 안의 TypeScript 문법, 최상위 `return` 등 | Rust 만 A12 | 7.3절 |
 | `oxc-looser` | `.js` 의 `08`, `import source` | Python 만 A12 | 7.3절 |
 | `stdlib-table` | 표준 라이브러리 표가 바이너리에 고정된다 | 바뀜 | 4.3절 |
 | `no-node-needed` | Node 나 `typescript` 가 없어도 TypeScript 를 검사한다 | Python 만 "검사하지 못했다" | 목표 1 |
-| `shell-comment` | guard 가 셸 명령의 `#` 를 낱말 처음에서만 주석으로 본다 | Rust 만 A10 | 4.5절 |
-| `guard-case-fold` | guard 의 패턴 일치가 어느 운영체제에서나 대소문자를 접는다 | Rust 만 A10, A09 | 4.5절, 열린 결정 11 |
+| `shell-comment` | guard 가 셸 명령의 `#` 를 낱말 처음에서만 주석으로 본다. shlex 가 `#` 뒤를 버려 놓치던 낱말을 본다 | Rust 만 A10 | 4.5절 |
+| `shell-operator` | guard 가 셸 낱말을 따옴표 밖의 연산자에서 끝낸다. `true;cat<.claude/settings.json` 의 경로가 낱말로 드러난다 | Rust 만 A10 | 4.5절 |
+| `guard-path-spelling` | guard 가 셸 낱말의 경로 표기를 정리한 꼴로도 판정한다(`.claude/./settings.json`) | Rust 만 A10 | 4.5절 |
+| `guard-case-fold` | guard 의 패턴 일치가 어느 운영체제에서나 대소문자를 접은 것과 `\` 를 `/` 로 바꾼 것도 본다 | Rust 만 A10, A09 | 4.5절, 열린 결정 11 |
 | `git-names-exact` | post-bash 가 git 의 변경 목록을 `-z` 로 읽고 설정 폴더 기준으로 붙인다 | Rust 만 위반 | 5절 |
 
 "Python 만 A12" 인 분류(`jsdoc-semantic`, `oxc-looser`, `toml-newer`, 그리고 7.2절의 CPython 전용 거절)는 Rust 판이 느슨해지는 쪽이다. 승인할 때 그 파일의 import 를 Rust 판이 읽었는지 기록으로 함께 확인한다.
 
-**지금의 `expected_diffs.toml`(실측, macOS).** 235개 시나리오 가운데 232개는 두 판이 같다. fixture 23개의 check 전체와 파일별 실행 148개에는 차이가 없다(꼬리 정규화 뒤). 나머지는 훅 46개, 그 밖의 CLI 4개, `new-service` 14개다. 차이가 있는 것은 셋이고 전부 이번에 일부러 다르게 한 자리를 보이려고 넣은 시나리오다. `hook:guard:bash-hash-inside-word`(`shell-comment`), `hook:guard:bash-upper-case-name`(`guard-case-fold`), `hook:post-bash:untracked-name-git-would-quote`(`git-names-exact`). `[[diff]]` 넷과 `[[exit]]` 셋이다. 세 분류는 이 절의 처음 목록에 없던 것이고 사용자가 승인하지 않았다. `approved` 에 그렇게 적었다. 처음 목록의 열세 분류는 fixture 와 훅 시나리오에서 하나도 나오지 않았다. 그 분류들이 실제로 나오는지는 4층 비교가 본다.
+**지금의 `expected_diffs.toml`(실측, macOS).** 246개 시나리오 가운데 241개는 두 판이 같다. fixture 23개의 check 전체와 파일별 실행 154개에는 차이가 없다(꼬리 정규화 뒤). 나머지는 훅 51개, 그 밖의 CLI 4개, `new-service` 14개다. 차이가 있는 것은 다섯이고 전부 일부러 다르게 한 자리를 보이려고 넣은 시나리오다. `hook:guard:bash-hash-inside-word`(`shell-comment`), `hook:guard:bash-upper-case-name`(`guard-case-fold`), `hook:guard:bash-operator-glued-to-path`(`shell-operator`), `hook:guard:bash-dot-segment-in-path`(`guard-path-spelling`), `hook:post-bash:untracked-name-git-would-quote`(`git-names-exact`). `[[diff]]` 여섯과 `[[exit]]` 다섯이다. 다섯 분류는 이 절의 처음 목록에 없던 것이고 사용자가 승인하지 않았다. `approved` 가 전부 "미승인"으로 시작하고, `diff_cli.py --unapproved` 는 6건을 세고 1 로 끝난다(실측). 처음 목록의 열세 분류는 fixture 와 훅 시나리오에서 하나도 나오지 않았다. 그 분류들이 실제로 나오는지는 4층 비교가 본다. 3차 리뷰에서 고친 입력(JSDoc 다섯 모양, 다음 줄의 타입, 기본값 있는 매개변수, CR 만 쓰는 Kotlin 과 Swift, 들여쓰기 100단)은 fixture 로 넣어 두 판이 같은 위반을 내는지 이 비교가 본다.
 
 ## 10. 그대로 옮길 계약
 
@@ -1096,8 +1108,8 @@ because = ["py-version-strict"]             # 이 시나리오의 [[diff]] 분�
 | 훅과 `new-service` 시나리오의 Rust 테스트 | `tests/test_hooks.py` 의 테스트 함수 25개 전부, `tests/test_new_service.py` 의 12개 가운데 11개에 대응하는 Rust 테스트가 있다. 남은 하나(`--org` 필수)는 동작을 일부러 바꿔 반대 방향의 테스트가 대신한다. 대응표는 `design/test-mapping.md` |
 | lint | `cargo clippy --workspace --all-targets -- -D warnings` 가 경고 0건. "쓰지 않는 의존" 경고도 없어졌다. `cargo fmt --check` 통과 |
 | 자기 검사 | `bcode check` 와 `python3 archcheck/archcheck.py` 둘 다 "위반 없음" |
-| Python 테스트 | 65개 통과. 63개에서 둘 늘었다(`new-service` 의 두 실패 경로) |
-| `cargo test --workspace` | 180개 통과 |
+| Python 테스트 | 77개 통과. 3·4차 리뷰 뒤에 열둘 늘었다(`tests/test_diff_cli.py` 아홉, `tests/test_release_workflow.py` 셋) |
+| `cargo test --workspace` | 212개 통과 |
 | CI | `test.yml` 이 macOS, Linux, Windows 에서 fmt, clippy, test, 자기 검사를 돌리고 macOS 와 Linux 에서 Python 테스트와 동등성 비교를 돌린다. **이 문서를 쓰는 시점에 CI 결과를 보지 못했다.** Windows 와 Linux 에서 통과하는지는 미확인이다 |
 
 Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않았다.
@@ -1106,9 +1118,9 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 
 - 할 일. `parity/diff_cli.py` 와 `parity/expected_diffs.toml` 을 9절대로 만든다(만들었다). 1층 비교기(`parity/compare.py`)는 이미 `parity/` 에 있고 새 구현을 부른다. CI 에서 macOS 와 Linux 로 돌린다(`test.yml` 의 `parity` 작업. 결과는 미확인). 팀 서비스 레포에서 4층 비교를 한다(하지 않았다).
 - 완료 조건.
-  - fixture 와 훅 시나리오에서 `expected_diffs.toml` 밖의 차이가 0건이고 쓰이지 않은 예외도 0건이다. macOS 와 Linux 둘 다에서다. macOS 에서는 통과한다(실측. 235개 시나리오, 쓰인 예외 7). Linux 는 CI 가 본다.
+  - fixture 와 훅 시나리오에서 `expected_diffs.toml` 밖의 차이가 0건이고 쓰이지 않은 예외도 0건이다. macOS 와 Linux 둘 다에서다. macOS 에서는 통과한다(실측. 246개 시나리오, 쓰인 예외 11). Linux 는 CI 가 본다.
   - 비교한 시나리오 수가 CI 에 적은 하한 이상이다.
-  - `expected_diffs.toml` 의 모든 항목이 9.3절의 분류 중 하나이고 사용자가 승인했다. **승인은 아직 없다.** 일곱 항목 전부 `approved` 에 미승인이라고 적혀 있다.
+  - `expected_diffs.toml` 의 모든 항목이 9.3절의 분류 중 하나이고 사용자가 승인했다. **승인은 아직 없다.** 열한 항목(`[[diff]]` 여섯, `[[exit]]` 다섯) 전부 미승인이다. 이 조건이 채워지기 전까지 CI 의 "미승인 예외 수" 단계가 실패한다(9.3절).
   - 팀 서비스 레포(백엔드, ML, 웹, iOS, Android 각 하나 이상)에서 두 판의 기록이 같거나, 다른 기록이 전부 승인된 예외다.
   - 표준 라이브러리 말뭉치에서 `compare.py --min-files 1900 --expect parity/stdlib_expected.toml` 이 네 묶음(버전 지정 없음, 3.9, 3.11, 3.13) 모두 0 으로 끝난다. 표가 7.2절의 수치다. 지금 통과한다(실측).
 
@@ -1161,6 +1173,10 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 11. **guard 의 패턴 일치에서 대소문자(4.1절, 4.5절).** guard 를 옮기며 기본값을 정했다. 어느 운영체제에서나 접는다. Python 판은 Windows 에서만 접었으므로 macOS 와 Linux 에서는 Rust 판이 더 막는다(`.ENV`, `KEY.PEM`). 대안은 Python 판처럼 Windows 에서만 접는 것이다. 그러면 macOS 의 기본 볼륨에서 `cat .ENV` 가 `.env` 를 읽는 구멍이 남는다. 대소문자를 구분하는 Linux 볼륨에서 이름이 `.ENV` 인 다른 파일을 막는 것이 비용이다. 사용자가 다르게 정하면 `guard-domain` 의 `matches` 한 함수를 바꾸면 된다.
 12. **`new-service` 의 `--org` 기본값.** `ghingtae` 로 했다(blueprint 가 공개된 조직). 다른 조직이 자기 포크를 쓰면 `--org` 를 준다. Python 판은 필수였다.
 13. **`bcode version` 은 작업 폴더가 깨끗했는지 말하지 않는다.** 빌드한 커밋만 담는다. 커밋하지 않은 변경이 있는 채로 빌드한 실행 파일도 그 커밋을 말한다. 배포는 CI 가 태그를 checkout 해 빌드하므로 문제가 없고, 개발 빌드에서만 어긋날 수 있다. `-dirty` 표시를 붙일지는 정하지 않았다.
+14. **미승인 예외 열한 항목의 승인(9.3절).** 다섯 시나리오, 다섯 분류다(`shell-comment`, `shell-operator`, `guard-path-spelling`, `guard-case-fold`, `git-names-exact`). 전부 Rust 판이 더 막거나 더 검사하는 쪽이다. 승인하면 `parity/expected_diffs.toml` 의 `approved` 를 `"YYYY-MM-DD 승인한 사람"` 으로 고쳐 적는다. 그때까지 CI 의 "미승인 예외 수" 단계가 실패하고, 그것이 정상이다. 받아들이지 않을 분류가 있으면 그 동작을 Python 판과 같게 되돌리고 시나리오의 예외를 지운다.
+15. **TOML 1.1 로 적은 설정에서의 guard(9.3절 `toml-newer`, 부록 E 4번).** Python 3.11~3.14 의 Python 판은 그런 `archcheck.toml` 을 깨진 것으로 보고 설정 파일을 뺀 모든 편집을 막았다. Rust 판은 설정을 읽고 `generated` 에 걸리는 파일만 막는다. 기본값은 지금대로 두는 것이다. 막던 이유가 "설정을 읽지 못해 생성 파일인지 알 수 없다"였고 Rust 판은 알 수 있기 때문이다. 대안은 TOML 1.0 에 없는 문법을 따로 찾아 설정을 깨진 것으로 보는 것이다. `toml` crate 에는 1.0 만 받는 방식이 없어 직접 써야 한다.
+16. **`new-service` 는 링크인 중간 폴더를 거쳐 만들지 않는다(4.5절).** Python 판은 따라갔다. 기본값은 따라가지 않는 것이다. `.github` 나 소스 루트를 레포 안의 다른 폴더로 링크해 둔 레포에서는 `new-service` 가 실패하고 이유를 말한다. 그런 레포를 받아야 하면 "링크의 대상이 만들 폴더 안에 있을 때만 따라간다"로 바꿀 수 있다.
+17. **JSDoc 의 문법 오류를 모든 `/**` 주석에서 본다(7.4절).** tsc 가 읽지 않는 자리의 주석(문장 뒤에 붙은 주석)에 깨진 타입이 있으면 Rust 만 A12 를 낸다. 기본값은 지금대로다. tsc 가 읽는 주석을 놓치는 것(3차 리뷰 1번)보다 읽지 않는 주석의 깨진 타입을 막는 쪽이 싸다. 대안은 그런 주석에서는 의존만 읽고 문법 오류는 내지 않는 것이다. 그러면 괄호 식 앞의 깨진 타입(tsc 가 A12 로 막던 것)을 놓친다.
 
 초판의 열린 결정 가운데 사용자가 정한 것(JSDoc A12, `python` 엄격, `new-service`, Windows)과 이 문서가 정한 것(깨진 상위 `Cargo.toml` 은 A12, 파일시스템 오류 변화는 1단계부터 넣음)은 목록에서 뺐다.
 
@@ -1179,8 +1195,11 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 - **훅 시나리오 가운데 쓰는 도중의 실패는 실행 파일 수준에서 확인하지 못했다.** `new-service` 가 파일을 연 뒤 `write` 가 실패하는 경우다. 폴더를 만들지 못하는 실패로 같은 되돌리기 경로를 확인했다(`design/test-mapping.md`).
 - **`release.yml` 은 초안이고 한 번도 돌리지 않았다.** 3단계에 만들 파일 셋(선택 스크립트, 선택기 crate, `verify_release.sh`)이 없으면 첫 작업에서 실패하게 했다.
 - **TypeScript 의 괄호 한도는 피할 수 있다(7.5절).** JSX 의 글 안의 괄호, `)` 나 `}` 뒤의 정규식에서 훑기가 어긋난다. 피한 파일은 느리게 해석되거나 제한 시간에 걸린다. 통과로 끝나지는 않는다.
-- **`toml` crate 는 TOML 1.1 을 읽는다.** Python 판보다 느슨하다(7.7절). 실행해 확인하지 않았다.
-- **중괄호 없는 `@type` 의 끝은 근사로 정한다(7.4절).** 맞는 주석을 A12 로 막는 경우가 있을 수 있다. 4층 비교가 본다.
+- **`toml` crate 는 TOML 1.1 을 읽는다.** Python 3.14 이하의 Python 판보다 느슨하다(7.7절, 열린 결정 15). Python 3.15.0 의 `tomllib` 도 1.1 을 읽는다(실측).
+- **guard 가 Python 판을 품는다는 것은 무작위 명령 6000개와 손으로 고른 시나리오로 본 것이다.** 증명이 아니다. 명령을 만드는 낱말 목록(`parity/fuzz_guard.py` 의 `ATOMS`)에 없는 글자 조합은 보지 못했다.
+- **`new-service` 의 확인과 만들기 사이에는 틈이 있다.** 중간 폴더가 링크인지 본 뒤에 다른 프로세스가 그 폴더를 링크로 바꾸면 따라간다. 되돌리기의 "같은 파일인가" 확인과 지우기 사이도 같다. 틈을 없애려면 폴더 핸들을 기준으로 여는 방식(`openat`)이 필요하고 표준 라이브러리에 없다.
+- **`build.rs` 는 git 의 reftable 저장 방식을 모른다.** 브랜치 파일도 그 위 폴더도 없으면 git 폴더 전체를 지켜본다. 다시 도는 횟수가 늘 뿐 낡은 커밋을 말하지는 않는다(추정. reftable 저장소에서 돌려 보지 않았다).
+- **중괄호 없는 타입의 끝은 근사로 정한다(7.4절).** 맞는 주석을 A12 로 막는 경우가 있을 수 있다. 3차 리뷰 뒤에 여섯 태그와 다음 줄까지 넓혔으므로 그 가능성도 늘었다. tsc 와 조각 74개를 견줘 남은 차이는 전부 Rust 가 더 엄격한 쪽이거나 7.4절에 적은 둘(`@extends {import(...)}`, `@see {...}`)이다(실측). 4층 비교가 본다.
 - **CI 는 이 장비에서 돌려 보지 못했다.** `test.yml` 에 세 운영체제 러너의 fmt, clippy, test, 자기 검사와 동등성 비교를 넣었지만 결과를 보지 못했다. 동등성 비교는 Python 3.15.0 을 고정해 쓴다. 러너에 그 버전이 없으면 그 작업은 시작하지 못한다(미확인). Linux 러너에서 권한 000 테스트는 root 로 돌면 건너뛴다(테스트가 스스로 확인한다).
 
 ## 부록 A. 1차 독립 리뷰 지적 23건 처리
@@ -1240,6 +1259,12 @@ for fx in tests/fixtures/*/; do (cd "$fx" && python3 ../../../archcheck/archchec
 
 # Python 표준 라이브러리 표가 이 Python 의 것과 같은가
 python3 scripts/gen_python_stdlib.py --check
+
+# 3층. 종료 코드 0 은 예외 밖의 차이와 쓰이지 않은 예외가 없다는 뜻이다. 미승인 예외는 --unapproved 가 따로 센다(있으면 1)
+cargo build -p bcode
+python3 parity/diff_cli.py --min-scenarios 240
+python3 parity/diff_cli.py --unapproved
+python3 parity/fuzz_guard.py                         # Python guard 가 막는 Bash 명령을 Rust guard 도 막는가
 ```
 
 깊은 입력(괄호 200,000겹, 사슬 백만 겹)은 `crates/app/tests/check.rs` 와 outbound 의 단위 테스트가 만들어 돌린다. 스택과 한도를 바꿔 가며 재던 시제품의 `--stack-mb`, `--max-depth` 는 없어졌다. 값이 코드에 고정됐다(스택 1 GiB, 한도 200 과 1,000).
@@ -1272,3 +1297,53 @@ python3 scripts/gen_python_stdlib.py --check
 | 18 | 낮음 | 최상위 `archcheck.toml` 때문에 훅 테스트가 "설정 없음" 분기를 타지 않음 | 코드 수정. 임시 폴더의 파일로 그 분기를 보는 테스트를 두고 기존 테스트는 이름을 실제 분기에 맞췄다(11절 0단계) | `post_edit.py` 의 분기를 2 로 바꾸면 새 테스트가 실패한다. Python 테스트 63개 통과 | 없음 |
 
 2차 리뷰는 1차의 일곱 건이 닫히지 않았다고 봤다. 대응은 이렇다. 1차 1번(JSDoc 의존 누락)은 2차 1, 2번으로, 1차 2번(PATH 로 실행 경로가 바뀜)은 2차 5번으로, 1차 4번(비교기가 빈 자료를 성공으로 침)은 2차 15번으로, 1차 5번과 20번(예외 형식, stdout)은 2차 14번으로, 1차 7번(깊은 입력)은 2차 12번으로, 1차 15번(파서 반환 타입)은 2차 9, 10번으로 이어진다.
+
+## 부록 D. 3차 독립 리뷰 지적 13건 처리
+
+대상은 core 와 structure 다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 열둘을 고치고 하나를 기각했다. 고친 것마다 리뷰가 든 입력을 테스트로 먼저 만들어 실패를 확인한 뒤 고쳤다. 테스트 이름은 `crates/` 아래 해당 파일에 있다.
+
+| # | 지적 | 처리 | 재현 테스트 |
+|---|---|---|---|
+| 1 | oxc 가 뒤쪽 주석으로 분류한 JSDoc 의 의존을 놓친다 | 고침. `/**` 블록 주석을 모두 읽는다(7.4절 1번) | `script.rs` `a_jsdoc_on_the_same_line_as_the_previous_token_is_read`, fixture `jsdocEdge.js` |
+| 2 | 템플릿 리터럴 타입의 `${...}` 안의 import 를 건너뛴다 | 고침. `${...}` 안을 타입 식으로 읽는다 | `jsdoc.rs` `an_import_inside_a_template_literal_type_is_read` |
+| 3 | 중괄호 없는 조건부 타입의 뒤쪽 의존과 다음 줄의 구문 오류를 놓친다 | 고침. 조건부 타입을 잇고, 다음 줄의 타입을 읽고, 의존은 다음 태그 앞까지 읽는다 | `jsdoc.rs` `a_bare_conditional_type_and_a_bare_type_on_the_next_line_are_read`, fixture `badjsdocNextLine.js` |
+| 4 | `\u{...}` 를 여섯 자리에서 자른다 | 고침. 자릿수 한도를 없앴다 | `jsdoc.rs` `a_braced_unicode_escape_takes_every_digit` |
+| 5 | ASCII 가 아닌 공백 뒤의 모듈 이름을 놓친다 | 고침. ECMAScript 의 공백을 건너뛴다 | `jsdoc.rs` `non_ascii_whitespace_is_whitespace` |
+| 6 | 기본값 있는 선택 매개변수 뒤의 타입을 검사하지 않는다 | 고침. `[이름 = 기본값]` 을 이름 하나로 읽는다. 기본값의 괄호 짝도 본다 | `jsdoc.rs` `a_type_after_an_optional_parameter_with_a_default_is_checked`, fixture `badjsdocDefault.js` |
+| 7 | UTF-8 이 아닌 파일명을 전체 검사에서 오류 없이 뺀다 | 고침. 손실 변환한 이름으로 확장자를 본다. 파일 지정 검사와 같아진다 | `structure-application` `a_file_name_that_is_not_utf8_is_still_a_source_file`, `crates/app/tests/check.rs` `a_file_whose_name_is_not_utf8_is_checked`(APFS 는 그런 이름을 만들지 못해 macOS 에서는 건너뛴다. Linux 의 CI 가 돌린다) |
+| 8 | CR 만 쓰는 Kotlin, Swift 에서 둘째 줄부터의 import 가 사라진다 | 고침. 줄 기반 판정 전에 `\r\n` 과 `\r` 을 `\n` 으로 바꾼다(Python 의 글 읽기와 같다) | `line_based.rs` `a_lone_carriage_return_ends_a_line`, fixture `CrOnly.swift`, `CrOnly.kt` |
+| 9 | U+2028, U+2029 뒤의 코드를 주석으로 보고 괄호 한도를 비껴간다 | 고침. 한 줄 주석과 정규식이 네 줄 끝 글자에서 끝난다 | `js_depth.rs` `a_unicode_line_separator_ends_a_line_comment` |
+| 10 | JSDoc 타입을 읽는 두 번째 oxc 호출에 괄호 한도가 없다 | 고침. 넘기기 전에 1000겹 한도를 건다(`<` 와 `${` 포함) | `jsdoc.rs` `nesting_past_the_limit_inside_a_type_is_refused_before_parsing` |
+| 11 | Python 들여쓰기 한도가 CPython 보다 한 단 느슨하다 | 고침. 100단째에서 거절한다. CPython 3.15.0 은 99단을 받고 100단을 거절한다(실측) | `python.rs` `indentation_past_cpython_s_limit_is_refused`, fixture `indent100.py` |
+| 12 | 확인한 상위 `Cargo.toml` 이 읽기 직전에 사라지면 workspace 의존을 버린다 | 고침. 확인 뒤의 "없음"은 실패(A12)다. 경합은 만들 수 없어 읽은 결과를 판정하는 함수를 따로 두고 시험한다 | `cargo.rs` `a_manifest_above_that_vanishes_between_the_check_and_the_read_is_a_failure` |
+| 13 | 순환 링크를 파일로 지정하면 Gap 이 되어 1 로 끝난다 | **기각.** 재현되지 않는다(실측). `bcode check src/ordering/domain/loop.py` 는 자기 자신을 가리키는 링크와 두 링크가 서로를 가리키는 경우 모두 0 으로 끝나고 아무것도 쓰지 않는다. `DiskFile::presence` 가 `fs::metadata` 의 오류를 받으면 `link_target_presence` 로 다시 묻고, 그 함수가 순환을 `Absent` 로 돌려준다. 리뷰는 빌드 없이 코드를 따라가며 이 되묻기를 놓쳤다 | `crates/app/tests/check.rs` `a_link_loop_named_as_a_file_is_skipped_like_in_a_whole_check`(지금 동작을 붙든다) |
+
+3차 리뷰를 고치며 tsc 와 견줘 더 찾은 것도 고쳤다. `@this`, `@enum`, `@implements`, `@augments`, `@extends` 의 중괄호 없는 타입, 타입 없는 `@type`, 중괄호 없는 `@satisfies`, 중괄호 없는 타입의 백틱이다(7.4절). 견주는 데는 JavaScript 조각을 tsc(Python 판의 `TS_READER`)와 Rust 의 구문 읽기에 함께 넣는 스크립트를 썼다. 스크립트는 레포에 두지 않았다. 같은 비교를 1층 비교기(`parity/compare.py`)가 fixture 로 계속 한다.
+
+## 부록 E. 4차 독립 리뷰 지적 19건 처리
+
+대상은 guard, scaffold, 훅, 동등성 비교, CI 다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 열여덟을 고치고 하나를 기각했다.
+
+| # | 지적 | 처리 | 재현 테스트 |
+|---|---|---|---|
+| 1 | Bash 연산자 직후의 주석이 보호 파일 낱말에 붙어 A10 이 사라진다 | 고침. 따옴표 밖의 연산자에서 낱말을 끝내고, Python 판이 보던 낱말로도 판정한다(4.5절) | `crates/guard/domain/tests/judge.rs` `a_comment_right_after_an_operator_does_not_hide_the_protected_word`, `what_the_python_guard_blocked_through_a_hash_inside_a_word_is_still_blocked`, `parity/fuzz_guard.py` |
+| 2 | 패턴을 통째로 소문자로 바꿔 `[!A]` 같은 패턴의 일치를 잃는다 | 고침. 적힌 그대로의 일치를 버리지 않는다 | `judge.rs` `folding_case_never_drops_a_match_the_pattern_had_as_written` |
+| 3 | Windows 에서 `\` 로 적은 `generated` 패턴의 보호가 사라진다 | 고침. `\` 를 `/` 로 바꾼 일치도 본다. 어느 운영체제에서나 본다. Windows 에서 돌려 보지는 못했다 | `judge.rs` `a_generated_pattern_written_with_backslashes_still_protects` |
+| 4 | TOML 1.1 문법의 설정을 Python 3.11~3.14 는 깨진 것으로 보고 모든 편집을 막는데 Rust 는 읽는다 | **기각.** 사실은 맞다. 고치지 않는 이유는 둘이다. 첫째, Python 판이 막던 이유가 "설정을 읽지 못해 생성 파일인지 알 수 없다"였고 Rust 판은 그 설정을 읽어 `generated` 를 안다. 보호 대상인 생성 파일은 그대로 막힌다. 둘째, 기준으로 고정한 Python 3.15.0 의 `tomllib` 은 같은 설정을 읽는다(실측. 인라인 표의 끝 쉼표와 줄바꿈, `\e`, `\xHH` 를 받는다). 두 판의 차이가 아니라 Python 버전 사이의 차이다. 9.3절의 `toml-newer` 에 A09 를 더해 적었고 사용자가 달리 정할 수 있게 열린 결정 15 로 올렸다 | 없음 |
+| 5 | 셸 경로의 중복 구분자와 `.` 표기를 정리하지 않아 Claude 설정 파일을 놓친다 | 고침. 정리한 꼴로도 판정한다. Python 판에도 있던 구멍이라 Rust 만 막는다(`guard-path-spelling`, 미승인) | `judge.rs` `a_path_spelled_with_extra_separators_or_dots_is_the_same_file` |
+| 6 | JSON 이지만 이벤트의 꼴이 아닌 입력을 조용히 허용한다 | 고침. 객체가 아닌 이벤트, 객체가 아닌 `tool_input`, 글이 아닌 `tool_name` 은 오류다 | `crates/app/tests/hooks.rs` `hooks_refuse_json_that_is_not_shaped_like_an_event` |
+| 7 | stdin 읽기 오류를 알리다 stderr 쓰기도 실패하면 101 로 끝난다 | 고침. `main` 의 출력이 쓰기 실패에 패닉하지 않는다 | `hooks.rs` `links::a_hook_still_exits_two_when_stdin_cannot_be_read_and_stderr_is_closed` |
+| 8 | git 의 `diff.relative` 설정 때문에 하위 서비스의 추적 파일 변경을 놓친다 | 고침. `git diff --no-relative` | `hooks.rs` `post_bash_finds_tracked_changes_when_git_is_set_to_print_relative_names` |
+| 9 | 만들 자리의 특수 파일을 읽어 멈추거나 메모리를 다 쓴다 | 고침. 일반 파일만 읽는다 | `crates/scaffold/adapter/outbound/tests/files.rs` `on_unix::a_special_file_in_the_way_is_different_and_is_never_read` |
+| 10 | 링크의 읽기 오류를 내용 충돌로 바꿔 원인을 숨긴다 | 고침. 읽기 실패로 알린다. 대상 없는 링크는 "다른 것"이다 | `files.rs` `on_unix::a_link_whose_target_cannot_be_read_is_an_error_not_a_difference` |
+| 11 | 중간 폴더의 심볼릭 링크를 따라가 레포 밖에 파일을 만든다 | 고침. 링크인 중간 폴더를 거쳐 만들지 않는다. Python 판과 다른 동작이다(열린 결정 16) | `files.rs` `on_unix::nothing_is_created_through_a_linked_folder`, `the_target_folder_itself_may_be_a_link` |
+| 12 | 되돌리기가 파일의 동일성을 확인하지 않아 남의 파일을 지울 수 있다 | 고침. 만들 때 연 파일과 같은 파일일 때만 지운다. 확인과 지우기 사이의 틈은 남는다(12절) | `crates/scaffold/adapter/outbound/src/files.rs` `undo_leaves_a_file_that_someone_else_put_in_the_same_place` |
+| 13 | 미승인 예외를 승인된 차이로 처리해 CI 가 성공한다 | 고침. `approved` 의 꼴을 둘로 정하고 미승인을 따로 센다. CI 에 실패하는 단계를 따로 둔다(9.3절). 지금 미승인 6건이라 그 단계는 실패한다 | `tests/test_diff_cli.py` `Approval` |
+| 14 | 오류 메시지 정규화가 검사하지 못한 파일과 사용자 안내의 차이까지 숨긴다 | 고침. "일부 파일을 검사하지 못했다" 줄을 자르지 않는다 | `test_diff_cli.py` `Records` |
+| 15 | `new-service` 재실행 시나리오에서 마지막 실행 전의 종료 코드를 잃는다 | 고침. 실행마다의 종료 코드를 기록으로 남긴다 | `test_diff_cli.py` `NewService.test_an_exit_code_before_the_last_step_is_compared` |
+| 16 | 생성 결과를 훑을 때 폴더 읽기 오류를 무시한다 | 고침. 읽지 못하면 2 로 끝난다. 폴더와 링크도 기록한다 | `test_diff_cli.py` `NewService.test_a_folder_that_cannot_be_listed_stops_the_comparison`, `test_folders_and_links_are_part_of_the_result` |
+| 17 | 배포 커밋에 `SHA256SUMS` 가 들어가 소스 대응 검증을 만족할 수 없다 | 고침. 러너의 임시 폴더에 만들어 Release 에만 올린다(8.4절) | `tests/test_release_workflow.py` `test_the_checksum_file_is_not_written_into_the_tree_that_gets_committed` |
+| 18 | 소스와 산출물의 대응 검증 전에 배포 태그와 Release 를 공개한다 | 고침. `verify_release.sh --local` 이 통과한 뒤에만 공개한다. 이미 낸 버전은 빌드 전에 멈춘다. 워크플로는 여전히 초안이고 돌려 보지 않았다 | `test_release_workflow.py` `test_nothing_is_published_before_the_local_tree_is_verified`, `test_a_version_that_was_already_released_stops_before_anything_is_built` |
+| 19 | packed-refs 에만 있는 브랜치에서 새 커밋 뒤에 `version` 의 커밋이 낡는다 | 고침. 브랜치 파일이 없으면 그 파일이 생길 폴더를 지켜본다 | `crates/app/tests/build_watch.rs` |
+
+테스트를 먼저 만들 수 없던 것이 둘 있다. 부록 D 의 12번과 이 표의 12번, 19번은 고칠 함수의 모양이 먼저 있어야 테스트가 컴파일된다. 12번(되돌리기)은 고친 뒤에 확인 조건을 늘 참으로 바꿔 테스트가 실패하는 것을 봤고, 19번은 옛 동작을 그대로 옮긴 함수로 테스트가 실패하는 것을 본 뒤 고쳤다. 부록 D 의 12번은 옛 코드에 판정 함수가 없어 실패를 실행으로 보지 못했다.
