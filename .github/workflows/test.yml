@@ -30,17 +30,22 @@ jobs:
         run: cargo run --quiet --locked -p bcode -- check
 
   # Python 판. 4단계에서 지울 때까지 테스트를 계속 돌린다.
+  # 3.11 은 설치 안내(docs/harness/install.md)와 hooks/_load.py 가 정한 가장 낮은 지원 버전이다. 3.12 에서만 읽히는 문법이
+  # 테스트 모듈을 통째로 못 읽게 한 적이 있다(22차 리뷰 5번). 레포의 Python 파일 전부를 그 버전으로 컴파일한다.
   python:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.12"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
+      - name: 레포의 Python 파일이 이 버전의 문법으로 읽히는가(fixture 는 일부러 깨진 파일이 있어 뺀다)
+        run: python3 -m compileall -q -x '/(fixtures|node_modules|target)/' .
       - uses: actions/setup-node@v4
         with:
           node-version: "22"

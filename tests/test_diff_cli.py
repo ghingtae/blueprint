@@ -246,7 +246,8 @@ class NameNotUtf8(unittest.TestCase):
     def test_the_suggestion_names_the_scenario_by_its_bytes(self):
         scenario = self.scenario()
         text = entry(scenario)
-        self.assertIn(f'scenario = {{ base64 = "{base64.b64encode(b"repo:t\xff@abc/check-all").decode()}" }}', text)
+        name = base64.b64encode(b"repo:t\xff@abc/check-all").decode()
+        self.assertIn(f'scenario = {{ base64 = "{name}" }}', text)
         self.assertEqual([], problems(scenario, text))
         self.assertNotEqual([], problems(scenario))
 
