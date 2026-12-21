@@ -111,15 +111,26 @@ class Scenario:
 
 
 # 비정상 종료한 node 의 stderr 앞 300자. 컴파일러가 스택을 다 써서 죽으면 넘친 자리가 node 를 띄운 argv 와 환경의 크기에 따라
-# 달라진다. 두 판은 첫 base 가 달라(blueprint 폴더, 실행 파일 폴더) 같은 자리에서 넘친다는 보장이 없다. 이 말 뒤는 비교하지 않는다.
-NODE_SAID = "TypeScript import 를 읽지 못했다: "
+# 달라진다. 두 판은 첫 base 가 달라(blueprint 폴더, 실행 파일 폴더) 같은 자리에서 넘친다는 보장이 없다. 그 글만 비교하지 않는다.
+# 그 글은 "일부 파일을 검사하지 못했다" 줄의 이 말 바로 뒤에 있고, 훅에서는 사용자에게 알리라는 말이 뒤따른다.
+NODE_SAID = re.compile(r"^(?:archcheck|bcode): 일부 파일을 검사하지 못했다\. TypeScript import 를 읽지 못했다: ", re.M)
+NODE_SAID_LIMIT = 300
+TELL_THE_USER = ". 이 사실을 사용자에게 알린다."
+
+
+def without_node_dump(stderr: str) -> str:
+    m = NODE_SAID.search(stderr)
+    if not m:
+        return stderr
+    rest = stderr[m.end():]
+    end = rest.find(TELL_THE_USER, 0, NODE_SAID_LIMIT + len(TELL_THE_USER))
+    if end < 0:
+        end = min(NODE_SAID_LIMIT, len(rest.rstrip("\n")))
+    return stderr[: m.end()] + "<node 의 stderr>" + rest[end:]
 
 
 def records_of(stderr: str) -> tuple[list[Record], dict[Record, set[str]]]:
-    at = stderr.find(NODE_SAID)
-    if at >= 0:
-        stderr = stderr[: at + len(NODE_SAID)] + "<node 의 stderr>"
-    lines = stderr.split("\n")
+    lines = without_node_dump(stderr).split("\n")
     out: list[Record] = []
     wording: dict[Record, set[str]] = {}
     i = 0

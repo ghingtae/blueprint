@@ -114,6 +114,46 @@ class Records(unittest.TestCase):
         self.assertEqual(one, other)
 
 
+def violation(rule: str, where: str, detail: str) -> str:
+    r = diff_cli.RULES[rule]
+    return f"위반 [{rule}] {r['title']}: {where} {detail}\n  규칙: {r['rule']} (근거: {r['doc']})\n  고치는 법: {r['fix']}\n"
+
+
+class NodeDump(unittest.TestCase):
+    """비정상 종료한 node 의 stderr 앞 300자만 비교에서 뺀다. 그 앞뒤는 그대로 비교한다."""
+
+    NODE = "TypeScript import 를 읽지 못했다: "
+    HOOK = "bcode: 일부 파일을 검사하지 못했다. "
+    TELL = ". 이 사실을 사용자에게 알린다.\n"
+    FIX = "이 위반을 예외로 두지 말고 지금 고친다. 방법은 fix-violation 스킬에 있다.\n"
+
+    def same(self, one: str, other: str) -> bool:
+        return diff_cli.records_of(one) == diff_cli.records_of(other)
+
+    def test_a_violation_that_names_the_node_message_is_still_compared(self):
+        """16차 리뷰 2번. import 이름에 그 말이 있어도 뒤의 위반은 비교한다."""
+        named = violation("A08", "src/ordering/domain/a.ts:1", f"{self.NODE}abc 를 import 한다")
+        pg = violation("A08", "src/ordering/domain/a.ts:2", "pg 를 import 한다")
+        self.assertFalse(self.same(named + "archcheck: 위반 1건\n", named + pg + "archcheck: 위반 2건\n"))
+
+    def test_what_follows_the_node_message_in_a_hook_is_still_compared(self):
+        """16차 리뷰 2번. 사용자에게 알리라는 말과 위반 처리 안내는 비교한다."""
+        node = self.HOOK + self.NODE + "RangeError: Maximum call stack size exceeded"
+        self.assertFalse(self.same(node + self.TELL + self.FIX, node + "\n"))
+        self.assertFalse(self.same(node + self.TELL + self.FIX, node + self.TELL))
+
+    def test_the_node_dump_itself_is_not_compared(self):
+        hook = lambda said: self.HOOK + self.NODE + said + self.TELL + self.FIX
+        self.assertTrue(self.same(hook("[eval]:40\n    at a\n    at b"), hook("[eval]:40\n    at c")))
+        self.assertTrue(self.same(hook("x" * 300), hook("y" * 300)))
+        check = lambda said: f"archcheck: 일부 파일을 검사하지 못했다. {self.NODE}{said}\n"
+        self.assertTrue(self.same(check("[eval]:40\n    at a"), check("[eval]:11\n    at b\n    at c")))
+
+    def test_a_dump_longer_than_node_can_say_is_compared_past_300_characters(self):
+        hook = lambda said: self.HOOK + self.NODE + said + self.TELL
+        self.assertFalse(self.same(hook("x" * 300), hook("x" * 300 + "more")))
+
+
 class NewService(unittest.TestCase):
     def run_steps(self, codes: dict[str, list[int]]) -> list[str]:
         """판마다 단계별 종료 코드만 다르게 해서 돌린다."""
