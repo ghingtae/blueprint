@@ -11,7 +11,7 @@ const MANIFEST: &str = "Cargo.toml";
 
 pub(crate) fn dependencies(manifest: &DiskFile, rust_roots: &[DiskDir]) -> Result<Vec<RawImport>, String> {
     let text = read_text(manifest).map_err(|e| e.to_string())?;
-    let data = parse(&text)?;
+    let data = crate::config::table(&text)?;
     let crate_dir = manifest.parent();
     let (workspace_dir, workspace_deps) = workspace_of(&crate_dir, &data)?;
 
@@ -52,10 +52,6 @@ pub(crate) fn dependencies(manifest: &DiskFile, rust_roots: &[DiskDir]) -> Resul
     Ok(found)
 }
 
-fn parse(text: &str) -> Result<Table, String> {
-    text.parse().map_err(|e: toml::de::Error| e.message().to_owned())
-}
-
 /// 의존 표 셋과 그 표가 dev 의존인지. `_` 로 적은 옛 이름도 받는다.
 fn dependency_tables(table: &Table) -> Vec<(&Table, bool)> {
     let named = |dashed: &str, underscored: &str| table.get(dashed).or_else(|| table.get(underscored)).and_then(Value::as_table);
@@ -93,7 +89,7 @@ fn workspace_of(crate_dir: &DiskDir, manifest: &Table) -> Result<(DiskDir, Table
         }
         let file = dir.join_raw(MANIFEST).file_ends().map_err(|e| e.to_string())?.here;
         let text = text_of_confirmed(&file, read_text(&file))?;
-        let data = parse(&text).map_err(|e| format!("상위 {} 를 해석하지 못했다: {e}", file.as_path().display()))?;
+        let data = crate::config::table(&text).map_err(|e| format!("상위 {} 를 해석하지 못했다: {e}", file.as_path().display()))?;
         if let Some(deps) = deps_of(&data) {
             return Ok((dir, deps));
         }

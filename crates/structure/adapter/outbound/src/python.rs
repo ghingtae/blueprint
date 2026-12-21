@@ -34,6 +34,10 @@ pub(crate) fn facts(source: &str, version: Option<PythonMinor>) -> Result<Source
     if source.contains('\0') {
         return Err(unparseable(0, "소스에 NUL 문자가 있다"));
     }
+    // `source` 는 `read_text` 가 BOM 하나를 뗀 글이다. ruff 는 남은 BOM 을 스스로 떼고, CPython 은 거절한다.
+    if source.starts_with('\u{feff}') {
+        return Err(unparseable(1, "파일 맨 앞에 BOM 이 두 번 있다"));
+    }
     let lines = LineIndex::new(source);
     if let Some((offset, message)) = too_deep(source) {
         return Err(unparseable(lines.line_of(offset), message));
@@ -281,6 +285,8 @@ mod tests {
         );
         assert!(imports("from __future__ import annotations\n", None).is_ok());
         assert_eq!(Some(0), imports("# a\0b\n", None).err().map(|e| e.line));
+        // 23차 리뷰 8번과 같은 꼴. 읽을 때 하나를 뗀 뒤에도 남은 BOM 을 ruff 는 한 번 더 뗀다.
+        assert_eq!(Some(1), imports("\u{feff}import os\n", None).err().map(|e| e.line));
     }
 
     /// 23차 리뷰 7번. 기대값은 CPython 3.15.0 의 ast.parse 다(45행의 else 에서 expected 'except' or 'finally' block).

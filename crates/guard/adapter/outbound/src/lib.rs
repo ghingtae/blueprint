@@ -16,7 +16,11 @@ impl GeneratedPatternsPort for TomlGenerated {
     }
 }
 
+/// `text` 는 `read_text` 가 BOM 하나를 뗀 글이다. `toml` crate 는 남은 BOM 을 스스로 떼므로 여기서 거절한다(Python 판의 tomllib 과 같다).
 fn parse(text: &str) -> GeneratedRead {
+    if text.starts_with('\u{feff}') {
+        return GeneratedRead::Unreadable;
+    }
     let Ok(table) = text.parse::<Table>() else {
         return GeneratedRead::Unreadable;
     };
@@ -41,7 +45,13 @@ mod tests {
 
     #[test]
     fn a_broken_file_or_a_wrong_type_is_unreadable_not_empty() {
-        for text in ["generated = \"src/gen/**\"\n", "generated = [1]\n", "generated = [\n"] {
+        // 마지막은 23차 리뷰 8번. 읽을 때 BOM 하나를 뗀 뒤에도 BOM 이 남은 파일은 Python 판의 tomllib 이 거절한다.
+        for text in [
+            "generated = \"src/gen/**\"\n",
+            "generated = [1]\n",
+            "generated = [\n",
+            "\u{feff}generated = []\n",
+        ] {
             assert_eq!(GeneratedRead::Unreadable, parse(text), "{text}");
         }
     }

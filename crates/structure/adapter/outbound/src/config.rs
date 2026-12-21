@@ -3,8 +3,17 @@
 use structure_domain::{RawConfig, RawPython, RawRoot};
 use toml::{Table, Value};
 
+/// TOML 글을 표로 읽는다. `text` 는 `read_text` 가 BOM 하나를 뗀 글이다.
+/// `toml` crate 는 맨 앞의 BOM 을 스스로 떼므로, 남은 BOM 은 여기서 거절한다. Python 판의 tomllib 이 거절하는 파일이다.
+pub(crate) fn table(text: &str) -> Result<Table, String> {
+    if text.starts_with('\u{feff}') {
+        return Err("파일 맨 앞에 BOM 이 두 번 있다".to_owned());
+    }
+    text.parse().map_err(|e: toml::de::Error| e.message().to_owned())
+}
+
 pub(crate) fn parse(text: &str) -> Result<RawConfig, String> {
-    let table: Table = text.parse().map_err(|e: toml::de::Error| e.message().to_owned())?;
+    let table = table(text)?;
     let generated = match table.get("generated") {
         None => Some(Vec::new()),
         Some(value) => strings(value),
@@ -70,6 +79,14 @@ mod tests {
         assert_eq!((Some("src"), Some("python")), (root.path.as_deref(), root.lang.as_deref()));
         assert_eq!(RawPython::NotText, root.python);
         assert_eq!(vec![("@/".to_owned(), String::new())], root.alias);
+    }
+
+    /// 23차 리뷰 8번. 기대값은 Python 판이다(`read_text(encoding="utf-8-sig")` 가 하나만 떼고 tomllib 이 남은 것을 거절한다).
+    #[test]
+    fn a_byte_order_mark_left_after_reading_is_an_error() {
+        assert!(table("\u{feff}contexts = []\n").is_err());
+        assert!(parse("\u{feff}contexts = []\n").is_err());
+        assert!(table("contexts = []\n").is_ok());
     }
 
     #[test]
