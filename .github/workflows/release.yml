@@ -38,10 +38,21 @@ jobs:
       - name: 이 버전의 배포 태그가 아직 없는가
         run: |
           version="${GITHUB_REF_NAME#src-}"
-          if git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null; then
-            echo "배포 태그 $version 이 이미 있다. 같은 버전을 다시 내지 않는다. 새 소스 태그로 새 버전을 낸다" >&2
-            exit 1
-          fi
+          # git ls-remote --exit-code 는 맞는 태그가 없으면 2, 조회 자체가 실패하면(통신, 인증) 다른 값으로 끝난다.
+          # 조회하지 못한 것을 태그가 없는 것으로 읽지 않는다.
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null || status=$?
+          case "$status" in
+            0)
+              echo "배포 태그 $version 이 이미 있다. 같은 버전을 다시 내지 않는다. 새 소스 태그로 새 버전을 낸다" >&2
+              exit 1
+              ;;
+            2) ;;
+            *)
+              echo "원격의 배포 태그를 조회하지 못했다(git ls-remote 종료 코드 $status). 태그가 없다고 볼 수 없어 멈춘다" >&2
+              exit 1
+              ;;
+          esac
 
   build:
     needs: preflight

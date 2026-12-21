@@ -1,7 +1,11 @@
 """배포 워크플로의 순서를 글로 확인한다. 워크플로는 태그를 밀어야 돌므로 여기서는 돌려 보지 못한다."""
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -40,6 +44,21 @@ class ReleaseOrder(unittest.TestCase):
         text = WORKFLOW.read_text(encoding="utf-8")
         preflight = text[text.index("\n  preflight:\n"):text.index("\n  build:\n")]
         self.assertIn("git ls-remote --exit-code --tags origin", preflight)
+
+    def test_a_failed_lookup_of_the_remote_tag_is_not_read_as_no_tag(self):
+        """5차 리뷰 13번. git ls-remote 가 통신이나 인증 오류로 실패해도 태그가 없다고 보고 빌드를 시작했다."""
+        text = WORKFLOW.read_text(encoding="utf-8")
+        step = text[text.index("      - name: 이 버전의 배포 태그가 아직 없는가"):text.index("\n  build:\n")]
+        script = textwrap.dedent(step[step.index("run: |\n") + len("run: |\n"):])
+        for git_exit, expected in ((0, 1), (2, 0), (128, 1), (1, 1)):
+            with tempfile.TemporaryDirectory() as tmp:
+                fake = Path(tmp) / "git"
+                fake.write_text(f"#!/bin/sh\nexit {git_exit}\n", encoding="utf-8")
+                fake.chmod(0o755)
+                env = {**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}", "GITHUB_REF_NAME": "src-v9.9.9"}
+                # GitHub Actions 가 run 단계를 돌리는 방식이다.
+                r = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], env=env, capture_output=True, text=True)
+            self.assertEqual(expected, r.returncode, f"git ls-remote 종료 코드 {git_exit}: {r.stderr}")
 
 
 if __name__ == "__main__":
