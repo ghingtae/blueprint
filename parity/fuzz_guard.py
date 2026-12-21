@@ -11,12 +11,15 @@
 패턴도 같은 방향으로 본다. 문자 범위(`[z-a!]`)가 든 무작위 패턴을 archcheck.toml 의 generated 에 적고 파일을 고치는 Edit 훅을 두 판에 넣는다.
 패턴 일치는 CPython 의 fnmatch 가 기준이고 Rust 판은 그 변환을 따라 적었다(8차 리뷰 10번이 뒤집힌 범위 뒤의 `!` 에서,
 9차 리뷰 10번이 그 `!` 뒤의 `-` 에서 어긋난 것을 찾았다. 뒤의 것은 Rust 판만 막는 쪽이라 "Rust 만 막음"의 수로 보인다).
-패턴은 반대 방향도 본다. 대문자가 없는 패턴과 파일 이름에서는 대소문자 접기가 끼어들지 않으므로 Rust 판만 막는 것도 실패다.
-종료 코드: 0 Python 판이 막고 Rust 판이 놓친 것도, 대문자 없는 패턴에서 Rust 판만 막은 것도 없음, 1 있음, 2 돌리지 못함.
+패턴은 반대 방향도 본다. Rust 판이 일부러 더 막는 것은 둘이다(설계 9.3절). 대소문자를 접은 표기와, 구분자를 `/` 나 `\\` 한쪽으로 모은 표기로도 견준다.
+CPython 의 fnmatch 가 그 표기들 가운데 어느 것에서도 맞다고 하지 않는데 Rust 판이 막으면 실패다(10차 리뷰 15번. 앞 판은 대문자만 보고 가려서
+`[\\-c].ts` 와 `[.ts` 처럼 구분자를 모은 표기에서만 맞는 것을 결함으로 셌다).
+종료 코드: 0 Python 판이 막고 Rust 판이 놓친 것도, 어느 표기로도 맞지 않는데 Rust 판만 막은 것도 없음, 1 있음, 2 돌리지 못함.
 """
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import random
 import subprocess
@@ -43,6 +46,15 @@ def random_pattern(rng: random.Random) -> str:
         return "".join(rng.choice(PATTERN_ATOMS) for _ in range(rng.randint(1, 7)))
     body = "".join(rng.choice(CLASS_ATOMS) for _ in range(rng.randint(1, 5)))
     return rng.choice(["", "", "**/", "*", "q/", "?/"]) + "[" + body + "].ts"
+
+
+def any_spelling_matches(pattern: str, rel: str) -> bool:
+    """Rust 판이 견주는 표기(guard-domain 의 `matches`) 가운데 하나라도 CPython 의 fnmatch 로 맞는가.
+    적힌 그대로, 구분자를 `/` 로 모은 것, `\\` 로 모은 것을 각각 그대로와 소문자로 견준다. `**/` 로 시작하는 패턴은 그것을 뗀 것도 같다."""
+    spellings = [lambda s: s, lambda s: s.replace("\\", "/"), lambda s: s.replace("/", "\\")]
+    cases = [lambda s: s, str.lower]
+    patterns = [pattern, pattern[3:]] if pattern.startswith("**/") else [pattern]
+    return any(fnmatch.fnmatchcase(case(spell(rel)), case(spell(p))) for p in patterns for spell in spellings for case in cases)
 
 
 CONFIG = 'contexts = ["ordering"]\ngenerated = [{pattern}]\n\n[[root]]\npath = "src"\nlang = "typescript"\n'
@@ -103,16 +115,15 @@ def main() -> int:
                 repo.mkdir()
             blocks = list(pool.map(generated_blocks, [(repo, pattern, edited) for repo, (pattern, edited) in zip(repos, jobs)]))
         missed = [job for job, (p, r) in zip(jobs, blocks) if p and not r]
-        # Rust 판은 어느 운영체제에서나 대소문자를 접는다(guard-case-fold). 패턴에도 파일 이름에도 대문자가 없으면 두 판의 판정이 같아야 한다.
-        wider = [job for job, (p, r) in zip(jobs, blocks) if r and not p and "".join(job) == "".join(job).lower()]
+        wider = [job for job, (p, r) in zip(jobs, blocks) if r and not p and not any_spelling_matches(*job)]
         print(
             f"씨앗 {seed}, 패턴 {len(jobs)}개: 둘 다 막음 {sum(p and r for p, r in blocks)}, Rust 만 막음 {sum(r and not p for p, r in blocks)}"
-            f"(대문자가 없는데도 {len(wider)}), Python 만 막음(놓침) {len(missed)}"
+            f"(어느 표기로도 맞지 않는데 {len(wider)}), Python 만 막음(놓침) {len(missed)}"
         )
         for pattern, edited in missed[:10]:
             print(f"    놓침 generated = [{pattern!r}] 에서 {edited!r}")
         for pattern, edited in wider[:10]:
-            print(f"    대문자가 없는데 Rust 만 막음 generated = [{pattern!r}] 에서 {edited!r}")
+            print(f"    어느 표기로도 맞지 않는데 Rust 만 막음 generated = [{pattern!r}] 에서 {edited!r}")
         missed_total += len(missed) + len(wider)
         commands = ["".join(rng.choice(ATOMS) for _ in range(rng.randint(1, 9))) for _ in range(a.count)]
         with ThreadPoolExecutor(max_workers=8) as pool:
