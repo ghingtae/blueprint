@@ -8,19 +8,26 @@
     diff_cli.py --expected FILE             승인된 차이 목록(기본: parity/expected_diffs.toml)
     diff_cli.py --min-scenarios N           비교한 시나리오가 N개보다 적으면 실패한다(기본 1)
     diff_cli.py --only TEXT                 이름에 TEXT 가 든 시나리오만 돌린다. 쓰이지 않은 예외는 보지 않는다
-    diff_cli.py --suggest                   승인되지 않은 차이를 expected_diffs.toml 에 붙일 수 있는 꼴로 찍는다
+    diff_cli.py --suggest                   예외에 없는 차이를 expected_diffs.toml 에 붙일 수 있는 꼴로 찍는다
+    diff_cli.py --unapproved                두 판을 돌리지 않고 expected_diffs.toml 의 미승인 예외만 센다. 하나라도 있으면 1 로 끝난다
 
 시나리오 하나는 두 판을 같은 입력으로 한 번씩 돌린 것이다. stderr 는 기록으로 쪼갠다. 위반 하나(세 줄)가 기록 하나이고,
 그 밖의 줄(맺음 줄, 안내 줄)도 줄마다 기록 하나다. 기록을 가리는 열쇠는 (규칙, 파일, 줄, 상세)이고 같은 열쇠는 개수까지 맞춘다.
 
 정규화는 셋뿐이고 전부 여기 규칙으로 고정돼 있다. 파일마다 예외를 두지 않는다.
   1. 훅 시나리오는 기록의 순서를 보지 않는다. CLI 시나리오는 순서까지 본다.
-  2. 다른 도구가 지은 문장이 붙는 꼬리(TAILS)는 앞부분의 한국어 문구까지만 비교한다. tomllib, ast, tsc 대신 toml, ruff, oxc 의 문장이 붙는다.
-  3. new-service 시나리오는 판마다 다른 임시 폴더에 만들므로 출력 속의 그 폴더 경로를 <DIR> 로 바꾼다. 만든 파일은 내용까지 비교한다.
+  2. 다른 도구가 지은 문장이 붙는 꼬리(TAILS)는 앞부분의 한국어 문구까지만 비교한다. tomllib, ast, tsc 대신 toml, ruff, oxc 의 문장이,
+     운영체제의 오류 문장 대신 Rust 의 문장이 붙는다. "일부 파일을 검사하지 못했다" 줄은 자르지 않는다. 어느 파일인지와 사용자에게 알리라는 말이 그 뒤에 있다.
+  3. new-service 시나리오는 판마다 다른 임시 폴더에 만들므로 출력 속의 그 폴더 경로를 <DIR> 로 바꾼다. 만든 파일은 내용까지,
+     폴더와 링크는 있는지까지 비교한다. 여러 번 돌리는 시나리오는 실행마다의 종료 코드를 기록으로 남겨 비교한다.
 
 이 밖의 차이는 expected_diffs.toml 의 [[diff]] 하나가 기록 하나와 정확히 맞아야 인정한다. 종료 코드나 stdout 이 다르면
 그 시나리오의 [[exit]] 가 양쪽 값을 그대로 적어야 하고, 그 시나리오에 [[diff]] 가 있어야 한다.
-종료 코드: 0 예외 밖의 차이도 쓰이지 않은 예외도 없음, 1 있음, 2 비교하지 못함.
+
+[[diff]] 의 approved 는 둘 중 하나다. "YYYY-MM-DD 승인한 사람" 으로 시작하면 승인된 예외이고, "미승인" 으로 시작하면 승인을 기다리는 예외다.
+그 밖의 글은 형식 오류다. 미승인 예외로 설명되는 차이는 "예외 밖의 차이"는 아니지만 승인된 차이도 아니다. 따로 세어 알리고,
+--unapproved 가 그 수로 실패한다. 미승인 예외를 통과로 바꾸는 옵션은 없다. 승인은 사람이 approved 를 고쳐 적는 것이다.
+종료 코드: 0 예외 밖의 차이도 쓰이지 않은 예외도 없음(--unapproved 에서는 미승인 예외가 없음), 1 있음, 2 비교하지 못함.
 """
 from __future__ import annotations
 
@@ -48,14 +55,12 @@ RULES = {r["id"]: r for r in tomllib.loads((HARNESS / "rules" / "rules.toml").re
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
     "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
-    "no-node-needed", "shell-comment", "guard-case-fold", "git-names-exact",
+    "no-node-needed", "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
 }
 
 # 꼬리에 다른 도구의 문장이 붙는 문구. 이 앞부분까지만 비교한다.
 VIOLATION_TAILS = ("구문을 해석하지 못했다: ", "파일을 읽을 수 없다: ", "Cargo.toml 을 읽을 수 없다: ", "archcheck.toml 를 읽을 수 없다: ")
 LINE_TAILS = (
-    "archcheck: 일부 파일을 검사하지 못했다. ",
-    "bcode: 일부 파일을 검사하지 못했다. ",
     "new_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: ",
     "new_service: 이미 있는 파일을 읽지 못해 아무것도 만들지 않았다: ",
     "new_service: 설정이 규칙에 맞지 않는다: archcheck.toml 를 읽을 수 없다: ",
@@ -163,11 +168,20 @@ def hook_scenario(sides: Sides, name: str, hook: str, event: dict) -> Scenario:
 
 
 def tree_records(top: Path) -> list[Record]:
+    """top 아래에 있는 것 전부. 파일은 내용의 해시, 링크는 가리키는 곳, 폴더는 있다는 사실. 읽지 못한 것이 있으면 비교하지 않는다."""
     found = []
-    for folder, _, names in os.walk(top):
-        for n in names:
+    failed: list[str] = []
+    for folder, dirs, names in os.walk(top, onerror=lambda e: failed.append(f"{e.filename}: {e.strerror}")):
+        for n in dirs + names:
             p = Path(folder) / n
-            found.append(Record("tree", p.relative_to(top).as_posix(), 0, hashlib.sha256(p.read_bytes()).hexdigest()))
+            try:
+                detail = f"link:{os.readlink(p)}" if p.is_symlink() else "dir" if p.is_dir() else f"file:{hashlib.sha256(p.read_bytes()).hexdigest()}"
+            except OSError as e:
+                failed.append(f"{p}: {e.strerror}")
+                continue
+            found.append(Record("tree", p.relative_to(top).as_posix(), 0, detail))
+    if failed:
+        stop("만든 결과를 읽지 못해 비교하지 않았다: " + "; ".join(failed[:5]))
     return sorted(found, key=lambda r: r.file)
 
 
@@ -180,10 +194,14 @@ def new_service_scenario(sides: Sides, sandbox: Path, name: str, steps: list[lis
         if prepare:
             prepare(repo)
         code, out, err = 0, "", ""
+        codes = []
         for args in steps:
             code, o, e = execute(sides.new_service(side, [str(repo), *args]), repo.parent)
             out, err = out + o, err + e
+            codes.append(code)
         r = result(code, out.replace(str(repo), "<DIR>"), err.replace(str(repo), "<DIR>"))
+        # 마지막 실행의 종료 코드는 Result.code 가 비교한다. 그 앞 실행의 것은 기록으로 남긴다.
+        r.records += [Record("step", "", number, f"종료 코드 {c}") for number, c in enumerate(codes[:-1], 1)]
         r.records += tree_records(repo)
         return r
 
@@ -250,6 +268,8 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
         "ls": "ls -la", "pytest": "python3 -m pytest", "git-status": "git status", "cat-env-dot-example": "cat env.example",
         "two-secrets": "cat .env; rm ./.env", "comment": "ls # cat .env", "unclosed-quote": "cat 'x .env",
         "hash-inside-word": "echo a#b; cat .env", "upper-case-name": "cat .ENV",
+        "comment-after-semicolon": "cat .env;#note", "comment-after-pipe": "cat .env|#note\ncat", "hash-ends-word": "cat .env#x",
+        "operator-glued-to-path": "true;cat<.claude/settings.json", "dot-segment-in-path": "cat .claude/./settings.json",
     }
     for name, command in commands.items():
         add("guard", f"bash-{name}", {"tool_name": "Bash", "cwd": str(FX), "tool_input": {"command": command}})
@@ -381,6 +401,28 @@ def repo_scenarios(sides: Sides, repos: list[Path]) -> list[Scenario]:
     return out
 
 
+APPROVED = re.compile(r"\d{4}-\d{2}-\d{2} \S")
+UNAPPROVED = "미승인"
+
+
+def is_approved(diff: dict) -> bool:
+    """approved 가 "YYYY-MM-DD 승인한 사람" 으로 시작하는가. 형식은 load_expected 가 이미 확인했다."""
+    return bool(APPROVED.match(diff["approved"]))
+
+
+def unapproved(diffs: list[dict]) -> list[dict]:
+    return [d for d in diffs if not is_approved(d)]
+
+
+def standing(diffs: list[dict], exits: list[dict], used: set[int], before: set[int]) -> str | None:
+    """before 뒤로 쓰인 예외가 전부 승인된 것이면 "승인", 하나라도 미승인이면 "미승인", 쓰인 것이 없으면 None.
+    [[exit]] 는 같은 시나리오의 [[diff]] 로 설명되므로 따로 승인하지 않는다."""
+    new = [d for d in diffs if id(d) in used and id(d) not in before]
+    if not new and not any(id(e) in used and id(e) not in before for e in exits):
+        return None
+    return "승인" if all(is_approved(d) for d in new) else UNAPPROVED
+
+
 def load_expected(path: Path) -> tuple[list[dict], list[dict]]:
     if not path.is_file():
         stop(f"승인된 차이 목록이 없다: {path}")
@@ -395,6 +437,8 @@ def load_expected(path: Path) -> tuple[list[dict], list[dict]]:
             stop(f"{path.name} 의 [[diff]] 가 형식에 맞지 않는다(빠진 키 {sorted(missing)}, side 와 class 를 확인한다): {d}")
         if d["side"] == "changed" and not {"python_line", "rust_line"} <= d.keys() or d["side"] != "changed" and "line" not in d:
             stop(f"{path.name} 의 [[diff]] 에 줄이 없다. changed 는 python_line 과 rust_line, 그 밖은 line 이다: {d}")
+        if not isinstance(d["approved"], str) or not (APPROVED.match(d["approved"]) or d["approved"].startswith(UNAPPROVED)):
+            stop(f'{path.name} 의 [[diff]] 의 approved 는 "YYYY-MM-DD 승인한 사람" 이나 "{UNAPPROVED}" 으로 시작한다: {d}')
     for e in exits:
         if {"scenario", "python", "rust", "because"} - e.keys() or not e["because"] or not set(e["because"]) <= CLASSES:
             stop(f"{path.name} 의 [[exit]] 가 형식에 맞지 않는다: {e}")
@@ -429,7 +473,7 @@ def compare(s: Scenario, diffs: list[dict], exits: list[dict], used: set[int]) -
             problems.append(f"{side} [{r.rule}] {where} {r.detail}")
             line_keys = "\n".join(f"{k} = {v}" for k, v in lines.items())
             body = "\n".join(x for x in r.toml().split("\n") if not x.startswith("line = "))
-            suggestions.append(f'[[diff]]\nscenario = {json.dumps(s.name, ensure_ascii=False)}\nside = "{side}"\n{body}\n{line_keys}\nclass = "?"\napproved = "?"\n')
+            suggestions.append(f'[[diff]]\nscenario = {json.dumps(s.name, ensure_ascii=False)}\nside = "{side}"\n{body}\n{line_keys}\nclass = "?"\napproved = "미승인. ?"\n')
         else:
             used.add(id(diffs[hit]))
             classes.add(diffs[hit]["class"])
@@ -477,7 +521,14 @@ def main() -> int:
     ap.add_argument("--min-scenarios", type=int, default=1)
     ap.add_argument("--only")
     ap.add_argument("--suggest", action="store_true")
+    ap.add_argument("--unapproved", action="store_true")
     a = ap.parse_args()
+    if a.unapproved:
+        waiting = unapproved(load_expected(a.expected)[0])
+        for d in waiting:
+            print(f"미승인 예외 {d['scenario']}: {d['side']} [{d['rule']}] {d['file']} ({d['class']})")
+        print(f"미승인 예외 {len(waiting)}건. 사람이 승인하면 approved 를 \"YYYY-MM-DD 승인한 사람\" 으로 고쳐 적는다.")
+        return 1 if waiting else 0
     if not a.bin.is_file():
         stop(f"비교할 실행 파일이 없다: {a.bin}. 먼저 cargo build -p bcode 를 돌린다")
     if os.name == "nt":
@@ -508,25 +559,34 @@ def main() -> int:
             list(pool.map(both, scenarios))
 
     used: set[int] = set()
-    failed = approved = 0
+    failed = approved = waiting = 0
     suggestions: list[str] = []
     for s in scenarios:
-        before = len(used)
+        before = set(used)
         problems, more = compare(s, diffs, exits, used)
         suggestions += more
-        approved += len(used) > before and not problems
         if problems:
             failed += 1
             print(f"다르다 {s.name}")
             for p in problems:
                 print(f"    {p}")
+        elif (stands := standing(diffs, exits, used, before)) == UNAPPROVED:
+            waiting += 1
+            print(f"미승인 차이 {s.name}")
+        elif stands:
+            approved += 1
     ran = {s.name for s in scenarios}
     stale = [x for x in diffs + exits if id(x) not in used and (not a.only and not a.repos or x["scenario"] in ran)]
     for x in stale:
         print(f"쓰이지 않은 예외 {x['scenario']}: {x.get('side', 'exit')} {x.get('rule', '')} {x.get('file', '')}")
-    print(f"시나리오 {len(scenarios)}개: 같다 {len(scenarios) - failed - approved}, 승인된 차이만 있다 {approved}, 예외 밖의 차이 {failed}. 쓰인 예외 {len(used)}, 쓰이지 않은 예외 {len(stale)}")
+    print(
+        f"시나리오 {len(scenarios)}개: 같다 {len(scenarios) - failed - approved - waiting}, 승인된 차이만 있다 {approved}, "
+        f"미승인 예외로만 설명되는 차이가 있다 {waiting}, 예외 밖의 차이 {failed}. 쓰인 예외 {len(used)}, 쓰이지 않은 예외 {len(stale)}"
+    )
+    if waiting:
+        print(f"미승인 예외로만 설명되는 시나리오 {waiting}개는 통과가 아니다. diff_cli.py --unapproved 가 승인 전까지 실패한다.")
     if a.suggest and suggestions:
-        print("\n# 승인되지 않은 차이. 분류와 승인을 채워 expected_diffs.toml 에 붙인다.\n" + "\n".join(suggestions))
+        print("\n# 예외에 없는 차이. 분류를 채우고 approved 를 \"미승인. 이유\" 로 적어 expected_diffs.toml 에 붙인다. 승인은 사람이 한다.\n" + "\n".join(suggestions))
     return 1 if failed or stale else 0
 
 
