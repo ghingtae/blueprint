@@ -16,8 +16,9 @@
 
 정규화는 셋뿐이고 전부 여기 규칙으로 고정돼 있다. 파일마다 예외를 두지 않는다.
   1. 훅 시나리오는 기록의 순서를 보지 않는다. CLI 시나리오는 순서까지 본다.
-  2. 다른 도구가 지은 문장이 붙는 꼬리(TAILS)는 앞부분의 한국어 문구까지만 비교한다. tomllib, ast, tsc 대신 toml, ruff, oxc 의 문장이,
-     운영체제의 오류 문장 대신 Rust 의 문장이 붙는다. "일부 파일을 검사하지 못했다" 줄은 자르지 않는다. 어느 파일인지와 사용자에게 알리라는 말이 그 뒤에 있다.
+  2. 다른 도구가 지은 문장이 붙는 꼬리(TAILS)는 앞부분의 한국어 문구까지만 비교한다. tomllib, ast 대신 toml, ruff 의 문장이,
+     운영체제의 오류 문장 대신 Rust 의 문장이 붙는다. TypeScript, JavaScript 파일의 "구문을 해석하지 못했다"는 자르지 않는다. 두 판이 같은 스크립트로
+     같은 컴파일러를 돌려 그 문장을 옮기므로 글자까지 같아야 한다. "일부 파일을 검사하지 못했다" 줄도 자르지 않는다. 이유와 사용자에게 알리라는 말이 그 뒤에 있다.
   3. new-service 시나리오는 판마다 다른 임시 폴더에 만들므로 출력 속의 그 폴더 경로를 <DIR> 로 바꾼다. 만든 파일은 내용까지,
      폴더와 링크는 있는지까지 비교한다. 여러 번 돌리는 시나리오는 실행마다의 종료 코드를 기록으로 남겨 비교한다.
 
@@ -59,11 +60,13 @@ RULES = {r["id"]: r for r in tomllib.loads((HARNESS / "rules" / "rules.toml").re
 # 의도된 차이의 분류(설계 9.3절). 여기 없는 분류는 예외로 받지 않는다.
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
-    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-catch", "jsdoc-once", "surrogate-refused", "escaped-name-refused", "text-superset", "jsdoc-too-long", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
-    "no-node-needed", "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
+    "toml-newer", "depth-limit", "surrogate-refused", "stdlib-table",
+    "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
 }
 
 # 꼬리에 다른 도구의 문장이 붙는 문구. 이 앞부분까지만 비교한다.
+SCRIPT_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")
+COMPILER_SAID = "구문을 해석하지 못했다: "
 VIOLATION_TAILS = ("구문을 해석하지 못했다: ", "파일을 읽을 수 없다: ", "Cargo.toml 을 읽을 수 없다: ", "archcheck.toml 를 읽을 수 없다: ")
 LINE_TAILS = (
     "new_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: ",
@@ -121,7 +124,7 @@ def records_of(stderr: str) -> tuple[list[Record], dict[Record, set[str]]]:
             where, _, detail = rest[len(title):].partition(" ")
             at = re.fullmatch(r"(.*):(\d+)", where)
             file, number = (at[1], int(at[2])) if at else (where, 0)
-            if m[1] in ("A11", "A12"):
+            if m[1] in ("A11", "A12") and not (file.endswith(SCRIPT_SUFFIXES) and detail.startswith(COMPILER_SAID)):
                 detail = next((p for p in VIOLATION_TAILS if detail.startswith(p)), detail)
             record = Record(m[1], file, number, detail)
             wording.setdefault(record, set()).add(lines[i + 1] + "\n" + lines[i + 2])
@@ -134,9 +137,9 @@ def records_of(stderr: str) -> tuple[list[Record], dict[Record, set[str]]]:
     return out, wording
 
 
-def execute(cmd: list[str], cwd: Path, stdin: str | None = None) -> tuple[int, str, str]:
+def execute(cmd: list[str], cwd: Path, stdin: str | None = None, env: dict | None = None) -> tuple[int, str, str]:
     try:
-        r = subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, text=True, encoding="utf-8", errors="backslashreplace", timeout=300)
+        r = subprocess.run(cmd, cwd=cwd, input=stdin, env=env, capture_output=True, text=True, encoding="utf-8", errors="backslashreplace", timeout=300)
     except (OSError, subprocess.TimeoutExpired) as e:
         stop(f"실행하지 못했다: {' '.join(map(str, cmd))}: {e}")
     return r.returncode, r.stdout, r.stderr
@@ -163,13 +166,13 @@ class Sides:
         return [sys.executable, str(HARNESS / "scripts" / "new_service.py"), *args] if side == "python" else [self.bcode, "new-service", *args]
 
 
-def check_scenario(sides: Sides, name: str, cwd: Path, args: list[str]) -> Scenario:
-    return Scenario(name, True, lambda side: result(*execute(sides.check(side, args), cwd)))
+def check_scenario(sides: Sides, name: str, cwd: Path, args: list[str], env: dict | None = None) -> Scenario:
+    return Scenario(name, True, lambda side: result(*execute(sides.check(side, args), cwd, env=env)))
 
 
-def hook_scenario(sides: Sides, name: str, hook: str, event: dict) -> Scenario:
+def hook_scenario(sides: Sides, name: str, hook: str, event: dict, env: dict | None = None) -> Scenario:
     text = json.dumps(event, ensure_ascii=False)
-    return Scenario(f"hook:{hook}:{name}", False, lambda side: result(*execute(sides.hook(side, hook), HARNESS, text)))
+    return Scenario(f"hook:{hook}:{name}", False, lambda side: result(*execute(sides.hook(side, hook), HARNESS, text, env)))
 
 
 def tree_records(top: Path) -> list[Record]:
@@ -255,8 +258,12 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     def file_event(tool: str, path: Path | str, cwd: Path = FX) -> dict:
         return {"hook_event_name": "X", "tool_name": tool, "cwd": str(cwd), "tool_input": {"file_path": str(path)}}
 
-    def add(hook: str, name: str, event: dict) -> None:
-        out.append(hook_scenario(sides, name, hook, event))
+    def add(hook: str, name: str, event: dict, env: dict | None = None) -> None:
+        out.append(hook_scenario(sides, name, hook, event, env))
+
+    # node 가 없는 장비. 두 판 모두 TypeScript 의 의존을 검사하지 못했다고 알리고 통과시키지 않는다.
+    (sandbox / "no-node").mkdir()
+    without_node = {**os.environ, "PATH": str(sandbox / "no-node")}
 
     generated = "src/ordering/adapter/outbound/generated/types.ts"
     add("guard", "write-secret-file", file_event("Write", FX / "python" / ".env"))
@@ -297,6 +304,7 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
 
     add("post-edit", "python-violation", file_event("Edit", FX / "python/src/ordering/domain/order.py"))
     add("post-edit", "typescript-violation", file_event("Edit", FX / "typescript/src/ordering/domain/order.ts"))
+    add("post-edit", "typescript-without-node", file_event("Edit", FX / "typescript/src/ordering/domain/order.ts"), without_node)
     add("post-edit", "clean-file", file_event("Write", FX / "clean/src/ordering/domain/order.py"))
     add("post-edit", "outside-every-root", file_event("Write", HARNESS / "tests" / "test_hooks.py"))
     add("post-edit", "config-exception", file_event("Edit", FX / "config_exception/archcheck.toml"))
@@ -349,36 +357,37 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     svc = copy(sandbox, "python", "cli-link")
     (svc / "src/ordering/domain/notes.txt").symlink_to("order.py")
     out.append(check_scenario(sides, "cli:file-and-its-link-once", svc, ["src/ordering/domain/order.py", "src/ordering/domain/notes.txt"]))
-    # JSDoc 의 의존은 주석 원문에서 찾는다(설계 7.4절). tsc 가 읽지 않는 태그의 설명 글과 @example 속의 import("x") 도 의존이다.
+    out.append(check_scenario(sides, "cli:typescript-without-node", FX / "typescript", [], without_node))
+    out.append(check_scenario(sides, "cli:typescript-file-without-node", FX / "typescript", ["src/ordering/domain/order.ts", "src/utils/format.ts"], without_node))
+    # 아래 TypeScript 시나리오는 Rust 판이 컴파일러를 흉내 내던 때(5~13차 리뷰) 두 판이 갈린 꼴이다. 지금은 두 판이 같은 스크립트로
+    # 같은 컴파일러를 돌리므로 전부 같아야 한다(설계 7.3절). 예외는 짝 없는 서로게이트 하나뿐이다.
+    # JSDoc: tsc 는 타입과 @import 의 모듈 자리만 읽는다. 설명 글과 @example 속의 import("x") 는 의존이 아니다.
     svc = copy(sandbox, "typescript", "cli-jsdoc-prose")
     (svc / "src/ordering/domain/prose.ts").write_text('/**\n * @returns 저장은 import("../infrastructure/db") 가 맡는다.\n * @example\n * const pg = await import("pg");\n */\nexport const a = 1;\n', encoding="utf-8")
     out.append(check_scenario(sides, "cli:jsdoc-import-outside-a-type", svc, ["src/ordering/domain/prose.ts"]))
-    # 문자열이 어느 문법 자리에 있는지 따지지 않는다. tsc 가 모듈로 읽지 않는 내보내는 이름과, 템플릿 타입을 닫는 백틱 뒤의 글도 의존이다.
+    # 내보내는 이름, 템플릿 타입 안팎의 문자열, 이스케이프로 적은 모듈 이름.
     svc = copy(sandbox, "typescript", "cli-jsdoc-strings")
     strings = "/** @import { 'a-b' as A } from './order.js' */\nlet a;\n/** @type {`id-${import(\"../infrastructure/template.js\").ID}`} */\nlet b;\n/** @type {`${`}` | import('../infrastructure/nested.js').T}`} */\nlet c;\nexport { a, b, c };\n"
     (svc / "src/ordering/domain/strings.ts").write_text(strings, encoding="utf-8")
-    # 모듈 이름에 `\u` 가 들면 Rust 판은 닫는 따옴표 뒤의 글도 후보로 읽는다(설계 7.4절).
     escaped = "/** @type {import('\\u{2e}\\u002e/infrastructure/escape.js').T} */\nlet d;\n/** @import { E } from \"../infra\\u{0000073}tructure/escape.js\" */\nexport { d };\n"
     (svc / "src/ordering/domain/escaped.ts").write_text(escaped, encoding="utf-8")
     out.append(check_scenario(sides, "cli:jsdoc-string-that-is-not-a-module", svc, ["src/ordering/domain/strings.ts", "src/ordering/domain/escaped.ts"]))
-    # JSDoc 안의 빈 catch 는 catch [(...)] {} 꼴만 읽는다. tsc 가 빈 것으로 읽는 깨진 catch 는 놓치고, tsc 가 읽지 않는 @example 의 빈 catch 는 막는다.
+    # JSDoc 안의 빈 catch. tsc 가 빈 것으로 읽는 깨진 catch 는 L01 이고, tsc 가 읽지 않는 @example 의 빈 catch 는 아니다.
     svc = copy(sandbox, "typescript", "cli-jsdoc-catch")
     (svc / "src/ordering/domain/broken.ts").write_text("/** @import X from () => { try {} catch (e) { private foo } } */\nexport const a = 1;\n", encoding="utf-8")
     (svc / "src/ordering/domain/example.ts").write_text("/**\n * @example\n * try { f() } catch (e) {}\n */\nexport const b = 1;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:jsdoc-empty-catch", svc, ["src/ordering/domain/broken.ts", "src/ordering/domain/example.ts"]))
-    # tsc 는 JSDoc 하나를 같은 자리에서 시작하는 노드마다 붙인다(문장, 화살표 함수, 매개변수). Python 판은 붙은 수만큼 같은 위반을 되풀이해 낸다.
+    # tsc 는 JSDoc 하나를 같은 자리에서 시작하는 노드마다 붙인다(문장, 화살표 함수, 매개변수). 두 판 모두 붙은 수만큼 같은 위반을 낸다.
     svc = copy(sandbox, "typescript", "cli-jsdoc-nodes")
     (svc / "src/ordering/domain/nodes.ts").write_text("/** @type {import('pg')} */\nx => 0;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:jsdoc-on-several-nodes", svc, ["src/ordering/domain/nodes.ts"]))
-    # 이름을 이스케이프로 적은 코드. tsc 와 oxc 는 그런 이름을 다르게 읽는다(tsc 는 `\\u{...}` 앞의 글자를 버린다). Rust 판은 어느 쪽도 흉내 내지 않고
-    # 파일을 해석하지 않는다(10차 리뷰 1~4, 11번). Python 판이 위반을 내는 파일도, 위반 없이 읽는 파일도 Rust 판은 A12 다.
+    # 이름을 이스케이프로 적은 코드. tsc 는 `\\u{...}` 앞의 글자를 버리고 읽는다.
     svc = copy(sandbox, "typescript", "cli-escaped-name")
     (svc / "src/ordering/domain/escaped_name.ts").write_text("re\\u0071bad\\u{75}ire('pg');\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:require-written-with-escapes", svc, ["src/ordering/domain/escaped_name.ts"]))
     (svc / "src/ordering/domain/escaped_binding.ts").write_text("export const \\u0061 = 1;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:name-written-with-escapes", svc, ["src/ordering/domain/escaped_binding.ts"]))
-    # 두 파서가 다르게 읽는 코드(11차 리뷰 1, 2번, 12차 리뷰 1, 2, 3번). oxc 의 구문 트리에는 없고 tsc 는 읽는 의존이다.
-    # Rust 판은 파일 원문에서 다시 찾아 두 판이 같은 A08 을 낸다(설계 7.3절). 예외가 없어야 한다.
+    # 파서마다 다르게 읽는 코드(11차 리뷰 1, 2번, 12차 리뷰 1, 2, 3, 5번). `/` 가 정규식인지 나눗셈인지, HTML 주석, JSX 글, 타입 인자.
     svc = copy(sandbox, "typescript", "cli-two-readings")
     two_readings = {
         "cli:slash-read-by-context": ("slash.js", 'await /require("pg")/g;\n'),
@@ -387,28 +396,27 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
         "cli:jsx-text": ("jsx_text.tsx", 'await 0; await <X> /require("pg")/g // </X>\n'),
         "cli:await-in-type-arguments": ("type_arguments.mts", 'require<await[T]>("pg") / 2;\n'),
         "cli:empty-catch-two-readings": ("empty_catch.js", "if (x) let\ny\n/'/ + (() => { try {} catch {} })() + /'/g;\n"),
+        "cli:syntax-error-only-tsc-reports": ("only_tsc_rejects.js", "if (x) let\ny\n/ 2;\n"),
+        # 주석과 문자열 안의 import, require, 빈 catch 는 의존도 위반도 아니다.
+        "cli:dependency-written-in-a-comment-or-string": (
+            "written_in_text.ts",
+            "// const a = require('pg')\n/* import b from 'pg' */\nexport const c = 1; // 예전에는 require('pg') 를 썼다\nexport const d = 'try { f() } catch (e) {}';\n",
+        ),
+        "cli:name-letter-tsc-does-not-know": ("new_letter.ts", "export const a\u1c89 = 1;\n"),
+        "cli:name-letter-tsc-does-not-know-in-jsdoc": ("new_letter_in_jsdoc.js", "/** @type {A\u1c89} */\nexport const a = 1;\n"),
     }
     for scenario, (name, text) in two_readings.items():
         (svc / "src/ordering/domain" / name).write_text(text, encoding="utf-8")
         out.append(check_scenario(sides, scenario, svc, [f"src/ordering/domain/{name}"]))
-    # tsc 만 문법 오류로 읽는 코드. `/` 를 tsc 는 정규식의 시작으로, oxc 는 나눗셈으로 읽는다. Rust 판이 덜 막는다(oxc-looser, 12차 리뷰 5번).
-    (svc / "src/ordering/domain/only_tsc_rejects.js").write_text("if (x) let\ny\n/ 2;\n", encoding="utf-8")
-    out.append(check_scenario(sides, "cli:syntax-error-only-tsc-reports", svc, ["src/ordering/domain/only_tsc_rejects.js"]))
-    # 코드의 의존과 빈 catch 는 원문에서도 찾는다. 줄 처음이 아닌 주석과 문자열 안의 것은 Rust 판만 위반으로 낸다(text-superset).
-    # `//` 나 `/*` 로 시작하는 줄의 것은 두 판 모두 읽지 않는다.
-    (svc / "src/ordering/domain/written_in_text.ts").write_text(
-        "// const a = require('pg')\n/* import b from 'pg' */\nexport const c = 1; // 예전에는 require('pg') 를 썼다\nexport const d = 'try { f() } catch (e) {}';\n", encoding="utf-8"
-    )
-    out.append(check_scenario(sides, "cli:dependency-written-in-a-comment-or-string", svc, ["src/ordering/domain/written_in_text.ts"]))
-    (svc / "src/ordering/domain/new_letter.ts").write_text("export const a\u1c89 = 1;\n", encoding="utf-8")
-    out.append(check_scenario(sides, "cli:name-letter-tsc-does-not-know", svc, ["src/ordering/domain/new_letter.ts"]))
-    (svc / "src/ordering/domain/new_letter_in_jsdoc.js").write_text("/** @type {A\u1c89} */\nexport const a = 1;\n", encoding="utf-8")
-    out.append(check_scenario(sides, "cli:name-letter-tsc-does-not-know-in-jsdoc", svc, ["src/ordering/domain/new_letter_in_jsdoc.js"]))
-    # JavaScript 파일의 JSDoc 주석 하나가 32 KiB 를 넘고 태그가 있으면 Rust 판은 타입 식의 문법을 읽지 않고 A12 로 알린다(10차 리뷰 8번, 설계 7.4절).
+    # 태그가 1400개인 JSDoc 주석(32 KiB 초과). 길이 한도는 없다.
     svc = copy(sandbox, "typescript", "cli-jsdoc-long")
     (svc / "src/ordering/domain/long_comment.js").write_text("/**\n" + " * @param {string} a 설명\n" * 1400 + " */\nexport const a = 1;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:jsdoc-comment-past-the-limit", svc, ["src/ordering/domain/long_comment.js"]))
-    # 짝 없는 서로게이트가 든 모듈 이름. Python 판은 그 값으로 규칙을 판정하고 Rust 판은 파일을 해석하지 못했다고 알린다(설계 7.4절).
+    # 컴파일러가 스택을 다 써서 죽는 파일. 실행이 실패하면 두 판 모두 파일마다 다시 물어, 죽는 파일만 검사하지 못한 것으로 남긴다.
+    svc = copy(sandbox, "typescript", "cli-compiler-crash")
+    (svc / "src/ordering/domain/deep.ts").write_text("x = " + "(" * 200_000 + "1" + ")" * 200_000 + ";\n", encoding="utf-8")
+    out.append(check_scenario(sides, "cli:file-that-crashes-the-compiler", svc, []))
+    # 짝 없는 서로게이트가 든 모듈 이름. Python 판은 그 값으로 규칙을 판정한다. Rust 의 문자열은 그 값을 담지 못해 Rust 판은 그 파일을 A12 로 알린다(surrogate-refused).
     svc = copy(sandbox, "typescript", "cli-unpaired-surrogate")
     (svc / "src/ordering/domain/surrogate.ts").write_text("/** @type {import('pg/\\uD800/x')} */\nexport const a = 1;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:unpaired-surrogate-in-a-module-name", svc, ["src/ordering/domain/surrogate.ts"]))
