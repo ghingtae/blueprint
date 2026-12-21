@@ -78,36 +78,54 @@ pub(crate) fn disk_name(parent: &Path, part: &OsStr) -> Result<OsString, FsError
     if names.iter().any(|name| name == part) {
         return Ok(part.to_owned());
     }
-    unlisted_name(parent, part, &meta, alike(part, names))
+    unlisted_name(parent, part, &meta, names)
 }
 
-/// 폴더에 적힌 이름 가운데 NFC 정규화와 대소문자 접기가 `part` 와 같은 것.
-fn alike(part: &OsStr, names: Vec<OsString>) -> Vec<OsString> {
-    let Some(key) = part.to_str().map(fold) else {
-        return Vec::new();
-    };
-    names
-        .into_iter()
-        .filter(|name| name.to_str().map(fold).as_ref() == Some(&key))
-        .collect()
+/// 폴더에 적힌 이름을 NFC 정규화와 대소문자 접기가 `part` 와 같은 것과 그 밖의 것으로 가른다.
+fn alike(part: &OsStr, names: Vec<OsString>) -> (Vec<OsString>, Vec<OsString>) {
+    let key = part.to_str().map(fold);
+    names.into_iter().partition(|name| key.is_some() && name.to_str().map(fold) == key)
 }
 
 /// 있지만 폴더 목록에 그대로 적혀 있지 않은 이름의 디스크 표기. 대소문자나 정규화를 구분하지 않는 볼륨에서 생긴다.
-/// 닮은 이름 가운데 같은 항목(장치와 inode 가 같다)을 고른다. 항목 자체를 재므로 대상 없는 링크와 FIFO 도 열지 않고 가린다.
+/// 같은 항목(장치와 inode 가 같다)인 이름을 고른다. 항목 자체를 재므로 대상 없는 링크와 FIFO 도 열지 않고 가린다.
 #[cfg(unix)]
-fn unlisted_name(parent: &Path, part: &OsStr, meta: &fs::Metadata, alike: Vec<OsString>) -> Result<OsString, FsError> {
+fn unlisted_name(parent: &Path, part: &OsStr, meta: &fs::Metadata, names: Vec<OsString>) -> Result<OsString, FsError> {
     use std::os::unix::fs::MetadataExt;
 
-    for name in alike {
-        let candidate = parent.join(&name);
+    pick(part, names, |name| {
+        let candidate = parent.join(name);
         match fs::symlink_metadata(&candidate) {
-            Ok(other) if (other.dev(), other.ino()) == (meta.dev(), meta.ino()) => return Ok(name),
-            Ok(_) => {}
-            Err(e) if is_absent(&e) => {}
-            Err(e) => return Err(FsError::new(&candidate, e)),
+            Ok(other) => Ok((other.dev(), other.ino()) == (meta.dev(), meta.ino())),
+            Err(e) if is_absent(&e) => Ok(false),
+            Err(e) => Err(FsError::new(&candidate, e)),
+        }
+    })?
+    .ok_or_else(|| {
+        let unknown = io::Error::other("있는 항목인데 폴더에 적힌 이름을 정할 수 없다");
+        FsError::new(&parent.join(part), unknown)
+    })
+}
+
+/// `names` 가운데 `part` 로 열리는 항목의 이름. `same` 은 그 이름이 `part` 와 같은 항목인지 답한다.
+/// 닮은 이름을 먼저 본다. 하드 링크로 같은 항목인 이름이 여럿이어도 닮은 것이 `part` 가 가리킨 이름이다.
+/// 닮은 것이 없으면 글자로는 닮지 않은 별칭이다(VFAT 의 끝의 점 `keystore.properties.` 과 8.3 짧은 이름, 이 코드와 접는 법이 다른 볼륨).
+/// 같은 항목인 이름이 하나일 때만 그 이름이고, 없거나 여럿이면 `None` 이다. 요청한 글자 그대로 돌려주면 보호 판정이 별칭에 풀린다.
+#[cfg(any(unix, test))]
+fn pick(part: &OsStr, names: Vec<OsString>, mut same: impl FnMut(&OsStr) -> Result<bool, FsError>) -> Result<Option<OsString>, FsError> {
+    let (alike, others) = alike(part, names);
+    for name in alike {
+        if same(&name)? {
+            return Ok(Some(name));
         }
     }
-    Ok(part.to_owned())
+    let mut aliases = Vec::new();
+    for name in others {
+        if same(&name)? {
+            aliases.push(name);
+        }
+    }
+    Ok(if aliases.len() == 1 { aliases.pop() } else { None })
 }
 
 /// 있지만 폴더 목록에 그대로 적혀 있지 않은 이름의 디스크 표기. Windows 에서는 대소문자 외에 8.3 짧은 이름(`SETTIN~1.JSO`)과
@@ -117,10 +135,10 @@ fn unlisted_name(parent: &Path, part: &OsStr, meta: &fs::Metadata, alike: Vec<Os
 /// `canonicalize` 는 링크를 따라가므로 링크 자체의 이름은 이 길로 얻지 못한다. 링크는 닮은 이름이 하나일 때만 그 이름이고,
 /// 그 밖에는 고르지 않고 오류다. 짧은 이름으로 가리킨 링크를 그대로 두면 보호 판정이 풀린다.
 #[cfg(windows)]
-fn unlisted_name(parent: &Path, part: &OsStr, meta: &fs::Metadata, alike: Vec<OsString>) -> Result<OsString, FsError> {
+fn unlisted_name(parent: &Path, part: &OsStr, meta: &fs::Metadata, names: Vec<OsString>) -> Result<OsString, FsError> {
     let wanted = parent.join(part);
     if meta.file_type().is_symlink() {
-        return only(alike).ok_or_else(|| {
+        return only(alike(part, names).0).ok_or_else(|| {
             FsError::new(
                 &wanted,
                 io::Error::other("링크를 폴더에 적히지 않은 이름으로 가리켜 디스크에 적힌 이름을 정할 수 없다"),
@@ -156,11 +174,43 @@ pub(crate) fn link_target_presence(link: &Path) -> Result<Presence, FsError> {
 mod tests {
     use super::*;
 
+    fn names(listed: &[&str]) -> Vec<OsString> {
+        listed.iter().map(OsString::from).collect()
+    }
+
     #[test]
     fn only_names_that_fold_to_the_same_key_are_alike() {
-        let names = ["Readme.md", "readme.md.bak", "STRASSE", ".env"].map(OsString::from).to_vec();
-        assert_eq!(vec![OsString::from("Readme.md")], alike(OsStr::new("README.MD"), names.clone()));
-        assert_eq!(vec![OsString::from("STRASSE")], alike(OsStr::new("stra\u{df}e"), names.clone()));
-        assert!(alike(OsStr::new("ENV~1"), names).is_empty(), "8.3 짧은 이름은 닮은 이름이 없다");
+        let listed = || names(&["Readme.md", "readme.md.bak", "STRASSE", ".env"]);
+        assert_eq!(names(&["Readme.md"]), alike(OsStr::new("README.MD"), listed()).0);
+        assert_eq!(names(&["STRASSE"]), alike(OsStr::new("stra\u{df}e"), listed()).0);
+        assert!(
+            alike(OsStr::new("ENV~1"), listed()).0.is_empty(),
+            "8.3 짧은 이름은 닮은 이름이 없다"
+        );
+    }
+
+    /// 25차 리뷰 3번. Linux 의 VFAT 는 `keystore.properties.` 로 `keystore.properties` 를 연다. 닮은 이름이 없다고 요청한 글자를
+    /// 그대로 돌려주면 보호 판정이 풀린다. 같은 항목인 이름을 찾고, 정하지 못하면 답하지 않는다.
+    #[test]
+    fn an_alias_that_does_not_look_like_any_listed_name_is_never_passed_through() -> Result<(), FsError> {
+        let listed = || names(&["keystore.properties", "notes.md", "backup"]);
+        let is = |wanted: &'static [&'static str]| move |name: &OsStr| Ok(wanted.iter().any(|w| name == *w));
+        let alias = OsStr::new("keystore.properties.");
+        assert_eq!(
+            Some(OsString::from("keystore.properties")),
+            pick(alias, listed(), is(&["keystore.properties"]))?
+        );
+        assert_eq!(None, pick(alias, listed(), is(&[]))?, "같은 항목을 찾지 못했다");
+        assert_eq!(
+            None,
+            pick(alias, listed(), is(&["keystore.properties", "backup"]))?,
+            "하드 링크라 어느 이름인지 정할 수 없다"
+        );
+        assert_eq!(
+            Some(OsString::from("notes.md")),
+            pick(OsStr::new("NOTES.MD"), listed(), is(&["notes.md", "backup"]))?,
+            "닮은 이름이 같은 항목이면 하드 링크가 있어도 그 이름이다"
+        );
+        Ok(())
     }
 }
