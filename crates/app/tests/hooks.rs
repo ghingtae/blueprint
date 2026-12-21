@@ -135,6 +135,41 @@ fn guard_blocks_when_it_cannot_read_the_event() -> Check {
     Ok(())
 }
 
+/// 4차 리뷰 6번. JSON 이기는 하지만 훅 이벤트의 꼴이 아닌 입력은 판정하지 못한 것이다. 조용히 통과시키지 않는다.
+#[test]
+fn hooks_refuse_json_that_is_not_shaped_like_an_event() -> Check {
+    let not_objects = ["null", "[]", "\"cat .env\"", "7"];
+    let wrong_fields = [
+        r#"{"tool_name":"Bash","tool_input":"cat .env"}"#,
+        r#"{"tool_name":"Read","tool_input":[".env"]}"#,
+        r#"{"tool_name":["Bash"],"tool_input":{"command":"cat .env"}}"#,
+    ];
+    for name in ["guard", "post-edit", "post-bash", "session-start"] {
+        for event in not_objects {
+            let output = hook_with(bcode(), name, event.as_bytes())?;
+            assert_eq!(Some(2), output.status.code(), "{name} {event}: {}", stderr(&output));
+            assert!(
+                stderr(&output).contains("훅 이벤트를 읽지 못했다"),
+                "{name} {event}: {}",
+                stderr(&output)
+            );
+        }
+    }
+    for name in ["guard", "post-edit"] {
+        for event in wrong_fields {
+            let output = hook_with(bcode(), name, event.as_bytes())?;
+            assert_eq!(Some(2), output.status.code(), "{name} {event}: {}", stderr(&output));
+            assert!(
+                stderr(&output).contains("훅 이벤트를 읽지 못했다"),
+                "{name} {event}: {}",
+                stderr(&output)
+            );
+        }
+    }
+    silent_pass(&hook_with(bcode(), "guard", br#"{"tool_name":"Bash","tool_input":null}"#)?);
+    Ok(())
+}
+
 #[test]
 fn guard_passes_a_tool_call_that_names_no_file() -> Check {
     let event = serde_json::json!({ "tool_name": "Grep", "cwd": fixture(""), "tool_input": { "pattern": ".env" } });

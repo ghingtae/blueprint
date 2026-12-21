@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use core_platform::{FsError, RawPath};
 use core_types::{CONFIG_NAME, ReportPath, RuleId, Violation};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use structure_application::port::ChangedFilesPort;
 use structure_application::{Checker, Outcome, in_service};
 
@@ -138,7 +138,15 @@ struct Event {
 impl Event {
     fn read(event: &[u8]) -> Result<Self, String> {
         let event: Value = serde_json::from_slice(event).map_err(|e| e.to_string())?;
-        let input = event.get("tool_input").unwrap_or(&Value::Null);
+        // 이벤트의 꼴이 아닌 JSON 은 오류다. 빈 이벤트로 읽으면 검사 없이 조용히 끝난다.
+        let event = event.as_object().ok_or("이벤트가 JSON 객체가 아니다")?;
+        let no_input = Map::new();
+        let input = match event.get("tool_input") {
+            None | Some(Value::Null) => &no_input,
+            Some(Value::Object(input)) => input,
+            Some(_) => return Err("tool_input 이 객체가 아니다".to_owned()),
+        };
+        text_of(event, "tool_name")?;
         let mut file = None;
         for key in ["file_path", "notebook_path", "path"] {
             if file.is_none() {
@@ -146,7 +154,7 @@ impl Event {
             }
         }
         Ok(Self {
-            cwd: PathBuf::from(text_of(&event, "cwd")?.unwrap_or_else(|| ".".to_owned())),
+            cwd: PathBuf::from(text_of(event, "cwd")?.unwrap_or_else(|| ".".to_owned())),
             file: file.map(PathBuf::from),
         })
     }
@@ -162,7 +170,7 @@ impl Event {
 }
 
 /// 없거나 빈 값은 `None`. 글이 아닌 값은 오류다.
-fn text_of(object: &Value, key: &str) -> Result<Option<String>, String> {
+fn text_of(object: &Map<String, Value>, key: &str) -> Result<Option<String>, String> {
     match object.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) if text.is_empty() => Ok(None),

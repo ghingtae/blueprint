@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use core_platform::RawPath;
 use guard_application::{Guard, Request};
 use guard_domain::{Access, Dialect};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// `bcode hook guard` 의 종료 코드. Claude Code 는 2 를 "이 도구 호출을 막는다"로 읽는다.
 pub const ALLOWED: u8 = 0;
@@ -39,12 +39,20 @@ pub fn guard(event: &[u8], guard: &Guard<'_>, err: &mut dyn Write) -> io::Result
 }
 
 /// 판정할 것이 없는 호출(경로도 명령도 없는 도구)은 `None` 이다.
+/// 이벤트의 꼴이 아닌 JSON(객체가 아닌 값, 객체가 아닌 `tool_input`, 글이 아닌 `tool_name`)은 오류다. 무엇을 판정할지 알 수 없다.
 fn request_of(event: &[u8]) -> Result<Option<Request>, String> {
     let event: Value = serde_json::from_slice(event).map_err(|e| e.to_string())?;
-    let input = event.get("tool_input").unwrap_or(&Value::Null);
-    let dialect = match event.get("tool_name").and_then(Value::as_str) {
-        Some("Bash") => Some(Dialect::Posix),
-        Some("PowerShell") => Some(Dialect::PowerShell),
+    let event = event.as_object().ok_or("이벤트가 JSON 객체가 아니다")?;
+    let no_input = Map::new();
+    let input = match event.get("tool_input") {
+        None | Some(Value::Null) => &no_input,
+        Some(Value::Object(input)) => input,
+        Some(_) => return Err("tool_input 이 객체가 아니다".to_owned()),
+    };
+    let tool = text_of(event, "tool_name")?.unwrap_or_default();
+    let dialect = match tool.as_str() {
+        "Bash" => Some(Dialect::Posix),
+        "PowerShell" => Some(Dialect::PowerShell),
         _ => None,
     };
     if let Some(dialect) = dialect {
@@ -53,10 +61,9 @@ fn request_of(event: &[u8]) -> Result<Option<Request>, String> {
     }
     for key in ["file_path", "notebook_path", "path"] {
         if let Some(path) = text_of(input, key)? {
-            let cwd = text_of(&event, "cwd")?.unwrap_or_else(|| ".".to_owned());
-            let access = Access::of_tool(event.get("tool_name").and_then(Value::as_str).unwrap_or_default());
+            let cwd = text_of(event, "cwd")?.unwrap_or_else(|| ".".to_owned());
             return Ok(Some(Request::File {
-                access,
+                access: Access::of_tool(&tool),
                 path: RawPath::new(PathBuf::from(cwd).join(path)),
             }));
         }
@@ -65,7 +72,7 @@ fn request_of(event: &[u8]) -> Result<Option<Request>, String> {
 }
 
 /// 없거나 빈 값은 `None`. 글이 아닌 값은 오류다(무엇을 가리키는지 알 수 없다).
-fn text_of(object: &Value, key: &str) -> Result<Option<String>, String> {
+fn text_of(object: &Map<String, Value>, key: &str) -> Result<Option<String>, String> {
     match object.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) if text.is_empty() => Ok(None),
