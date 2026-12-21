@@ -10,7 +10,7 @@ mod text;
 mod tsc;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use core_platform::{DiskDir, DiskFile};
 use structure_application::port::{Changed, ChangedFilesPort, ConfigPort, ManifestPort, ScriptPort, ScriptToolError, SyntaxPort};
@@ -57,12 +57,12 @@ impl SyntaxPort for Parsers {
 
 /// TypeScript, JavaScript 를 `node` 와 typescript 패키지로 읽는다.
 pub struct TypeScriptCompiler {
-    harness: Option<PathBuf>,
+    harness: Result<PathBuf, String>,
 }
 
 impl TypeScriptCompiler {
-    /// `harness` 는 서비스보다 먼저 typescript 패키지를 찾을 폴더다(bcode 가 놓인 자리).
-    pub fn new(harness: Option<PathBuf>) -> Self {
+    /// `harness` 는 서비스보다 먼저 typescript 패키지를 찾을 폴더다(bcode 가 놓인 자리). 그 자리를 모르면 이유를 받는다.
+    pub fn new(harness: Result<PathBuf, String>) -> Self {
         Self { harness }
     }
 }
@@ -74,13 +74,13 @@ impl ScriptPort for TypeScriptCompiler {
         root: &DiskDir,
         files: &[DiskFile],
     ) -> Result<Vec<Result<SourceFacts, Unparseable>>, ScriptToolError> {
-        let bases: Vec<&Path> = self
-            .harness
-            .iter()
-            .map(PathBuf::as_path)
-            .chain([config_dir.as_path(), root.as_path()])
-            .collect();
-        tsc::read(&bases, files)
+        // 첫 자리를 빼고 찾으면 서비스에 깔린 다른 판의 컴파일러로 검사하게 된다.
+        let harness = self.harness.as_ref().map_err(|why| {
+            ScriptToolError::Unavailable(format!(
+                "bcode 실행 파일의 자리를 알지 못해 TypeScript 파일을 검사할 수 없다: {why}"
+            ))
+        })?;
+        tsc::read(&[harness.as_path(), config_dir.as_path(), root.as_path()], files)
     }
 }
 
@@ -99,5 +99,26 @@ pub struct GitChanges;
 impl ChangedFilesPort for GitChanges {
     fn changed(&self, repo: &DiskDir) -> Changed {
         git::changed(repo)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_platform::RawPath;
+
+    /// 14차 리뷰 3번. bcode 의 자리를 모르면 그 자리를 빼고 찾지 않는다. 검사하지 못했다고 알린다.
+    #[test]
+    fn without_the_bcode_place_typescript_is_not_read_elsewhere() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.ts"), "import x from 'pg';\n").unwrap();
+        let file = RawPath::new(dir.path().join("a.ts")).file_ends().unwrap().here;
+        let root = RawPath::new(dir.path()).on_disk().unwrap();
+        let compiler = TypeScriptCompiler::new(Err("권한이 없다".to_owned()));
+        let got = compiler.read(&root, &root, &[file]);
+        assert!(
+            matches!(&got, Err(ScriptToolError::Unavailable(why)) if why.contains("자리를 알지 못해") && why.contains("권한이 없다")),
+            "{got:?}"
+        );
     }
 }

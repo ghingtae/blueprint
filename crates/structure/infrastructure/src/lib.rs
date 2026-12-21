@@ -109,7 +109,8 @@ fn finish(result: Result<Result<u8, String>, String>, failed: u8) -> u8 {
 /// 실행 파일만 따로 깔린 자리에는 그 파일이 없다. 규칙 표는 실행 파일 안에 있으므로 그렇게 알린다.
 fn rules_source() -> String {
     const EMBEDDED: &str = "bcode 실행 파일에 포함된 규칙 표(bcode version 으로 확인한다)";
-    let mut dir = exe_dir();
+    // 규칙 표는 실행 파일 안에 있으므로 자리를 몰라도 안내만 덜 자세해진다.
+    let mut dir = exe_dir().ok();
     for _ in 0..RULES_SEARCH_DEPTH {
         let Some(here) = dir else { break };
         if matches!(here.presence("rules/rules.toml"), Ok(Presence::File)) {
@@ -120,11 +121,11 @@ fn rules_source() -> String {
     EMBEDDED.to_owned()
 }
 
-/// 실행 파일이 놓인 폴더. 링크로 불렸으면 링크가 가리키는 파일의 폴더다. 알 수 없으면 `None` 이다.
-/// 이 자리는 안내와 typescript 패키지를 찾는 데만 쓴다. 몰라도 검사를 통과로 만들지 않는다.
-fn exe_dir() -> Option<DiskDir> {
-    let ends = RawPath::new(std::env::current_exe().ok()?).file_ends().ok()?;
-    Some(match ends.there {
+/// 실행 파일이 놓인 폴더. 링크로 불렸으면 링크가 가리키는 파일의 폴더다. 알 수 없으면 그 이유다.
+fn exe_dir() -> Result<DiskDir, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("실행 파일의 경로를 알지 못했다: {e}"))?;
+    let ends = RawPath::new(exe).file_ends().map_err(|e| e.to_string())?;
+    Ok(match ends.there {
         LinkEnd::Other(target) => target.parent(),
         LinkEnd::Same | LinkEnd::Unresolved(_) => ends.here.parent(),
     })
