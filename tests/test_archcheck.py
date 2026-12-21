@@ -145,17 +145,25 @@ class CliTest(unittest.TestCase):
         Rust 판은 crates/app/tests/check.rs 의 같은 이름 테스트가 같은 것을 본다."""
         import tempfile
 
+        clean = "src/ordering/application/placeOrder.ts"
         with tempfile.TemporaryDirectory() as d:
             web = Path(d) / "typescript"
             shutil.copytree(HERE / "fixtures" / "typescript", web)
-            before = subprocess.run(CLI, cwd=web, capture_output=True)
+            runs = [subprocess.run([*CLI, *args], cwd=web, capture_output=True) for args in ([], [clean])]
             (web / "src/ordering/domain/deep.ts").write_text("x = " + "(" * 200_000 + "1" + ")" * 200_000 + ";\n")
-            after = subprocess.run(CLI, cwd=web, capture_output=True)
-        self.assertEqual((1, b""), (before.returncode, before.stdout), before.stderr.decode())
-        self.assertEqual((1, b""), (after.returncode, after.stdout), after.stderr.decode())
+            runs += [subprocess.run([*CLI, *args], cwd=web, capture_output=True) for args in ([], [clean, "src/ordering/domain/deep.ts"])]
+        whole, alone, whole_after, alone_after = [(r.returncode, r.stdout, r.stderr) for r in runs]
+        # 크래시 파일이 없으면 기존 위반 다섯 건으로 1, 위반 없는 파일만이면 0 이다. 크래시 파일을 더하면 둘 다 1 이다.
+        self.assertEqual((1, b""), whole[:2], whole[2].decode())
+        self.assertEqual((0, b"", b""), alone)
         gap = "archcheck: 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: ".encode()
-        self.assertTrue(after.stderr.startswith(before.stderr + gap), after.stderr.decode())
-        self.assertEqual(1, after.stderr[len(before.stderr):].count(b"\n"), after.stderr.decode())
+        for (code, stdout, stderr), was in ((whole_after, whole[2]), (alone_after, b"")):
+            shown = stderr.decode(errors="replace")
+            self.assertEqual((1, b""), (code, stdout), shown)
+            line = stderr.removeprefix(was)
+            # 전과 같은 stderr 뒤에 안내 한 줄만 붙는다. 그 줄 뒤에는 아무것도 없다.
+            self.assertTrue(stderr.startswith(was) and line.startswith(gap), shown)
+            self.assertEqual((1, b"\n"), (line.count(b"\n"), line[-1:]), shown)
 
     def test_missing_config_exits_three(self):
         r = subprocess.run(CLI, cwd="/", capture_output=True, text=True)
