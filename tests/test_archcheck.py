@@ -1,3 +1,5 @@
+import json
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -140,6 +142,50 @@ class CliTest(unittest.TestCase):
     def test_missing_config_exits_three(self):
         r = subprocess.run(CLI, cwd="/", capture_output=True, text=True)
         self.assertEqual(3, r.returncode)
+
+
+class TypeScriptCompilerTest(unittest.TestCase):
+    def run_with_harness(self, harness):
+        original = ac.HARNESS
+        ac.HARNESS = harness
+        try:
+            cfg = ac.load_config(HERE / "fixtures" / "typescript" / "archcheck.toml")
+            ac.run(cfg, ac.load_rules(), None)
+        finally:
+            ac.HARNESS = original
+        return cfg.tool_error
+
+    def test_a_package_that_fails_to_load_is_reported_not_skipped(self):
+        """14차 리뷰 1번. 먼저 찾은 typescript 패키지를 불러오지 못하면 다음 자리의 것으로 넘어가지 않는다."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            package = Path(d) / "node_modules" / "typescript"
+            package.mkdir(parents=True)
+            (package / "package.json").write_text('{"name":"typescript","main":"index.js"}')
+            (package / "index.js").write_text("throw new Error('boom');\n")
+            (Path(d) / "crates" / "structure" / "adapter" / "outbound" / "src").mkdir(parents=True)
+            shutil.copy(HARNESS / "crates/structure/adapter/outbound/src/ts_reader.js", Path(d) / "crates/structure/adapter/outbound/src")
+            error = self.run_with_harness(Path(d))
+        self.assertIsNotNone(error)
+        self.assertIn("불러오지 못해", error)
+        self.assertIn("boom", error)
+
+    def test_a_file_result_of_another_shape_is_a_tool_error(self):
+        """14차 리뷰 4번. 한 파일의 결과가 약속한 꼴이 아니면 그 파일의 문법 오류가 아니라 컴파일러 출력의 오류다."""
+        from unittest import mock
+
+        cfg = ac.load_config(HERE / "fixtures" / "typescript" / "archcheck.toml")
+        root = cfg.roots[0]
+        f = next(ac.iter_sources(root, cfg.contexts))
+        for result in ('{"imports":[],"diagnostics":[]}', '{"imports":[["1","pg"]],"diagnostics":[],"emptyCatches":[]}', '{"error":3}'):
+            with self.subTest(result=result):
+                output = json.dumps({"version": "6.0.3", "files": {str(f): json.loads(result)}})
+                done = subprocess.CompletedProcess([], 0, stdout=output, stderr="")
+                with mock.patch.object(ac.subprocess, "run", return_value=done):
+                    with self.assertRaises(ac.ToolError) as caught:
+                        ac.load_typescript_imports([f], cfg, root)
+                self.assertIn("출력을 읽지 못했다", str(caught.exception))
 
 
 if __name__ == "__main__":

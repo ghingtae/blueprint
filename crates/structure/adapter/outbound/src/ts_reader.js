@@ -1,10 +1,36 @@
 const fs = require("fs");
+const path = require("path");
 const bases = process.argv.slice(1);
+const firstLine = e => String((e && e.message) || e).split(/\r?\n/)[0];
+// node 가 base 에서 위로 올라가며 보는 node_modules/typescript 가운데 있는 첫 자리. 있는지 모르면 그 이유를 돌려준다.
+const present = base => {
+  for (let dir = path.resolve(base); ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, "node_modules", "typescript");
+    try { fs.statSync(candidate); return candidate; } catch (e) {
+      if (e.code !== "ENOENT" && e.code !== "ENOTDIR") return `${candidate}: ${firstLine(e)}`;
+    }
+    if (path.dirname(dir) === dir) return null;
+  }
+};
 let ts = null;
+let broken = null;
 for (const base of bases) {
-  try { ts = require(require.resolve("typescript", { paths: [base] })); break; } catch (e) {}
+  let found;
+  try {
+    found = require.resolve("typescript", { paths: [base] });
+  } catch (e) {
+    // 그 자리에 패키지가 없을 때만 다음 자리로 넘어간다. node 는 읽지 못한 package.json 도 없는 것으로 보므로 폴더를 직접 본다.
+    const there = present(base);
+    if (e.code === "MODULE_NOT_FOUND" && firstLine(e) === "Cannot find module 'typescript'" && there === null) continue;
+    broken = there === null ? `${base}: ${firstLine(e)}` : `${there}: ${firstLine(e)}`;
+    break;
+  }
+  try { ts = require(found); } catch (e) { broken = `${found}: ${firstLine(e)}`; }
+  break;
 }
-if (!ts) {
+if (broken) {
+  process.stdout.write(JSON.stringify({ error: "load", message: broken }));
+} else if (!ts) {
   process.stdout.write(JSON.stringify({ error: "missing" }));
 } else {
   const out = {};

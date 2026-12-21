@@ -36,7 +36,7 @@ pub(crate) fn read(bases: &[&Path], files: &[DiskFile]) -> Result<Vec<Result<Sou
             continue;
         };
         let raw = read.remove(name).ok_or_else(|| garbled(&format!("{name} 의 결과가 없다")))?;
-        out.push(facts(raw.get(), &version).unwrap_or_else(|why| Err(unparseable(why))));
+        out.push(facts(raw.get(), &version)?);
     }
     Ok(out)
 }
@@ -53,20 +53,24 @@ fn garbled(why: &dyn std::fmt::Display) -> ScriptToolError {
 fn compile(bases: &[&Path], files: &[&str]) -> Result<(String, Unread), ScriptToolError> {
     let output = run(bases, &Value::from(files).to_string())?;
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        // Python 의 `str.strip()` 은 U+001C~U+001F 도 공백으로 본다.
-        let said: String = stderr
-            .trim_matches(|c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c))
-            .chars()
-            .take(300)
-            .collect();
-        return Err(ScriptToolError::Failed(format!("TypeScript import 를 읽지 못했다: {said}")));
+        return Err(ScriptToolError::Failed(format!(
+            "TypeScript import 를 읽지 못했다: {}",
+            said(&output.stderr)
+        )));
     }
     let mut top: Unread = serde_json::from_slice(&output.stdout).map_err(|e| garbled(&e))?;
-    if top.contains_key("error") {
-        return Err(ScriptToolError::Unavailable(
-            "typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다".into(),
-        ));
+    if let Some(error) = top.get("error") {
+        let error: Value = serde_json::from_str(error.get()).map_err(|e| garbled(&e))?;
+        let message = top.get("message").map(|raw| serde_json::from_str::<String>(raw.get()));
+        return Err(match (error.as_str(), message) {
+            (Some("missing"), None) => ScriptToolError::Unavailable(
+                "typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다".into(),
+            ),
+            (Some("load"), Some(Ok(message))) => {
+                ScriptToolError::Unavailable(format!("typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: {message}"))
+            }
+            _ => garbled(&"error 의 꼴이 약속과 다르다"),
+        });
     }
     let mut part = |key: &str| top.remove(key).ok_or_else(|| garbled(&format!("{key} 가 없다")));
     let (version, read) = (part("version")?, part("files")?);
@@ -74,6 +78,17 @@ fn compile(bases: &[&Path], files: &[&str]) -> Result<(String, Unread), ScriptTo
         serde_json::from_str(version.get()).map_err(|e| garbled(&e))?,
         serde_json::from_str(read.get()).map_err(|e| garbled(&e))?,
     ))
+}
+
+/// 비정상 종료한 node 가 stderr 에 남긴 말. Python 판의 `r.stderr.strip()[:300]` 과 같은 글이 되게 자른다.
+fn said(stderr: &[u8]) -> String {
+    let stderr = String::from_utf8_lossy(stderr).replace("\r\n", "\n").replace('\r', "\n");
+    // Python 의 `str.strip()` 은 U+001C~U+001F 도 공백으로 본다.
+    stderr
+        .trim_matches(|c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c))
+        .chars()
+        .take(300)
+        .collect()
 }
 
 /// `node -e <스크립트> <bases...>` 를 돌리고 stdin 으로 파일 목록을 넘긴다. Python 판과 같은 호출이다.
@@ -105,19 +120,26 @@ fn run(bases: &[&Path], file_list: &str) -> Result<Output, ScriptToolError> {
     output.map_err(|e| failed("의 출력을 받지 못했다", &e))
 }
 
-/// 파일 하나의 결과. 바깥 `Err` 는 결과를 옮기지 못한 이유다.
-fn facts(raw: &str, version: &str) -> Result<Result<SourceFacts, Unparseable>, String> {
-    // Rust 의 문자열은 짝 없는 서로게이트를 담지 못한다. 모듈 이름에 그런 값이 든 파일은 여기서 실패한다.
-    let result: Value = serde_json::from_str(raw)
-        .map_err(|_| "TypeScript 컴파일러의 결과를 옮기지 못했다. 문자열에 짝 없는 서로게이트가 있으면 옮기지 못한다".to_owned())?;
-    let shape = || "TypeScript 컴파일러의 결과가 약속한 꼴이 아니다".to_owned();
+/// 파일 하나의 결과. 결과가 약속한 꼴이 아니면 컴파일러 출력의 오류다(그 파일의 문법 오류가 아니다).
+fn facts(raw: &str, version: &str) -> Result<Result<SourceFacts, Unparseable>, ScriptToolError> {
+    let result: Value = match serde_json::from_str(raw) {
+        Ok(result) => result,
+        // Rust 의 문자열은 짝 없는 서로게이트를 담지 못한다. 모듈 이름에 그런 값이 든 파일만 읽지 못한 것으로 둔다.
+        Err(e) if e.to_string().contains("surrogate") || e.to_string().contains("hex escape") => {
+            return Ok(Err(unparseable(
+                "TypeScript 컴파일러의 결과를 옮기지 못했다. 문자열에 짝 없는 서로게이트가 있으면 옮기지 못한다".into(),
+            )));
+        }
+        Err(e) => return Err(garbled(&e)),
+    };
+    let shape = || garbled(&"한 파일의 결과가 약속한 꼴이 아니다");
     if let Some(error) = result.get("error") {
         let error = error.as_str().ok_or_else(shape)?;
         return Ok(Err(unparseable(format!("파일을 읽을 수 없다: {error}"))));
     }
     let list = |key: &str| result.get(key).and_then(Value::as_array).ok_or_else(shape);
     let line = |value: &Value| value.as_u64().and_then(|line| u32::try_from(line).ok()).ok_or_else(shape);
-    let line_and_text = |pair: &Value| -> Result<(u32, String), String> {
+    let line_and_text = |pair: &Value| -> Result<(u32, String), ScriptToolError> {
         match pair.as_array().map(Vec::as_slice) {
             Some([at, Value::String(text)]) => Ok((line(at)?, text.clone())),
             _ => Err(shape()),
@@ -193,7 +215,7 @@ mod tests {
                 .map(|raw| facts(raw.get(), "6.0.3"))
         };
         assert!(
-            matches!(read("a.ts"), Some(Err(why)) if why.contains("옮기지 못했다")),
+            matches!(read("a.ts"), Some(Ok(Err(Unparseable { message, .. }))) if message.contains("서로게이트")),
             "{:?}",
             read("a.ts")
         );
@@ -201,13 +223,72 @@ mod tests {
     }
 
     #[test]
-    fn a_result_of_another_shape_is_not_read_as_empty() {
+    fn every_kind_of_unpaired_surrogate_fails_only_that_file() {
+        for name in [r"\ud800", r"\udc00", r"\ud800\u0041", r"\ud800\udbff"] {
+            let raw = format!(r#"{{"imports":[[1,"{name}"]],"diagnostics":[],"emptyCatches":[]}}"#);
+            assert!(matches!(facts(&raw, "6.0.3"), Ok(Err(_))), "{name}: {:?}", facts(&raw, "6.0.3"));
+        }
+    }
+
+    /// 14차 리뷰 4번. 형식이 틀린 결과는 그 파일의 문법 오류(A12)가 아니라 컴파일러 출력의 오류다. 부르는 쪽이 파일마다 다시 묻는다.
+    #[test]
+    fn a_result_of_another_shape_is_a_tool_failure_not_a_syntax_error() {
         for raw in [
             r#"{"imports":[]}"#,
             r#"{"imports":[["1","pg"]],"diagnostics":[],"emptyCatches":[]}"#,
+            r#"{"error":3}"#,
             "[]",
         ] {
-            assert!(facts(raw, "6.0.3").is_err(), "{raw}");
+            assert!(
+                matches!(facts(raw, "6.0.3"), Err(ScriptToolError::Failed(_))),
+                "{raw}: {:?}",
+                facts(raw, "6.0.3")
+            );
         }
+    }
+
+    /// 14차 리뷰 5번. Python 의 `text=True` 는 CRLF 와 CR 을 LF 로 바꾼 뒤 300자를 자른다.
+    #[test]
+    fn stderr_is_cut_after_line_endings_become_lf() {
+        let stderr = format!("{}END\r\n", "1234\r\n".repeat(55));
+        let want = format!("{}END", "1234\n".repeat(55));
+        assert_eq!(want, said(stderr.as_bytes()));
+        assert_eq!(300, said("가\r\n".repeat(200).as_bytes()).chars().count());
+        assert_eq!("a\nb", said(b"\r\na\rb\r\n"));
+    }
+
+    fn harness() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..")
+    }
+
+    fn a_ts_file(dir: &Path) -> DiskFile {
+        let path = dir.join("a.ts");
+        std::fs::write(&path, "import x from 'pg';\n").unwrap();
+        core_platform::RawPath::new(path).file_ends().unwrap().here
+    }
+
+    /// 14차 리뷰 1번. 먼저 찾은 typescript 패키지를 불러오지 못하면 다음 자리의 것으로 넘어가지 않고 알린다.
+    #[test]
+    fn a_typescript_package_that_fails_to_load_is_reported_not_skipped() {
+        let broken = tempfile::tempdir().unwrap();
+        let package = broken.path().join("node_modules").join("typescript");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join("package.json"), r#"{"name":"typescript","main":"index.js"}"#).unwrap();
+        std::fs::write(package.join("index.js"), "throw new Error('boom');\n").unwrap();
+        let file = a_ts_file(broken.path());
+        let got = read(&[broken.path(), &harness()], std::slice::from_ref(&file));
+        assert!(
+            matches!(&got, Err(ScriptToolError::Unavailable(why)) if why.contains("불러오지 못해") && why.contains("boom")),
+            "{got:?}"
+        );
+    }
+
+    /// 패키지가 없는 자리는 건너뛰고 다음 자리에서 찾는다.
+    #[test]
+    fn a_place_without_the_package_is_skipped() {
+        let empty = tempfile::tempdir().unwrap();
+        let file = a_ts_file(empty.path());
+        let got = read(&[empty.path(), &harness()], std::slice::from_ref(&file));
+        assert!(matches!(&got, Ok(read) if read.len() == 1 && read[0].is_ok()), "{got:?}");
     }
 }

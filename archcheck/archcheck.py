@@ -360,7 +360,31 @@ def blank_block_comments(text: str) -> str:
 
 
 # TypeScript 컴파일러로 파일을 읽는 스크립트. Rust 판(bcode)이 같은 파일을 실행 파일에 넣어 쓴다. 두 판의 스크립트는 하나다.
-TS_READER = (HARNESS / "crates" / "structure" / "adapter" / "outbound" / "src" / "ts_reader.js").read_text(encoding="utf-8")
+# TypeScript 를 읽을 때 처음 한 번 읽는다. 읽지 못해도 TypeScript 와 무관한 훅은 일한다.
+_ts_reader: str | None = None
+
+
+def ts_reader() -> str:
+    global _ts_reader
+    if _ts_reader is None:
+        path = HARNESS / "crates" / "structure" / "adapter" / "outbound" / "src" / "ts_reader.js"
+        try:
+            _ts_reader = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            raise ToolError(f"TypeScript 컴파일러를 돌릴 스크립트를 읽지 못해 TypeScript 파일을 검사할 수 없다: {e}")
+    return _ts_reader
+
+
+def line_of(value: object) -> int:
+    if type(value) is not int or not 0 <= value < 2**32:
+        raise ValueError("한 파일의 결과가 약속한 꼴이 아니다")
+    return value
+
+
+def text_of(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("한 파일의 결과가 약속한 꼴이 아니다")
+    return value
 
 
 def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
@@ -371,23 +395,44 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
         raise ToolError(cfg.tool_error or "TypeScript 컴파일러를 쓸 수 없다")
     bases = [str(HARNESS), str(cfg.dir), str(root.path)]
     try:
-        r = subprocess.run(["node", "-e", TS_READER, *bases], input=json.dumps([str(p) for p in todo]), capture_output=True, text=True)
+        reader = ts_reader()
+    except ToolError:
+        cfg.typescript_unavailable.add(root.path)
+        raise
+    try:
+        r = subprocess.run(["node", "-e", reader, *bases], input=json.dumps([str(p) for p in todo]), capture_output=True, text=True)
     except OSError:
         cfg.typescript_unavailable.add(root.path)
         raise ToolError("node 를 찾지 못해 TypeScript 파일을 검사할 수 없다. Node.js 를 설치한다")
     if r.returncode != 0:
         raise ToolError(f"TypeScript import 를 읽지 못했다: {r.stderr.strip()[:300]}")
-    data = json.loads(r.stdout)
-    if "error" in data:
-        cfg.typescript_unavailable.add(root.path)
-        raise ToolError("typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다")
-    for f, result in data["files"].items():
-        if "error" in result:
-            cfg.ts_imports[Path(f)] = ([], [(0, f"파일을 읽을 수 없다: {result['error']}")])
-            continue
-        diagnostics = [(line, f"{msg} (TypeScript {data['version']})") for line, msg in result["diagnostics"]]
-        cfg.ts_imports[Path(f)] = ([(line, spec) for line, spec in result["imports"]], diagnostics)
-        cfg.ts_empty_catches[Path(f)] = list(result["emptyCatches"])
+    try:
+        data = json.loads(r.stdout)
+        if "error" in data:
+            error, message = data["error"], data.get("message")
+            if error == "missing" and message is None:
+                reason = "typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다"
+            elif error == "load" and isinstance(message, str):
+                reason = f"typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: {message}"
+            else:
+                raise ValueError("error 의 꼴이 약속과 다르다")
+            cfg.typescript_unavailable.add(root.path)
+            raise ToolError(reason)
+        version = text_of(data["version"])
+        imports, empty_catches = {}, {}
+        for f, result in data["files"].items():
+            if "error" in result:
+                imports[Path(f)] = ([], [(0, f"파일을 읽을 수 없다: {text_of(result['error'])}")])
+                continue
+            diagnostics = [(line_of(line), f"{text_of(msg)} (TypeScript {version})") for line, msg in result["diagnostics"]]
+            imports[Path(f)] = ([(line_of(line), text_of(spec)) for line, spec in result["imports"]], diagnostics)
+            empty_catches[Path(f)] = [line_of(line) for line in result["emptyCatches"]]
+        if any(p not in imports for p in todo):
+            raise ValueError("넘긴 파일의 결과가 없다")
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise ToolError(f"TypeScript 컴파일러의 출력을 읽지 못했다: {e}")
+    cfg.ts_imports.update(imports)
+    cfg.ts_empty_catches.update(empty_catches)
 
 
 def normalize(parts: list[str], spec_parts: tuple[str, ...]) -> tuple[str, ...] | None:
