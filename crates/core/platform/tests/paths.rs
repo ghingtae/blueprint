@@ -48,6 +48,22 @@ fn a_volume_that_ignores_case_gives_the_name_written_on_disk() -> Check {
     Ok(())
 }
 
+/// 23차 리뷰 1번. 8.3 짧은 이름으로 적은 경로는 디스크에 적힌 긴 이름으로 바뀐다. 기대값은 운영체제가 푼 경로(`canonicalize`)다.
+/// GitHub 의 Windows 러너는 임시 폴더 경로에 짧은 이름이 들어 있다(`C:\Users\RUNNER~1\...`). 짧은 이름이 없는 장비에서는 두 값이 처음부터 같다.
+#[cfg(windows)]
+#[test]
+fn a_short_name_gives_the_long_name_written_on_disk() -> Check {
+    let tmp = tempfile::tempdir()?;
+    let file = tmp.path().join("settings.local.json");
+    fs::write(&file, "")?;
+    let by_the_system = fs::canonicalize(&file)?;
+    let long = by_the_system.to_string_lossy();
+    let long = Path::new(long.strip_prefix(r"\\?\").unwrap_or(&long));
+    assert_eq!(long, RawPath::new(&file).file_ends()?.here.as_path());
+    assert_eq!(long.parent(), Some(disk(tmp.path())?.as_path()));
+    Ok(())
+}
+
 #[test]
 fn a_volume_that_ignores_normalization_gives_the_name_written_on_disk() -> Check {
     let tmp = tempfile::tempdir()?;
