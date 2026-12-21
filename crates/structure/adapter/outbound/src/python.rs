@@ -147,7 +147,9 @@ impl Collector<'_> {
         let type_params = match stmt {
             Stmt::Try(node) if node.handlers.is_empty() && !node.orelse.is_empty() => {
                 let body_end = node.body.last().map_or(node.range.start(), Ranged::end);
-                let at_else = self.tokens.iter().find(|t| t.start() >= body_end && t.kind() == TokenKind::Else);
+                // 토큰은 자리 순이다. 본문 끝에서부터 찾는다. 처음부터 훑으면 이런 try 가 되풀이된 파일에서 시간이 제곱으로 든다.
+                let from = self.tokens.partition_point(|t| t.start() < body_end);
+                let at_else = self.tokens.iter().skip(from).find(|t| t.kind() == TokenKind::Else);
                 self.miss(at_else.map_or(body_end, Ranged::start), "except 가 없는 try 에 else 가 있다");
                 None
             }
