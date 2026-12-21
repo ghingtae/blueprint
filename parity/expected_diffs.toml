@@ -1,9 +1,9 @@
 # 두 판(Python, Rust)의 승인된 차이. parity/diff_cli.py 가 읽는다. 형식과 분류는 design/bcode-rust.md 9.3절에 있다.
 # [[diff]] 하나가 기록 하나의 차이와 정확히 맞는다. 맞는 예외가 없는 차이도, 쓰이지 않은 예외도 실패다.
 # fixture 의 check 출력에는 차이가 없다(A11, A12 의 꼬리 정규화 뒤). 아래는 전부 guard 와 post-bash 에서 일부러 다르게 한 자리다.
-# approved 는 false(미승인)이거나 { on = 2026-12-28, by = "이름" } 이다. by 는 아래 approvers 에 있는 이름이어야 한다. 글은 받지 않는다.
+# approved 는 false(미승인)이거나 { on = 2026-12-28, by = "계정" } 이다. by 는 .github/CODEOWNERS 가 이 파일의 주인으로 적은 GitHub 계정이어야 한다. 글은 받지 않는다.
 # 사정은 note 에 적는다. 미승인 예외가 남아 있는 동안 diff_cli.py --unapproved 는 실패한다.
-# 승인은 사람이 approvers 에 이름을 올리고 이 파일의 approved 를 고쳐 적는 것이다.
+# 승인할 수 있는 사람은 이 파일에 적지 않는다. CODEOWNERS 에 "/parity/expected_diffs.toml @계정" 줄이 없으면 아무도 승인할 수 없다.
 #
 # 분류
 #   shell-comment     셸 명령의 # 는 낱말 처음에서만 주석이다. shlex 는 낱말 중간의 # 뒤를 버려 뒤따르는 보호 경로를 놓쳤다. Rust 만 A10.
@@ -14,9 +14,6 @@
 #                     tsc 는 타입과 @import 의 모듈 자리만 읽는다. 설명 글, @example, 내보내는 이름, 템플릿 타입을 닫는 백틱 뒤의 글은 Rust 만 위반.
 #   jsdoc-catch       JSDoc 안의 빈 catch 는 catch [(...)] {} 꼴만 읽는다. tsc 가 빈 것으로 읽는 깨진 catch 는 Python 만 L01. Rust 판이 덜 막는 유일한 분류다.
 #   git-names-exact   git 의 변경 목록을 -z, --full-name 으로 읽는다. Python 판은 git 이 따옴표로 감싼 이름(한글 등)을 파일로 찾지 못해 건너뛰었다. Rust 만 위반.
-
-# 승인할 수 있는 사람. 아직 아무도 승인하지 않았다.
-approvers = []
 
 [[diff]]
 scenario = "hook:guard:bash-hash-inside-word"

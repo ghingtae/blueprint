@@ -25,10 +25,11 @@
 그 시나리오의 [[exit]] 가 양쪽 값을 그대로 적어야 하고, 그 시나리오에 [[diff]] 가 있어야 한다.
 
 [[diff]] 의 approved 는 둘 중 하나다. `false` 면 승인을 기다리는 예외이고, `{ on = 2026-12-28, by = "이름" }` 이면 승인된 예외다.
-on 은 TOML 의 날짜 값이고 by 는 파일 맨 위 approvers 목록에 있는 이름이어야 한다. 글은 받지 않는다. 글에서 승인 여부를 읽으면
-"2026-12-21 pending!" 같은 미룬 기록이 승인으로 읽힌다(4차부터 7차까지의 리뷰가 네 번 찾았다). 사정을 적는 글은 note 에 둔다.
+on 은 TOML 의 날짜 값이고 by 는 .github/CODEOWNERS 가 이 예외 파일의 주인으로 적은 GitHub 계정이어야 한다. 글은 받지 않는다.
+글에서 승인 여부를 읽으면 "2026-12-21 pending!" 같은 미룬 기록이 승인으로 읽힌다(4차부터 7차까지의 리뷰가 네 번 찾았다).
+승인자 목록을 예외 파일에 두고 거기 적힌 말이 이름인지 가리는 것도 같은 일이다(8차 리뷰가 `미승인.` 을 통과시켰다). 사정을 적는 글은 note 에 둔다.
 미승인 예외로 설명되는 차이는 "예외 밖의 차이"는 아니지만 승인된 차이도 아니다. 따로 세어 알리고,
---unapproved 가 그 수로 실패한다. 미승인 예외를 통과로 바꾸는 옵션은 없다. 승인은 사람이 approvers 에 이름을 올리고 approved 를 고쳐 적는 것이다.
+--unapproved 가 그 수로 실패한다. 미승인 예외를 통과로 바꾸는 옵션은 없다. 승인은 파일의 주인이 approved 를 고쳐 적는 것이다.
 종료 코드: 0 예외 밖의 차이도 쓰이지 않은 예외도 없음(--unapproved 에서는 미승인 예외가 없음), 1 있음, 2 비교하지 못함.
 """
 from __future__ import annotations
@@ -422,20 +423,32 @@ def repo_scenarios(sides: Sides, repos: list[Path]) -> list[Scenario]:
 
 
 UNAPPROVED = "미승인"
-# 승인한 사람의 이름이 될 수 없는 말. approvers 목록에 올려도 받지 않는다.
-NOT_A_PERSON = {"미승인", "승인", "미정", "대기", "보류", "approved", "unapproved", "pending", "tbd", "todo", "none", "yes", "ok"}
-PERSON = re.compile(r"[^\W\d_][\w.-]*")
+OWNERS_FILE = HARNESS / ".github" / "CODEOWNERS"
+OWNED = "/parity/expected_diffs.toml"
+# GitHub 계정 이름. 영문자와 숫자, 사이의 하이픈 하나씩, 39자까지다. 팀(@org/team)과 메일 주소는 사람 하나를 가리키지 않아 받지 않는다.
+LOGIN = re.compile(r"@([A-Za-z0-9](?:-?[A-Za-z0-9]){0,38})")
 
 
-def is_person(name: object) -> bool:
-    return isinstance(name, str) and PERSON.fullmatch(name) is not None and name.lower() not in NOT_A_PERSON
+def approvers(owners_file: Path) -> set[str]:
+    """승인할 수 있는 사람. CODEOWNERS 에서 예외 파일의 경로를 그대로 적은 마지막 줄의 GitHub 계정들이다.
+    적힌 말이 사람 이름인지 글의 뜻으로 가리지 않는다. 그 줄이 없거나 파일이 없으면 승인할 수 있는 사람이 없다."""
+    try:
+        lines = owners_file.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return set()
+    owners: list[str] = []
+    for line in lines:
+        fields = line.split("#", 1)[0].split()
+        if fields[:1] == [OWNED]:
+            owners = fields[1:]
+    return {login.group(1) for login in map(LOGIN.fullmatch, owners) if login}
 
 
-def approval_is_well_formed(value: object, approvers: list) -> bool:
-    """approved 는 `false` 이거나 `{ on = 날짜, by = approvers 에 있는 이름 }` 이다. 글과 `true` 는 받지 않는다."""
+def approval_is_well_formed(value: object, may_approve: set[str]) -> bool:
+    """approved 는 `false` 이거나 `{ on = 날짜, by = 예외 파일의 주인 }` 이다. 글과 `true` 는 받지 않는다."""
     if value is False:
         return True
-    return isinstance(value, dict) and value.keys() == {"on", "by"} and type(value["on"]) is date and value["by"] in approvers
+    return isinstance(value, dict) and value.keys() == {"on", "by"} and type(value["on"]) is date and isinstance(value["by"], str) and value["by"] in may_approve
 
 
 def is_approved(diff: dict) -> bool:
@@ -456,24 +469,22 @@ def standing(diffs: list[dict], exits: list[dict], used: set[int], before: set[i
     return "승인" if all(is_approved(d) for d in new) else UNAPPROVED
 
 
-def load_expected(path: Path) -> tuple[list[dict], list[dict]]:
+def load_expected(path: Path, owners_file: Path = OWNERS_FILE) -> tuple[list[dict], list[dict]]:
     if not path.is_file():
         stop(f"승인된 차이 목록이 없다: {path}")
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         stop(f"{path.name} 를 읽을 수 없다: {e}")
-    diffs, exits, approvers = data.get("diff", []), data.get("exit", []), data.get("approvers", [])
-    if not isinstance(approvers, list) or not all(is_person(name) for name in approvers):
-        stop(f"{path.name} 의 approvers 는 승인할 수 있는 사람의 이름 목록이다: {approvers}")
+    diffs, exits, may_approve = data.get("diff", []), data.get("exit", []), approvers(owners_file)
     for d in diffs:
         missing = {"scenario", "side", "rule", "file", "detail", "class", "approved"} - d.keys()
         if missing or d["side"] not in ("rust-only", "python-only", "changed") or d["class"] not in CLASSES:
             stop(f"{path.name} 의 [[diff]] 가 형식에 맞지 않는다(빠진 키 {sorted(missing)}, side 와 class 를 확인한다): {d}")
         if d["side"] == "changed" and not {"python_line", "rust_line"} <= d.keys() or d["side"] != "changed" and "line" not in d:
             stop(f"{path.name} 의 [[diff]] 에 줄이 없다. changed 는 python_line 과 rust_line, 그 밖은 line 이다: {d}")
-        if not approval_is_well_formed(d["approved"], approvers) or not isinstance(d.get("note", ""), str):
-            stop(f'{path.name} 의 [[diff]] 의 approved 는 false 이거나 {{ on = 2026-12-28, by = "이름" }} 이다. on 은 날짜 값, by 는 approvers 에 있는 이름이다. 사정은 note 에 글로 적는다: {d}')
+        if not approval_is_well_formed(d["approved"], may_approve) or not isinstance(d.get("note", ""), str):
+            stop(f'{path.name} 의 [[diff]] 의 approved 는 false 이거나 {{ on = 2026-12-28, by = "계정" }} 이다. on 은 날짜 값, by 는 {owners_file.name} 의 "{OWNED} @계정" 줄에 적힌 GitHub 계정이다(지금 {sorted(may_approve)}). 사정은 note 에 글로 적는다: {d}')
     for e in exits:
         if {"scenario", "python", "rust", "because"} - e.keys() or not e["because"] or not set(e["because"]) <= CLASSES:
             stop(f"{path.name} 의 [[exit]] 가 형식에 맞지 않는다: {e}")
@@ -562,7 +573,7 @@ def main() -> int:
         waiting = unapproved(load_expected(a.expected)[0])
         for d in waiting:
             print(f"미승인 예외 {d['scenario']}: {d['side']} [{d['rule']}] {d['file']} ({d['class']})")
-        print(f"미승인 예외 {len(waiting)}건. 사람이 승인하면 approvers 에 이름을 올리고 approved 를 {{ on = 날짜, by = \"이름\" }} 으로 고쳐 적는다.")
+        print(f"미승인 예외 {len(waiting)}건. 승인하면 .github/CODEOWNERS 의 \"{OWNED} @계정\" 줄에 적힌 사람이 approved 를 {{ on = 날짜, by = \"계정\" }} 으로 고쳐 적는다.")
         return 1 if waiting else 0
     if not a.bin.is_file():
         stop(f"비교할 실행 파일이 없다: {a.bin}. 먼저 cargo build -p bcode 를 돌린다")
