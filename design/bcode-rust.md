@@ -616,7 +616,7 @@ fixture 폴더는 23개다(검사 제외 폴더 계약을 확인하는 `python_s
 - 초판은 rustpython-parser 가 `import doctest` 를 "조용히 빠뜨렸다"고 적고 탈락 사유로 들었다. 파서의 결함이 아니었다. 시제품의 방문자가 `match` 문의 `case` 본문을 돌지 않았다(rustpython-ast 0.4.0 의 `generic_visit_match_case` 가 빈 함수다). 방문자를 고치니 import 목록 차이가 0이 됐다(지적 10). 남은 탈락 사유는 대상 버전을 지정할 수 없다는 것과 Python 3.15 문법을 읽지 못해 정상 파일 70개를 오류로 본다는 것이다.
 - 초판은 `ruff_python_parser` 가 crates.io 에 없어 git 의존으로 받는다고 적었다. 틀렸다(지적 23). crates.io 에 0.0.25 가 있고 설명은 "internal component crate of Ruff" 다(실측, `cargo search`). 시제품을 crates.io 판(`=0.0.25`)으로 바꿔 다시 쟀고 숫자는 같다. 320 MB git 체크아웃은 필요 없다. 내부 crate 라 API 약속이 없다는 점은 그대로다. 버전을 `=` 로 고정하고 올릴 때마다 `compare.py --expect` 를 돌린다.
 
-ruff 가 표준 라이브러리에서 다르게 본 파일 하나는 `test_lazy_import/data/badsyntax/lazy_future_import.py` 다. CPython 은 `lazy from __future__ import` 를 오류로 보고 ruff 는 통과시킨다. 일부러 만든 잘못된 문법 자료다.
+ruff 가 표준 라이브러리에서 다르게 본 파일 하나는 `test_lazy_import/data/badsyntax/lazy_future_import.py` 다. CPython 은 `lazy from __future__ import` 를 오류로 보고 ruff 는 통과시킨다. 일부러 만든 잘못된 문법 자료다. 23차 리뷰 뒤 Rust 판이 이 문법을 스스로 거절해 이 차이는 없어졌다(부록 W).
 
 대상 버전을 준 결과다. 기준은 CPython 3.15 의 `ast.parse(feature_version=...)` 다.
 
@@ -1002,8 +1002,8 @@ rust = [
 | `toml-newer` | TOML 1.1 문법을 쓴 설정이나 `Cargo.toml` 을 Rust 판만 읽는다. Python 3.11~3.14 의 `tomllib` 은 TOML 1.0 이고 3.15 는 1.1 을 읽는다(실측. 3.15.0 이 인라인 표의 끝 쉼표를 받는다). 동등성 비교는 3.15.0 을 고정하므로 이 분류는 비교에 나오지 않는다. 3.14 이하에서는 Python 판이 그런 설정을 깨진 것으로 보고 guard 가 모든 편집을 A09 로 막았다. Rust 판은 설정을 읽으므로 `generated` 에 걸리는 파일만 막는다(4차 리뷰 4번, 기각. 부록 E) | Python 만 A11, A12, A09 | 7.7절 |
 | `a12-wording` | Python 파일의 A12 "구문을 해석하지 못했다: " 뒤 문장을 Python 판은 `ast` 가, Rust 판은 ruff 나 bcode 가 짓는다. 파일과 줄은 같다. 괄호 한도를 넘는 파일(옛 `depth-limit`. CPython 과 같은 한도 200겹, 들여쓰기 100단)도 이것이다. TypeScript 에는 이 차이가 없다 | 문구만 바뀜 | 7.2절, 7.5절 |
 | `os-error-wording` | `new-service` 가 되돌린 뒤 붙이는 원인을 Python 판은 운영체제의 오류 문장(`[Errno 20] Not a directory: …`)으로, Rust 판은 자기 문장으로 적는다 | 문구만 바뀜 | 8절 |
-| `stdlib-table` | 표준 라이브러리 표가 바이너리에 고정된다 | 바뀜 | 4.3절 |
-| `shell-comment` | guard 가 셸 명령의 `#` 를 낱말 처음에서만 주석으로 본다. shlex 가 `#` 뒤를 버려 놓치던 낱말을 본다 | Rust 만 A10 | 4.5절 |
+| `stdlib-table` | 표준 라이브러리 표가 바이너리에 고정된다. 대상 버전(`python = "3.x"`)보다 뒤에 들어온 모듈은 표준이 아니다(23차 리뷰 뒤) | 바뀜. 뒤의 것은 Rust 만 A08 | 4.3절, 부록 W |
+| `shell-comment` | guard 가 셸 명령의 `#` 를 낱말 처음에서만 주석으로 본다. shlex 가 `#` 뒤를 버려 놓치던 낱말을 본다. 주석 안의 글도 낱말로 판정한다(23차 리뷰 뒤) | Rust 만 A10 | 4.5절, 부록 W |
 | `shell-operator` | guard 가 셸 낱말을 따옴표 밖의 연산자에서 끝낸다. `true;cat<.claude/settings.json` 의 경로가 낱말로 드러난다 | Rust 만 A10 | 4.5절 |
 | `guard-path-spelling` | guard 가 셸 낱말의 경로 표기를 정리한 꼴로도 판정한다(`.claude/./settings.json`) | Rust 만 A10 | 4.5절 |
 | `guard-case-fold` | guard 의 패턴 일치가 어느 운영체제에서나 대소문자를 접은 것과 구분자를 한쪽으로 모은 것(`\` 를 `/` 로, `/` 를 `\` 로)도 본다 | Rust 만 A10, A09 | 4.5절, 열린 결정 11 |
@@ -1154,7 +1154,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 11. **guard 의 패턴 일치에서 대소문자(4.1절, 4.5절).** guard 를 옮기며 기본값을 정했다. 어느 운영체제에서나 접는다. Python 판은 Windows 에서만 접었으므로 macOS 와 Linux 에서는 Rust 판이 더 막는다(`.ENV`, `KEY.PEM`). 대안은 Python 판처럼 Windows 에서만 접는 것이다. 그러면 macOS 의 기본 볼륨에서 `cat .ENV` 가 `.env` 를 읽는 구멍이 남는다. 대소문자를 구분하는 Linux 볼륨에서 이름이 `.ENV` 인 다른 파일을 막는 것이 비용이다. 사용자가 다르게 정하면 `guard-domain` 의 `matches` 한 함수를 바꾸면 된다.
 12. **`new-service` 의 `--org` 기본값.** `ghingtae` 로 했다(blueprint 가 공개된 조직). 다른 조직이 자기 포크를 쓰면 `--org` 를 준다. Python 판은 필수였다.
 13. **`bcode version` 은 작업 폴더가 깨끗했는지 말하지 않는다.** 빌드한 커밋만 담는다. 커밋하지 않은 변경이 있는 채로 빌드한 실행 파일도 그 커밋을 말한다. 배포는 CI 가 태그를 checkout 해 빌드하므로 문제가 없고, 개발 빌드에서만 어긋날 수 있다. `-dirty` 표시를 붙일지는 정하지 않았다.
-14. **미승인 예외 열한 항목의 승인(9.3절).** 20차 리뷰 뒤 예외는 시나리오 하나에 `[[diff]]` 하나다. 열한 시나리오, 일곱 분류다. 일부러 다르게 한 다섯 시나리오의 다섯 분류(`shell-comment`, `shell-operator`, `guard-path-spelling`, `guard-case-fold`, `git-names-exact`)와, 바이트 비교로 바꾸며 잘라 비교하던 자리에서 옮겨 온 여섯 시나리오의 두 분류(`a12-wording`, `os-error-wording`. 문구만 다르고 종료 코드와 위반 자리는 같다)다. `surrogate-refused` 는 17차 리뷰 뒤 Python 판도 그 파일을 A12 로 두어 없어졌다. 2026-12-22 에 TypeScript 를 컴파일러로 읽으면서 일곱 분류(`jsdoc-superset`, `jsdoc-catch`, `jsdoc-once`, `escaped-name-refused`, `jsdoc-too-long`, `text-superset`, `oxc-looser`)가 없어졌다. Rust 판이 덜 막는 분류는 이제 없다. 다섯 모두 Rust 판이 더 막거나 더 검사하는 쪽이다. 승인은 `approved` 를 `{ on = 날짜, by = "GitHub 계정" }` 으로 고쳐 적는 것이다. `diff_cli.py` 는 그 형식만 보고, 적힌 계정이 승인할 자격이 있는지는 보지 않는다(10차 리뷰 뒤. 9.3절). **승인의 통제는 사용자가 GitHub 에 두어야 한다.** `.github/CODEOWNERS` 에 `/parity/ @계정` 과 `/.github/ @계정` 을 두고, main 의 브랜치 보호 규칙에서 "Require a pull request before merging" 과 "Require review from Code Owners" 를 켠다. CODEOWNERS 의 해석은 GitHub 이 한다. 지금 이 레포에는 둘 다 없고, 누가 주인인지는 사용자가 정할 일이라 이 작업에서 파일을 만들지 않았다. 둘이 없는 동안에는 main 에 쓸 수 있는 사람이면 누구나 `approved` 를 고쳐 적을 수 있다. 승인 전까지 CI 의 "미승인 예외 수" 단계가 실패하고, 그것이 정상이다. 받아들이지 않을 분류가 있으면 그 동작을 Python 판과 같게 되돌리고 시나리오의 예외를 지운다.
+14. **미승인 예외 열네 항목의 승인(9.3절).** 23차 리뷰 뒤 셋이 늘었다(부록 W. `hook:guard:bash-comment`, `hook:guard:bash-hash-inside-parameter-default`, `cli:python-module-newer-than-the-target`). 아래의 열한 항목 설명은 그 전의 것이다. 20차 리뷰 뒤 예외는 시나리오 하나에 `[[diff]]` 하나다. 열한 시나리오, 일곱 분류다. 일부러 다르게 한 다섯 시나리오의 다섯 분류(`shell-comment`, `shell-operator`, `guard-path-spelling`, `guard-case-fold`, `git-names-exact`)와, 바이트 비교로 바꾸며 잘라 비교하던 자리에서 옮겨 온 여섯 시나리오의 두 분류(`a12-wording`, `os-error-wording`. 문구만 다르고 종료 코드와 위반 자리는 같다)다. `surrogate-refused` 는 17차 리뷰 뒤 Python 판도 그 파일을 A12 로 두어 없어졌다. 2026-12-22 에 TypeScript 를 컴파일러로 읽으면서 일곱 분류(`jsdoc-superset`, `jsdoc-catch`, `jsdoc-once`, `escaped-name-refused`, `jsdoc-too-long`, `text-superset`, `oxc-looser`)가 없어졌다. Rust 판이 덜 막는 분류는 이제 없다. 다섯 모두 Rust 판이 더 막거나 더 검사하는 쪽이다. 승인은 `approved` 를 `{ on = 날짜, by = "GitHub 계정" }` 으로 고쳐 적는 것이다. `diff_cli.py` 는 그 형식만 보고, 적힌 계정이 승인할 자격이 있는지는 보지 않는다(10차 리뷰 뒤. 9.3절). **승인의 통제는 사용자가 GitHub 에 두어야 한다.** `.github/CODEOWNERS` 에 `/parity/ @계정` 과 `/.github/ @계정` 을 두고, main 의 브랜치 보호 규칙에서 "Require a pull request before merging" 과 "Require review from Code Owners" 를 켠다. CODEOWNERS 의 해석은 GitHub 이 한다. 지금 이 레포에는 둘 다 없고, 누가 주인인지는 사용자가 정할 일이라 이 작업에서 파일을 만들지 않았다. 둘이 없는 동안에는 main 에 쓸 수 있는 사람이면 누구나 `approved` 를 고쳐 적을 수 있다. 승인 전까지 CI 의 "미승인 예외 수" 단계가 실패하고, 그것이 정상이다. 받아들이지 않을 분류가 있으면 그 동작을 Python 판과 같게 되돌리고 시나리오의 예외를 지운다.
 15. **TOML 1.1 로 적은 설정에서의 guard(9.3절 `toml-newer`, 부록 E 4번).** Python 3.11~3.14 의 Python 판은 그런 `archcheck.toml` 을 깨진 것으로 보고 설정 파일을 뺀 모든 편집을 막았다. Rust 판은 설정을 읽고 `generated` 에 걸리는 파일만 막는다. 기본값은 지금대로 두는 것이다. 막던 이유가 "설정을 읽지 못해 생성 파일인지 알 수 없다"였고 Rust 판은 알 수 있기 때문이다. 대안은 TOML 1.0 에 없는 문법을 따로 찾아 설정을 깨진 것으로 보는 것이다. `toml` crate 에는 1.0 만 받는 방식이 없어 직접 써야 한다.
 16. **`new-service` 는 링크인 중간 폴더를 거쳐 만들지 않는다(4.5절).** Python 판은 따라갔다. 기본값은 따라가지 않는 것이다. `.github` 나 소스 루트를 레포 안의 다른 폴더로 링크해 둔 레포에서는 `new-service` 가 실패하고 이유를 말한다. 그런 레포를 받아야 하면 "링크의 대상이 만들 폴더 안에 있을 때만 따라간다"로 바꿀 수 있다.
 17. **JSDoc 의 문법 오류를 모든 `/**` 주석에서 본다.** 대체됐다(2026-12-22). tsc 가 읽는 주석만 읽는다(7.3절).
@@ -1736,3 +1736,48 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 - `work` 의 두 단계 위(`../../`)는 여러 `new-service` 시나리오가 함께 쓰는 `sandbox/new-service` 다. 그보다 위에 쓰는 생성물은 여전히 보지 못한다. 지금 두 판이 그렇게 쓴다는 증거는 없다(추정).
 - 비교기가 끝날 때 임시 폴더를 지우지 못하면(앞 판이 남긴 권한) `TemporaryDirectory` 의 정리에서 traceback 이 날 수 있다. 판 사이의 정리와 달리 판정 뒤의 일이라 결과를 가리지는 않는다(추정. 재현하지 않았다).
 - CI 의 python 작업에 3.11 을 더한 것은 러너에서 돌려 보지 않았다. 이 장비에서 3.11.17 로 같은 명령을 돌린 결과만 있다.
+
+## 부록 W. 23차 독립 리뷰 지적 10건 처리
+
+대상은 55ff08a 이다. 리뷰는 Codex(GPT)가 병합 전 브랜치 전체를 보았고 판정은 병합 보류였다. 열 건 모두 제품 코드이고 모두 받아들였다. 기각은 없다. 방침은 두 가지다. 흉내로 덧대지 않고 놓칠 수 있는 꼴을 통째로 막는다. Python 판보다 덜 막지 않는다.
+
+| # | 지적 | Python 판 | 처리 | 확인 |
+|---|---|---|---|---|
+| 1 | Windows 의 8.3 짧은 이름으로 접근하면 보호(A10), 생성 파일, 소스 루트 판정이 풀린다 | `Path.resolve` 가 긴 이름으로 바꾼다. 막는다 | 고침. 있는 이름인데 폴더 목록에 없으면 같은 파일인 항목의 이름을 쓴다(`resolve::pick`). 끝의 점과 공백처럼 운영체제가 같은 파일로 여는 다른 표기도 같은 길로 풀린다. 같은 파일인 이름이 여럿이면(하드 링크) 고르지 않고 오류다. `unsafe` 와 새 crate 는 쓰지 않았다(`same-file`) | 고르는 규칙은 순수 함수 테스트 둘(`resolve::tests`). Windows 의 동작은 `a_short_name_gives_the_long_name_written_on_disk`(windows 전용. 기대값은 `canonicalize`)가 보는데 macOS 에서는 돌리지 못했다. Windows 대상 clippy 는 통과한다 |
+| 2 | git 이 경고와 함께 불완전한 변경 목록을 돌려주면 post-bash 가 그 안의 새 파일을 검사하지 않는다 | stderr 를 보지 않는다. 같은 놓침 | 고침. stderr 에 무엇이든 남긴 실행은 모른다고 답한다. 부르는 쪽이 레포 전체를 검사한다 | `post_bash_checks_the_whole_repo_when_git_warns_about_its_list`(가짜 git 이 경고를 남기고 0 으로 끝난다. 수정 전에는 0 으로 통과했다). `ulimit -n 8` 에서 release 바이너리가 깊은 폴더의 새 파일을 A08 로 막는다(실측) |
+| 3 | PowerShell 블록 주석 뒤의 보호 파일 접근을 놓친다 | PowerShell 명령을 판정하지 않는다 | 고침. `<#` 부터 `#>` 까지를 블록 주석으로 읽는다. 두 셸 모두 주석 안의 글을 공백, 연산자, 따옴표에서 갈라 낱말로 낸다. 어디가 주석인지를 셸과 다르게 읽어도 뒤의 경로를 놓치지 않는다. POSIX 에도 같은 꼴이 있었다(`cat ${x:-;#} .env`. Python 판도 놓친다) | `shell::tests` 의 사례, `guard_judges_powershell_commands_too`, `guard_judges_the_words_of_a_comment_too`. `fuzz_guard.py` 에서 Python 판만 막은 것 0 |
+| 4 | 받은 산출물이 올린 것과 달라도 출처 증명을 붙일 수 있다 | 해당 없음 | 고침. 빌드 작업이 파일의 SHA-256 을 작업 출력으로 남기고, publish 가 받은 일곱 파일을 그 값과 대조한 뒤에만 증명을 만든다. reproduce 도 같은 해시와 견준다 | `tests/test_release_workflow.py` 의 `Integrity` 넷. 대조 단계의 스크립트를 뽑아 다른 파일, 빠진 파일, 섞인 파일, 빈 해시에서 실패하는지 돌린다 |
+| 5 | Python 3.15 의 표준 라이브러리 표를 이전 대상 버전에도 써서 A08, A04 를 놓친다 | 돌리는 Python 의 표를 쓴다. 3.11 로 돌리면 막는다 | 고침. 버전마다 들어온 이름의 표(`PYTHON_STDLIB_ADDED`)를 두고 대상 버전이 그보다 낮으면 표준이 아니다. 3.10 부터는 각 버전의 `sys.stdlib_module_names` 를 견줘 얻었다(실측. 3.10.22, 3.11.17, 3.12.15, 3.13.16, 3.14.8, 3.15.0). 3.9 의 것은 3.8.20 과 3.9.6 의 `find_spec` 로 얻었다 | `a_module_added_to_the_standard_library_is_external_before_that_version`(리뷰의 `profiling` 과 A04 포함). 시나리오 `cli:python-module-newer-than-the-target` |
+| 6 | 대상 버전을 생략하면 이미 제거된 문법의 오류까지 버린다 | `ast.parse` 기본. 막는다 | 고침. 버전이 없으면 해석기가 아는 가장 새 문법(3.15)으로 읽고 오류를 버리지 않는다. 대상 3.7 에서도 3.8 에 없어진 문법은 오류다 | `without_a_target_version_the_newest_grammar_is_used` |
+| 7 | except 없는 try-else-finally 를 정상으로 읽는다 | 막는다 | 고침. 해석한 뒤 구문 나무에서 거절한다. 줄은 `else` 의 줄이다 | `a_try_with_else_needs_an_except` |
+| 8 | BOM 이 두 번 붙은 설정을 정상으로 읽는다 | `utf-8-sig` 가 하나만 떼고 tomllib 이 거절한다 | 고침. 읽은 뒤에도 BOM 이 남은 글은 archcheck.toml, guard 의 generated 읽기, Cargo.toml 에서 오류다. Python 소스도 같은 꼴이었다(ruff 의 렉서가 BOM 을 한 번 더 뗀다) | `a_byte_order_mark_left_after_reading_is_an_error`, guard-outbound 와 python.rs 의 사례. 시나리오 `hook:guard:config-with-two-boms` 는 두 판이 바이트까지 같다 |
+| 9 | new-service 되돌리기가 다른 작업자가 제자리에서 저장한 변경까지 지운다 | 경로만 보고 지운다. 같은 손실 | 고침. 쓰려던 내용을 적어 두고, 파일에 든 것이 그 내용(쓰다 실패했으면 그 앞부분)이 아니면 지우지 않고 남았다고 알린다 | `undo_leaves_a_file_that_someone_else_saved_over_in_place`, `undo_removes_a_file_that_holds_only_the_start_of_what_was_being_written` |
+| 10 | 태그를 민 뒤 Release 가 실패하면 같은 버전의 재시도가 막힌다 | 해당 없음 | 고침. 배포 커밋의 날짜를 소스 커밋의 것으로 고정해 같은 산출물에서 같은 커밋이 나온다. Release 는 초안으로 만들어 채운 뒤 공개한다. publish 작업만 다시 돌리면(Re-run failed jobs) 멈춘 자리부터 잇는다. 전체를 다시 돌리면 실행 파일이 달라지므로 preflight 가 그대로 막고 이 길을 안내한다 | `Retry` 다섯. 커밋 단계를 두 번 돌려 같은 해시가 나오는지, Release 가 없을 때·초안일 때·공개됐을 때 부르는 명령을 가짜 `gh` 로 본다 |
+
+2, 3, 4, 5, 6, 7, 8, 9, 10번은 테스트를 먼저 넣어 수정 전 코드에서 실패하는 것을 보고 고쳤다(실측). 1번은 이 장비에서 실패를 재현할 수 없어 리뷰의 근거(코드와 문서 대조)로 받아들였다.
+
+**같은 부류를 더 찾았다.** 6번과 7번은 ruff 의 해석기가 받아들이고 CPython 이 거절하는 문법이다. 해석기의 시험 자료(`ruff_python_parser` 의 `resources/`, `.py` 575개)를 두 판에 넣어 Python 판만 거절하는 파일을 모두 찾았다(실측). 리뷰의 둘 외에 넷이 더 나왔고 모두 고쳤다.
+
+| 문법 | 조건 | 처리 |
+|---|---|---|
+| `;` 로 끝난 줄 뒤의 `match` 문 | 대상 3.10 미만 | 구문 나무의 `match` 문을 버전과 견준다 |
+| `*Ts = int`, `**P = int`(타입 매개변수 기본값) | 대상 3.13 미만 | 기본값이 있는 타입 매개변수를 버전과 견준다 |
+| `lazy from __future__ import` | 3.15 | 거절한다. 표준 라이브러리 표의 `lazy_future_import.py` 예외가 없어졌다 |
+| `f((a)=1)` | 대상 3.7 | 3.15 문법으로 한 번 더 읽어 이 오류만 가져온다 |
+
+고친 뒤 그 자료에서 Python 판만 거절하는 파일은 버전 없음과 3.7~3.15 의 열 묶음 모두 0 이다(실측). `compare.py --not-looser` 와 CI 의 parity 단계가 이것을 계속 본다. 해석기를 올리면 새 놓침이 여기서 드러난다.
+
+**Python 판 대비.** 열 건 모두 같거나 더 엄격하다. 더 엄격해져 새로 생긴 차이는 셋이고 `expected_diffs.toml` 에 미승인으로 올렸다. `hook:guard:bash-comment`(주석에 보호 경로를 적은 명령. 전에는 두 판 모두 통과였다), `hook:guard:bash-hash-inside-parameter-default`(`shell-comment`), `cli:python-module-newer-than-the-target`(`stdlib-table`)이다. 3층 비교는 macOS 에서 284개 시나리오, 같다 270, 예외 밖의 차이 0, 쓰이지 않은 예외 0, 미승인 예외로만 설명되는 것 14 다(실측).
+
+**CI 의 실패 하나.** `tests/test_diff_cli.py` 의 `test_a_path_that_is_not_utf8_reaches_both_sides_as_bytes` 가 Linux 에서만 실패했다. 테스트가 이벤트 경로로 `/tmp/\xff` 를 쓰고 시나리오의 임시 폴더로 시스템 임시 폴더(Linux 는 `/tmp`)를 넘겨, 출력 속 `/tmp` 가 `<TMP>` 로 바뀌었다. 치환 규칙의 결함이 아니다. 실제 시나리오는 `mkdtemp` 가 만든 폴더만 넘긴다. 테스트가 임시 폴더와 겹칠 수 없는 경로를 쓰게 고쳤다. Linux 에서 돌려 보지는 못했다.
+
+**남은 위험.**
+
+- Windows 에서는 아무것도 돌리지 못했다. 1번의 동작, 9번이 파일을 읽기와 쓰기로 여는 것, 3번의 PowerShell 판정은 Windows 대상 clippy 와 macOS 의 테스트까지만 확인했다. GitHub 의 Windows 러너는 임시 폴더 경로에 짧은 이름(`RUNNER~1`)이 들어 있어, 1번 뒤에는 디스크 표기 경로가 긴 이름으로 바뀐다. 임시 폴더의 글자 그대로와 출력을 견주는 테스트가 있으면 거기서 깨질 수 있다(추정).
+- 1번은 폴더 목록에 없는 이름마다 그 폴더의 항목을 하나씩 같은 파일인지 묻는다. 항목이 아주 많은 폴더에서 짧은 이름으로 물으면 느리다(추정. 재지 않았다).
+- 2번 뒤에는 git 이 해롭지 않은 경고를 남겨도 레포 전체를 검사한다. Windows 의 줄 끝 경고(`LF will be replaced by CRLF`)가 `git diff --name-only` 에서도 나온다면 그 레포의 post-bash 는 늘 전체 검사다(추정. 느려질 뿐 놓치지 않는다).
+- 3번 뒤에는 주석에 보호 파일 이름을 적은 명령이 막힌다(`ls # .env 는 건드리지 않는다`). 의도한 것이지만 사용자가 승인할 차이다.
+- 5번의 표에 3.8 에 들어온 이름은 없다. 3.7 을 이 장비에 깔 수 없었다. 대상이 3.7 인 루트에서 그 이름들은 Python 판(3.15 로 돌린 것)과 같이 표준으로 본다.
+- 6, 7번의 목록은 해석기의 시험 자료에서 나온 것이다. 그 자료가 다루지 않는 문법의 놓침은 여전히 있을 수 있다(추정).
+- 9번은 내용을 확인한 뒤 지우기 전에 저장된 것을 가리지 못한다. 확인과 지우기를 한 번에 하는 호출이 운영체제에 없다.
+- `release.yml` 은 여전히 한 번도 돌리지 않은 초안이다. 행렬 작업의 출력으로 해시를 넘기는 것, 초안 Release 를 `gh release view` 가 찾는 것은 돌려 보지 않았다(추정). 3단계의 시험판 태그에서 확인한다.
