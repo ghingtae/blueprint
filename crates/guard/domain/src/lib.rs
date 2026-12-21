@@ -66,13 +66,19 @@ pub enum Generated {
 /// - 구분자를 한쪽으로 모아서. Windows 의 `fnmatch` 는 패턴과 경로의 `/` 를 `\` 로 바꾸고 접어서 견준다(`ntpath.normcase`).
 ///   `[0-_]` 처럼 `\` 는 품고 `/` 는 품지 않는 글자 범위가 있으므로 `\` 쪽으로 모은 것이 Windows 의 판정이다.
 ///   `/` 쪽으로 모은 것은 `\` 로 적은 패턴을 Windows 밖에서도 지키려고 함께 본다.
+///
+/// `**/` 로 시작하는 패턴은 그 앞부분을 뗀 것도 같은 세 가지로 견준다. Python 판이 뗀 패턴을 `fnmatch` 에 다시 넘기기 때문이다.
+/// 구분자를 바꾼 뒤에는 `**\` 가 되어 떼어지지 않으므로 여기서 먼저 뗀다.
 fn matches(pattern: &str, path: &str) -> bool {
     let either_case = |pattern: &str, path: &str| {
         Pattern::new(pattern).matches(path) || Pattern::new(&pattern.to_lowercase()).matches(&path.to_lowercase())
     };
-    either_case(pattern, path)
-        || either_case(&pattern.replace('\\', "/"), &path.replace('\\', "/"))
-        || either_case(&pattern.replace('/', "\\"), &path.replace('/', "\\"))
+    let any_separator = |pattern: &str| {
+        either_case(pattern, path)
+            || either_case(&pattern.replace('\\', "/"), &path.replace('\\', "/"))
+            || either_case(&pattern.replace('/', "\\"), &path.replace('/', "\\"))
+    };
+    any_separator(pattern) || pattern.strip_prefix("**/").is_some_and(any_separator)
 }
 
 fn any_matches(patterns: &[impl AsRef<str>], path: &str) -> bool {

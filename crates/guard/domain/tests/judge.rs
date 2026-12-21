@@ -224,3 +224,12 @@ fn a_generated_pattern_that_matches_only_with_backslash_separators_still_protect
     assert_eq!(vec![RuleId::A09], rules(&file(Access::Edit, "SRC/Generated/A.ts", generated())));
     assert!(rules(&file(Access::Edit, "src/other/a.ts", generated())).is_empty());
 }
+
+/// 6차 리뷰 4번. Python 판은 `**/` 를 뗀 패턴도 Windows 의 `fnmatch` 로 견준다. 구분자를 바꾸기 전에 떼야 한다.
+#[test]
+fn the_prefix_is_dropped_before_the_separators_are_unified() {
+    let generated = || Generated::Known(vec!["**/src[0-_]generated/*.ts".to_owned()]);
+    assert_eq!(vec![RuleId::A09], rules(&file(Access::Edit, "src/generated/a.ts", generated())));
+    assert_eq!(vec![RuleId::A09], rules(&file(Access::Edit, "pkg/src/generated/a.ts", generated())));
+    assert!(rules(&file(Access::Edit, "src/other/a.ts", generated())).is_empty());
+}
