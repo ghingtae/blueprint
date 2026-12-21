@@ -9,8 +9,10 @@
 명령은 보호 경로, 연산자, 따옴표, 주석 글자, 경로 조각을 무작위로 이어 붙여 만든다. diff_cli.py 의 시나리오는 손으로 고른 명령이고,
 이 스크립트는 고르지 않은 명령에서 같은 방향(놓침 0)을 확인한다. Rust 만 막는 명령은 실패가 아니다. 그 방향의 차이는 expected_diffs.toml 이 다룬다.
 패턴도 같은 방향으로 본다. 문자 범위(`[z-a!]`)가 든 무작위 패턴을 archcheck.toml 의 generated 에 적고 파일을 고치는 Edit 훅을 두 판에 넣는다.
-패턴 일치는 CPython 의 fnmatch 가 기준이고 Rust 판은 그 변환을 따라 적었다(8차 리뷰 10번이 뒤집힌 범위 뒤의 `!` 에서 어긋난 것을 찾았다).
-종료 코드: 0 Python 판이 막고 Rust 판이 놓친 것이 없음, 1 있음, 2 돌리지 못함.
+패턴 일치는 CPython 의 fnmatch 가 기준이고 Rust 판은 그 변환을 따라 적었다(8차 리뷰 10번이 뒤집힌 범위 뒤의 `!` 에서,
+9차 리뷰 10번이 그 `!` 뒤의 `-` 에서 어긋난 것을 찾았다. 뒤의 것은 Rust 판만 막는 쪽이라 "Rust 만 막음"의 수로 보인다).
+패턴은 반대 방향도 본다. 대문자가 없는 패턴과 파일 이름에서는 대소문자 접기가 끼어들지 않으므로 Rust 판만 막는 것도 실패다.
+종료 코드: 0 Python 판이 막고 Rust 판이 놓친 것도, 대문자 없는 패턴에서 Rust 판만 막은 것도 없음, 1 있음, 2 돌리지 못함.
 """
 from __future__ import annotations
 
@@ -30,7 +32,7 @@ ATOMS = [
     '""', "''", "\x1c", "\x1f", "\u00a0", "<<EOF\n",
 ]
 # 문자 범위 안의 조각. 부정, 범위, 뒤집힌 범위를 만드는 글자와 정규식에서 뜻이 있는 글자를 둔다.
-CLASS_ATOMS = ["!", "!", "-", "-", "-", "a", "b", "c", "z", "A", "^", "\\", "]", "x", "&&", "~~", "||", "[", "z-a", "a-c"]
+CLASS_ATOMS = ["!", "!", "-", "-", "-", "a", "b", "c", "z", "A", "^", "\\", "]", "x", "&&", "~~", "||", "[", "z-a", "a-c", "z-a!", "!-", "z-a!-"]
 PATTERN_ATOMS = ["[", "[!", "]", "*", "?", ".ts", "**/", "/", "q", *CLASS_ATOMS]
 EDITED = ["a.ts", "b.ts", "c.ts", "z.ts", "x.ts", "!.ts", "-.ts", "^.ts", "].ts", "[.ts", "&.ts", "A.ts", "q/a.ts", "q/x.ts", "q/!.ts"]
 
@@ -101,13 +103,17 @@ def main() -> int:
                 repo.mkdir()
             blocks = list(pool.map(generated_blocks, [(repo, pattern, edited) for repo, (pattern, edited) in zip(repos, jobs)]))
         missed = [job for job, (p, r) in zip(jobs, blocks) if p and not r]
+        # Rust 판은 어느 운영체제에서나 대소문자를 접는다(guard-case-fold). 패턴에도 파일 이름에도 대문자가 없으면 두 판의 판정이 같아야 한다.
+        wider = [job for job, (p, r) in zip(jobs, blocks) if r and not p and "".join(job) == "".join(job).lower()]
         print(
-            f"씨앗 {seed}, 패턴 {len(jobs)}개: 둘 다 막음 {sum(p and r for p, r in blocks)}, Rust 만 막음 {sum(r and not p for p, r in blocks)}, "
-            f"Python 만 막음(놓침) {len(missed)}"
+            f"씨앗 {seed}, 패턴 {len(jobs)}개: 둘 다 막음 {sum(p and r for p, r in blocks)}, Rust 만 막음 {sum(r and not p for p, r in blocks)}"
+            f"(대문자가 없는데도 {len(wider)}), Python 만 막음(놓침) {len(missed)}"
         )
         for pattern, edited in missed[:10]:
             print(f"    놓침 generated = [{pattern!r}] 에서 {edited!r}")
-        missed_total += len(missed)
+        for pattern, edited in wider[:10]:
+            print(f"    대문자가 없는데 Rust 만 막음 generated = [{pattern!r}] 에서 {edited!r}")
+        missed_total += len(missed) + len(wider)
         commands = ["".join(rng.choice(ATOMS) for _ in range(rng.randint(1, 9))) for _ in range(a.count)]
         with ThreadPoolExecutor(max_workers=8) as pool:
             rust = list(pool.map(rust_blocks, commands))

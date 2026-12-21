@@ -144,7 +144,13 @@ fn class(stuff: &[char]) -> Token {
     if negated && let Some(first) = chunks.first_mut() {
         first.remove(0);
     }
-    let singles = chunks.concat();
+    // CPython 은 조각을 `-` 로 이어 정규식의 문자 집합으로 넘긴다. `!` 만 남은 첫 조각 뒤의 `-` 는 왼쪽 끝이 없어 범위가 아니라 글자다(`[^-z]`).
+    let hyphen_is_literal = negated && chunks.len() > 1 && chunks.first().is_some_and(Vec::is_empty);
+    if hyphen_is_literal {
+        chunks.remove(0);
+    }
+    let mut singles = chunks.concat();
+    singles.extend(hyphen_is_literal.then_some('-'));
     let ranges = chunks
         .iter()
         .zip(chunks.iter().skip(1))
@@ -270,6 +276,20 @@ mod tests {
         ("[b-ad-c]", "b", false),
         ("[!]-a]", "b", true),
         ("[!]-a]", "^", false),
+        // 9차 리뷰 10번. 뒤집힌 범위를 빼고 `!` 만 남은 조각 뒤의 `-` 는 범위를 잇지 못해 글자 `-` 다. `[z-a!-z]` 는 `[^-z]` 다.
+        ("**/[z-a!-z].ts", "-.ts", false),
+        ("**/[z-a!-z].ts", "z.ts", false),
+        ("**/[z-a!-z].ts", "a.ts", true),
+        ("**/[z-a!-z].ts", "!.ts", true),
+        ("[z-a!-!].ts", "-.ts", false),
+        ("[z-a!-!].ts", "!.ts", false),
+        ("[z-a!-!].ts", "a.ts", true),
+        ("[z-a!-ab-q].ts", "-.ts", false),
+        ("[z-a!-ab-q].ts", "c.ts", false),
+        ("[z-a!-ab-q].ts", "a.ts", false),
+        ("[z-a!-ab-q].ts", "z.ts", true),
+        ("[!!-z].ts", "-.ts", false),
+        ("[!!-z].ts", "~.ts", true),
     ];
 
     #[test]
