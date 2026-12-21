@@ -244,3 +244,34 @@ fn the_prefix_is_dropped_only_once() {
     let once = || Generated::Known(vec!["**/*.ts".to_owned()]);
     assert_eq!(vec![RuleId::A09], rules(&file(Access::Edit, "root.ts", once())));
 }
+
+/// 25차 리뷰 4번. 22차부터 차례마다 따옴표나 주석의 자리를 셸과 다르게 읽어 보호 경로를 놓쳤다.
+/// 그 자리를 읽지 않고 가른 낱말로도 판정한다. 첫 넷은 Bash 가 `.env` 를 인자로 넘기는 것을 실측한 명령이다.
+#[test]
+fn a_protected_path_is_found_wherever_quotes_and_comments_seem_to_open() {
+    for command in [
+        "cat ${x:-;#} .e$'nv'",
+        "cat ${x:-;#} .e\\\n\"nv\"",
+        "cat $'it\\'s' .env $'it\\'s'",
+        "echo `cat .env`",
+        "cat {.env,x}",
+        "git show HEAD:.env",
+        "docker run --env-file=.env x",
+    ] {
+        assert_eq!(vec![".env"], shell(Dialect::Posix, command), "{command:?}");
+    }
+    assert_eq!(vec![".env"], shell(Dialect::PowerShell, "gc x # 'a' .e`\n\"nv\""));
+    for ordinary in ["echo ${x:-;#} done", "git log --format=%H -n1", "echo `date`"] {
+        assert!(shell(Dialect::Posix, ordinary).is_empty(), "{ordinary}");
+    }
+}
+
+/// 25차 리뷰 10번. 따옴표로 감싼 보호 경로 하나가 주석으로 읽힌 자리에서 두 번 보고됐다.
+#[test]
+fn a_path_is_reported_once_however_many_ways_it_was_read() {
+    assert_eq!(vec![".env"], shell(Dialect::Posix, "cat ${x:-;#} \".env\""));
+    assert_eq!(vec![".env"], shell(Dialect::Posix, "ls # \".env\""));
+    assert_eq!(vec![".env"], shell(Dialect::PowerShell, "ls # \".env\""));
+    assert_eq!(vec!["my dir/.env"], shell(Dialect::Posix, "cat 'my dir/.env'"));
+    assert_eq!(vec!["a b/x.pem"], shell(Dialect::Posix, "cat a\\ b/x.pem"));
+}

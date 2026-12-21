@@ -64,7 +64,7 @@ TOKEN = b"<TMP>"
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
     "toml-newer", "a12-wording", "os-error-wording", "stdlib-table",
-    "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
+    "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact", "shell-flat",
 }
 
 HOOK_SCRIPTS = {"guard": "guard.py", "post-edit": "post_edit.py", "post-bash": "post_bash.py", "session-start": "session_start.py"}
@@ -272,6 +272,11 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
         "operator-glued-to-path": "true;cat<.claude/settings.json", "dot-segment-in-path": "cat .claude/./settings.json",
         "hash-inside-parameter-default": "cat ${x:-;#} .env", "comment-without-a-secret": "ls # list the folder",
         "quoted-path-after-parameter-default": 'cat ${x:-;#} .e"nv"',
+        # 25차 리뷰 4, 10번. 따옴표와 주석의 자리를 읽지 않고 가른 낱말로도 판정한다.
+        "ansi-c-quoted-path": "cat ${x:-;#} .e$'nv'", "path-across-a-continued-line": 'cat ${x:-;#} .e\\\n"nv"',
+        "whole-quoted-path-after-parameter-default": 'cat ${x:-;#} ".env"', "path-inside-backticks": "echo `cat .env`",
+        "path-inside-braces": "cat {.env,x}", "path-after-equals": "docker run --env-file=.env app", "path-after-colon": "git show HEAD:.env",
+        "path-in-quoted-text": 'git commit -m "fix .env loading"', "quoted-text-without-a-secret": 'git commit -m "fix: env loading, see a#b"',
     }
     for name, command in commands.items():
         add("guard", f"bash-{name}", {"tool_name": "Bash", "cwd": str(FX), "tool_input": {"command": command}})

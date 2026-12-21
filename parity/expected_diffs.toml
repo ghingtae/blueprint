@@ -17,6 +17,8 @@
 #   shell-operator    셸 낱말은 따옴표 밖의 연산자(; | & ( ) < >)에서 끝난다. shlex 는 공백에서만 갈라 연산자 뒤에 붙은 보호 경로를 놓쳤다. Rust 만 A10.
 #   guard-path-spelling  셸 낱말의 경로 표기를 정리한 꼴(.claude/./settings.json 은 .claude/settings.json)로도 판정한다. Rust 만 A10.
 #   guard-case-fold   guard 의 패턴 일치는 어느 운영체제에서나 대소문자를 접는다. Python 판은 Windows 에서만 접었다. Rust 만 A10.
+#   shell-flat        셸 낱말을 따옴표와 주석의 자리를 읽지 않고 가른 꼴로도 판정한다. 공백, 연산자, 백틱, { } , = # : 에서 가르고 따옴표 글자를 지운다.
+#                     따옴표나 주석이 어디서 열리는지를 셸과 다르게 읽어 보호 경로를 놓치던 자리(22~25차 리뷰)를 없앤다. Rust 만 A10.
 #   git-names-exact   git 의 변경 목록을 -z, --full-name 으로 읽는다. Python 판은 git 이 따옴표로 감싼 이름(한글 등)을 파일로 찾지 못해 건너뛰었다. Rust 만 위반.
 
 [[diff]]
@@ -209,4 +211,100 @@ python = [
 ]
 rust = [
   { code = 1, stdout = "", stderr = "위반 [A08] domain 은 프레임워크, DB, HTTP 를 모른다: src/ordering/domain/newer.py:1 domain 이 외부 라이브러리 profiling 를 import 한다\n  규칙: domain 은 언어 표준 라이브러리와 rules.toml 의 domain_allowed 에 적은 순수 라이브러리만 import 한다 (근거: 1편 6.2절 표 4)\n  고치는 법: DB, HTTP, 프레임워크가 필요한 코드는 adapter/outbound 로 옮기고 domain 에는 포트만 둔다. DB 식별자 같은 기술 타입은 domain 의 값 객체로 감싼다\narchcheck: 위반 1건\n" },
+]
+
+[[diff]]
+scenario = "hook:guard:bash-ansi-c-quoted-path"
+class = "shell-flat"
+approved = false
+note = "25차 리뷰 4번. $'nv' 의 $ 를 따옴표와 함께 지운 꼴로도 판정한다. Bash 는 .env 를 넘긴다(실측). Python 판은 놓쳤다. 사용자 승인을 기다린다"
+python = [
+  { code = 0, stdout = "", stderr = "" },
+]
+rust = [
+  { code = 2, stdout = "", stderr = "위반 [A10] 비밀 파일과 하네스 설정은 AI가 고치지 않는다: .env 셸 명령이 보호된 파일을 다룬다\n  규칙: protected_paths 에 적은 파일(비밀 값, 서명 키, Claude Code 설정)은 AI가 읽거나 쓰지 않는다 (근거: 5편 4절, 5.7절)\n  고치는 법: 사람이 직접 고친다. 값이 필요하면 환경 변수 이름만 코드에 적는다\n" },
+]
+
+[[diff]]
+scenario = "hook:guard:bash-path-across-a-continued-line"
+class = "shell-flat"
+approved = false
+note = "25차 리뷰 4번. 줄 끝의 백슬래시로 이은 낱말을 이은 꼴로도 판정한다. Bash 는 .env 를 넘긴다(실측). Python 판은 놓쳤다. 사용자 승인을 기다린다"
+python = [
+  { code = 0, stdout = "", stderr = "" },
+]
+rust = [
+  { code = 2, stdout = "", stderr = "위반 [A10] 비밀 파일과 하네스 설정은 AI가 고치지 않는다: .env 셸 명령이 보호된 파일을 다룬다\n  규칙: protected_paths 에 적은 파일(비밀 값, 서명 키, Claude Code 설정)은 AI가 읽거나 쓰지 않는다 (근거: 5편 4절, 5.7절)\n  고치는 법: 사람이 직접 고친다. 값이 필요하면 환경 변수 이름만 코드에 적는다\n" },
+]
+
+[[diff]]
+scenario = "hook:guard:bash-whole-quoted-path-after-parameter-default"
+class = "shell-flat"
+approved = false
+note = "25차 리뷰 10번. 통째로 따옴표에 든 경로를 한 번만 보고한다(고치기 전에는 A10 이 두 번 나왔다). Python 판은 # 뒤를 버려 놓쳤다. 사용자 승인을 기다린다"
+python = [
+  { code = 0, stdout = "", stderr = "" },
+]
+rust = [
+  { code = 2, stdout = "", stderr = "위반 [A10] 비밀 파일과 하네스 설정은 AI가 고치지 않는다: .env 셸 명령이 보호된 파일을 다룬다\n  규칙: protected_paths 에 적은 파일(비밀 값, 서명 키, Claude Code 설정)은 AI가 읽거나 쓰지 않는다 (근거: 5편 4절, 5.7절)\n  고치는 법: 사람이 직접 고친다. 값이 필요하면 환경 변수 이름만 코드에 적는다\n" },
+]
+
+[[diff]]
+scenario = "hook:guard:bash-path-inside-backticks"
+class = "shell-flat"
+approved = false
+note = "25차 리뷰 4번을 고치며 넓혔다. 백틱에서도 낱말을 가른다. Bash 는 명령 치환 안의 cat 에 .env 를 넘긴다(실측). Python 판은 놓쳤다. 사용자 승인을 기다린다"
+python = [
+  { code = 0, stdout = "", stderr = "" },
+]
+rust = [
+  { code = 2, stdout = "", stderr = "위반 [A10] 비밀 파일과 하네스 설정은 AI가 고치지 않는다: .env 셸 명령이 보호된 파일을 다룬다\n  규칙: protected_paths 에 적은 파일(비밀 값, 서명 키, Claude Code 설정)은 AI가 읽거나 쓰지 않는다 (근거: 5편 4절, 5.7절)\n  고치는 법: 사람이 직접 고친다. 값이 필요하면 환경 변수 이름만 코드에 적는다\n" },
+]
+
+[[diff]]
+scenario = "hook:guard:bash-path-inside-braces"
+class = "shell-flat"
+approved = false
+note = "25차 리뷰 4번을 고치며 넓혔다. 중괄호와 쉼표에서도 낱말을 가른다. Bash 는 {.env,x} 를 .env 와 x 로 펴 넘긴다(실측). Python 판은 놓쳤다. 사용자 승인을 기다린다"
+python = [
+  { code = 0, stdout = "", stderr = "" },
+]
+rust = [
+  { code = 2, stdout = "", stderr = "위반 [A10] 비밀 파일과 하네스 설정은 AI가 고치지 않는다: .env 셸 명령이 보호된 파일을 다룬다\n  규칙: protected_paths 에 적은 파일(비밀 값, 서명 키, Claude Code 설정)은 AI가 읽거나 쓰지 않는다 (근거: 5편 4절, 5.7절)\n  고치는 법: 사람이 직접 고친다. 값이 필요하면 환경 변수 이름만 코드에 적는다\n" },
+]
+
+[[diff]]
+scenario = "hook:guard:bash-path-after-equals"
+class = "shell-flat"
+approved = false
+note = "25차 리뷰 4번을 고치며 넓혔다. = 에서도 낱말을 가른다(--env-file=.env). Python 판은 놓쳤다. 사용자 승인을 기다린다"
+python = [
+  { code = 0, stdout = "", stderr = "" },
+]
+rust = [
+  { code = 2, stdout = "", stderr = "위반 [A10] 비밀 파일과 하네스 설정은 AI가 고치지 않는다: .env 셸 명령이 보호된 파일을 다룬다\n  규칙: protected_paths 에 적은 파일(비밀 값, 서명 키, Claude Code 설정)은 AI가 읽거나 쓰지 않는다 (근거: 5편 4절, 5.7절)\n  고치는 법: 사람이 직접 고친다. 값이 필요하면 환경 변수 이름만 코드에 적는다\n" },
+]
+
+[[diff]]
+scenario = "hook:guard:bash-path-after-colon"
+class = "shell-flat"
+approved = false
+note = "25차 리뷰 4번을 고치며 넓혔다. : 에서도 낱말을 가른다(git show HEAD:.env 는 커밋된 비밀 파일을 읽는다). Python 판은 놓쳤다. 사용자 승인을 기다린다"
+python = [
+  { code = 0, stdout = "", stderr = "" },
+]
+rust = [
+  { code = 2, stdout = "", stderr = "위반 [A10] 비밀 파일과 하네스 설정은 AI가 고치지 않는다: .env 셸 명령이 보호된 파일을 다룬다\n  규칙: protected_paths 에 적은 파일(비밀 값, 서명 키, Claude Code 설정)은 AI가 읽거나 쓰지 않는다 (근거: 5편 4절, 5.7절)\n  고치는 법: 사람이 직접 고친다. 값이 필요하면 환경 변수 이름만 코드에 적는다\n" },
+]
+
+[[diff]]
+scenario = "hook:guard:bash-path-in-quoted-text"
+class = "shell-flat"
+approved = false
+note = "25차 리뷰 4번을 고친 값이다. 따옴표의 자리를 읽지 않으므로 따옴표 안의 글에 낱말로 적힌 보호 경로도 막는다(커밋 메시지에 .env 를 적은 명령). Python 판은 통과시켰다. 덜 막는 쪽으로 돌리려면 따옴표의 자리를 다시 믿어야 한다. 사용자 승인을 기다린다"
+python = [
+  { code = 0, stdout = "", stderr = "" },
+]
+rust = [
+  { code = 2, stdout = "", stderr = "위반 [A10] 비밀 파일과 하네스 설정은 AI가 고치지 않는다: .env 셸 명령이 보호된 파일을 다룬다\n  규칙: protected_paths 에 적은 파일(비밀 값, 서명 키, Claude Code 설정)은 AI가 읽거나 쓰지 않는다 (근거: 5편 4절, 5.7절)\n  고치는 법: 사람이 직접 고친다. 값이 필요하면 환경 변수 이름만 코드에 적는다\n" },
 ]

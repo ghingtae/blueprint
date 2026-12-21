@@ -100,6 +100,14 @@ pub fn judge(call: &ToolCall, protected: &[&str]) -> Vec<Violation> {
                 .filter(|token| names_protected(token) && !hits.iter().any(|hit| token.contains(hit.as_str())))
                 .collect();
             hits.extend(only_legacy);
+            // 따옴표를 읽지 않고 가른 낱말은 앞의 것들의 조각이다. 이미 걸린 낱말에 들어 있지 않은 것만 더한다. 한 경로를 두 번 보고하지 않는다.
+            // 그 낱말은 이스케이프 글자를 남긴 꼴과 지운 꼴로 두 번 나오므로 그 글자를 빼고 견준다.
+            let bare = |word: &str| word.replace(['\\', '`'], "");
+            for token in words.flat {
+                if names_protected(&token) && !hits.iter().any(|hit| bare(hit).contains(&bare(&token))) {
+                    hits.push(token);
+                }
+            }
             hits.into_iter()
                 .map(|token| Violation::new(RuleId::A10, ReportPath::new(token), 0, "셸 명령이 보호된 파일을 다룬다"))
                 .collect()

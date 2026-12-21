@@ -14,14 +14,20 @@
 패턴은 반대 방향도 본다. Rust 판이 일부러 더 막는 것은 둘이다(설계 9.3절). 대소문자를 접은 표기와, 구분자를 `/` 나 `\\` 한쪽으로 모은 표기로도 견준다.
 CPython 의 fnmatch 가 그 표기들 가운데 어느 것에서도 맞다고 하지 않는데 Rust 판이 막으면 실패다(10차 리뷰 15번. 앞 판은 대문자만 보고 가려서
 `[\\-c].ts` 와 `[.ts` 처럼 구분자를 모은 표기에서만 맞는 것을 결함으로 셌다).
-종료 코드: 0 Python 판이 막고 Rust 판이 놓친 것도, 어느 표기로도 맞지 않는데 Rust 판만 막은 것도 없음, 1 있음, 2 돌리지 못함.
+Bash 가 기준인 검사도 한다(25차 리뷰 4번). 따옴표, `$'...'`, 줄 이어쓰기, 주석처럼 보이는 글자, 명령 치환, 중괄호를 무작위로 이은 명령을
+진짜 Bash 로 돌려, cat, ls, echo 가 받은 인자에 보호 경로가 있으면 Rust 판이 그 명령을 막아야 한다(`--file=경로` 는 인자가 경로와 다르므로 Bash 가 넘겼다고 세지 않는다). 22~25차 리뷰가 차례마다 찾은 놓침이 이 꼴이다.
+명령은 빈 임시 폴더에서 PATH 를 비우고 돌린다. 재료에 출력 리다이렉션과 다른 명령 이름이 없어 아무것도 바꾸지 않는다.
+값을 계산해야 아는 인자(변수의 값, 와일드카드, `$'\\x2e'` 같은 이스케이프 표기)는 재료에 넣지 않았다. guard 가 보지 않는 것이다(설계 12절).
+종료 코드: 0 Python 판이나 Bash 가 보호 경로를 다룬다고 한 명령을 Rust 판이 놓친 것도, 어느 표기로도 맞지 않는데 Rust 판만 막은 것도 없음, 1 있음, 2 돌리지 못함.
 """
 from __future__ import annotations
 
 import argparse
 import fnmatch
 import json
+import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,6 +42,45 @@ ATOMS = [
     # 24차 리뷰 5번. 주석이 아닌 # 뒤의, 따옴표가 섞인 보호 경로. Python 판은 놓치므로 이 방향의 검사에는 걸리지 않고 "Rust 만 막음"으로 보인다.
     "${x:-;#}", '.e"nv"', '.claude/"settings.json"', "'.e'nv",
 ]
+# Bash 가 기준인 검사의 재료. 조각을 아무렇게나 이으면 거의 다 구문 오류라 Bash 가 아무것도 넘기지 않는다(2000개 가운데 9개였다).
+# 그래서 명령의 뼈대는 맞게 짓고, 보호 경로의 표기와 그 둘레의 글만 무작위로 고른다.
+BASH_PATHS = [".env", "a/.env", ".env.local", "x.pem", ".claude/settings.json", "keystore.properties"]
+# 따옴표나 주석이 열린 것처럼 보이지만 Bash 에게는 닫힌 낱말인 것.
+BASH_DECOYS = ["${x:-;#}", "$'it\\'s'", '"a\\""', "'#'", '"#"', "\\#", "\\'", '\\"', '""', "''", "x", "a#b", "${x:-'}", '"$(echo \')\')"', "$'\\''"]
+# 명령 사이. 진짜 주석과 here 문서에는 닫히지 않은 따옴표가 든다.
+BASH_JOINTS = ["; ", "\n", " && ", " | ", " # it's a comment\n", " <<'E'\nit's \"\nE\n", " <<E\n'\nE\n"]
+
+
+def spelled(rng: random.Random, path: str) -> str:
+    """보호 경로를 Bash 가 같은 인자로 넘기는 다른 표기로 적는다. 조각마다 따옴표, 이스케이프, 줄 이어쓰기를 고른다."""
+    out, at = "", 0
+    while at < len(path):
+        size = rng.randint(1, len(path) - at)
+        chunk, at = path[at:at + size], at + size
+        out += rng.choice([chunk, chunk, f'"{chunk}"', f"'{chunk}'", f"$'{chunk}'", "".join("\\" + c for c in chunk), chunk + "\\\n", f'{chunk}""', f"''{chunk}"])
+    return out
+
+
+def bash_command(rng: random.Random) -> str:
+    """cat, ls, echo 에 보호 경로와 그 둘레의 글을 넘기는 명령. 보호 경로는 명령 치환과 중괄호 안에도 둔다."""
+    def argument() -> str:
+        if rng.random() < 0.5:
+            return rng.choice(BASH_DECOYS)
+        path = spelled(rng, rng.choice(BASH_PATHS))
+        return rng.choice([path, path, path, f"`cat {path}`", f"$(cat {path})", f"{{{path},x}}", f"--file={path}"])
+
+    def segment() -> str:
+        return rng.choice(["cat", "ls", "echo"]) + " " + " ".join(argument() for _ in range(rng.randint(1, 4)))
+
+    out = segment()
+    for _ in range(rng.randint(0, 2)):
+        out += rng.choice(BASH_JOINTS) + segment()
+    return out
+
+
+# cat, ls, echo 가 받은 인자를 NUL 로 끊어 3번 파일 기술자에 적는다. 명령 치환 안에서 받은 것도 적힌다.
+BASH_PRELUDE = 'exec 3>>"$BCODE_FUZZ_ARGS"\nseen() { printf \'%s\\0\' "$@" >&3; }\ncat() { seen "$@"; }\nls() { seen "$@"; }\necho() { seen "$@"; }\n'
+
 # 문자 범위 안의 조각. 부정, 범위, 뒤집힌 범위를 만드는 글자와 정규식에서 뜻이 있는 글자를 둔다.
 CLASS_ATOMS = ["!", "!", "-", "-", "-", "a", "b", "c", "z", "A", "^", "\\", "]", "x", "&&", "~~", "||", "[", "z-a", "a-c", "z-a!", "!-", "z-a!-"]
 PATTERN_ATOMS = ["[", "[!", "]", "*", "?", ".ts", "**/", "/", "q", *CLASS_ATOMS]
@@ -107,6 +152,29 @@ def main() -> int:
             sys.exit(2)
         return bool(guard.check_path(repo / edited, "Edit", rules)), r.returncode == 2
 
+    bash = shutil.which("bash")
+    if bash is None:
+        print("fuzz_guard: bash 가 없어 Bash 가 기준인 검사를 돌리지 못한다", file=sys.stderr)
+        return 2
+
+    def bash_passes(job: tuple[Path, str]) -> list[str]:
+        """Bash 가 이 명령에서 cat, ls, echo 에 넘긴 인자 가운데 보호 경로."""
+        home, command = job
+        (home / "cwd").mkdir(parents=True)
+        (home / "bin").mkdir()
+        env = {"PATH": str(home / "bin"), "BCODE_FUZZ_ARGS": str(home / "args"), "HOME": str(home)}
+        try:
+            subprocess.run([bash, "--noprofile", "--norc", "-c", BASH_PRELUDE + command], cwd=home / "cwd", env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            print(f"fuzz_guard: Bash 가 끝나지 않았다: {command!r}", file=sys.stderr)
+            sys.exit(2)
+        left = sorted(p.name for p in (home / "cwd").iterdir())
+        if left:
+            print(f"fuzz_guard: 명령이 파일을 만들었다. 조각이 안전하지 않다: {command!r}: {left}", file=sys.stderr)
+            sys.exit(2)
+        passed = (home / "args").read_bytes().split(b"\0") if (home / "args").exists() else []
+        return [arg for arg in (os.fsdecode(raw) for raw in passed) if guard.protected(arg, rules)]
+
     missed_total = 0
     for seed in a.seed or [1, 2, 3]:
         rng = random.Random(seed)
@@ -137,6 +205,20 @@ def main() -> int:
         print(f"씨앗 {seed}, 명령 {len(commands)}개: 둘 다 막음 {both}, Rust 만 막음 {only_rust}, Python 만 막음(놓침) {len(missed)}")
         for c in missed[:10]:
             print(f"    놓침 {c!r} Python 의 낱말 {guard.command_tokens(c)}")
+        missed_total += len(missed)
+        commands = [bash_command(rng) for _ in range(a.count)]
+        with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=8) as pool:
+            passed = list(pool.map(bash_passes, [(Path(tmp) / f"b{n}", c) for n, c in enumerate(commands)]))
+            rust = list(pool.map(rust_blocks, commands))
+        handed = [(c, args) for c, args in zip(commands, passed) if args]
+        missed = [(c, args) for (c, args), r in zip(zip(commands, passed), rust) if args and not r]
+        print(f"씨앗 {seed}, Bash 명령 {len(commands)}개: Bash 가 보호 경로를 넘김 {len(handed)}, 그 가운데 Rust 가 놓침 {len(missed)}, Rust 가 막음 {sum(rust)}")
+        for c, args in missed[:10]:
+            print(f"    놓침 {c!r} Bash 가 넘긴 보호 경로 {args}")
+        # 넘긴 명령이 적으면 이 검사는 재려던 것을 재지 않은 것이다.
+        if len(handed) * 2 < len(commands):
+            print(f"fuzz_guard: Bash 가 보호 경로를 넘긴 명령이 {len(handed)}개뿐이다. 조각을 고친다", file=sys.stderr)
+            return 2
         missed_total += len(missed)
     return 1 if missed_total else 0
 
