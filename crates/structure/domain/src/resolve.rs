@@ -314,12 +314,66 @@ const PYTHON_STDLIB_REMOVED: [(u8, &[&str]); 2] = [
     ),
 ];
 
-/// 이 Python 버전에서 이 이름이 표준 라이브러리인가.
+/// 그 버전에서 표준 라이브러리에 들어온 이름. 그보다 낮은 버전을 대상으로 하면 아직 표준 라이브러리가 아니다.
+/// 3.10 부터는 각 버전의 `sys.stdlib_module_names` 를 견줘 얻었다(CPython 3.10.22, 3.11.17, 3.12.15, 3.13.16, 3.14.8, 3.15.0).
+/// 3.9 의 것은 그 이름을 3.8.20 과 3.9.6 이 찾는지(`importlib.util.find_spec`)로 얻었다. 3.8 에 들어온 이름은 3.7 을 구하지 못해 싣지 않았다.
+const PYTHON_STDLIB_ADDED: [(u8, &[&str]); 6] = [
+    (9, &["_aix_support", "_zoneinfo", "graphlib", "zoneinfo"]),
+    (11, &["_tokenize", "_typing", "tomllib"]),
+    (12, &["_pydatetime", "_pylong", "_sha2", "_wmi"]),
+    (
+        13,
+        &[
+            "_android_support",
+            "_apple_support",
+            "_colorize",
+            "_interpchannels",
+            "_interpqueues",
+            "_interpreters",
+            "_ios_support",
+            "_opcode_metadata",
+            "_pyrepl",
+            "_suggestions",
+            "_sysconfig",
+        ],
+    ),
+    (
+        14,
+        &[
+            "_ast_unparse",
+            "_hmac",
+            "_py_warnings",
+            "_remote_debugging",
+            "_types",
+            "_zstd",
+            "annotationlib",
+            "compression",
+        ],
+    ),
+    (15, &["_math_integer", "profiling"]),
+];
+
+/// 이 Python 버전에서 이 이름이 표준 라이브러리인가. 버전을 적지 않으면 표의 버전(3.15)으로 본다.
 pub(crate) fn is_python_stdlib(name: &str, version: Option<PythonMinor>) -> bool {
-    python_stdlib::MODULES.binary_search(&name).is_ok()
-        || version.is_some_and(|v| {
-            PYTHON_STDLIB_REMOVED
+    // 대상 버전이 그 표의 버전보다 낮은가.
+    let before = |table: &[(u8, &[&str])]| {
+        version.is_some_and(|v| {
+            table
                 .iter()
-                .any(|(removed_in, names)| v.get() < *removed_in && names.contains(&name))
+                .any(|(changed_in, names)| v.get() < *changed_in && names.contains(&name))
         })
+    };
+    (python_stdlib::MODULES.binary_search(&name).is_ok() && !before(&PYTHON_STDLIB_ADDED)) || before(&PYTHON_STDLIB_REMOVED)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_added_name_is_in_the_table_and_no_removed_name_is() {
+        let in_table = |name: &&str| python_stdlib::MODULES.binary_search(name).is_ok();
+        assert!(PYTHON_STDLIB_ADDED.iter().flat_map(|(_, names)| names.iter()).all(&in_table));
+        assert!(!PYTHON_STDLIB_REMOVED.iter().flat_map(|(_, names)| names.iter()).any(in_table));
+    }
 }

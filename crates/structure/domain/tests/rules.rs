@@ -142,6 +142,32 @@ fn a_module_removed_from_the_standard_library_is_external_from_that_version_on()
     assert_eq!([RuleId::A08], check(&PYTHON).as_slice());
 }
 
+/// 23차 리뷰 5번. 기대값은 그 버전의 CPython 으로 돌린 Python 판이다(3.11.17 에서 `import profiling` 은 선언이 없으면 A08, 있으면 A04).
+#[test]
+fn a_module_added_to_the_standard_library_is_external_before_that_version() {
+    let d = declared(&["ordering"]);
+    let at = |minor: u8| RootLang::Python {
+        version: PythonMinor::new(minor),
+    };
+    let check = |name: &str, root: &RootLang| rules(&d, root, RootShape::default(), "ordering/domain/a.py", py(name));
+    for (name, added_in) in [
+        ("zoneinfo", 9),
+        ("tomllib", 11),
+        ("_pylong", 12),
+        ("_colorize", 13),
+        ("annotationlib", 14),
+        ("profiling", 15),
+    ] {
+        assert_eq!([RuleId::A08], check(name, &at(added_in - 1)).as_slice(), "{name}");
+        assert!(check(name, &at(added_in)).is_empty(), "{name}");
+        assert!(check(name, &PYTHON).is_empty(), "버전을 적지 않으면 표의 버전(3.15)이다: {name}");
+    }
+    let with_profiling = declared(&["ordering", "profiling"]);
+    let cross = |root: &RootLang| rules(&with_profiling, root, RootShape::default(), "ordering/domain/a.py", py("profiling"));
+    assert_eq!([RuleId::A04], cross(&at(11)).as_slice());
+    assert!(cross(&at(15)).is_empty());
+}
+
 #[test]
 fn a_relative_import_is_resolved_from_the_file() {
     let d = declared(&["ordering"]);
