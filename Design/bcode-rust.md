@@ -2,7 +2,7 @@
 
 작성일 2026-12-21. 대상 브랜치 `rust-spike`. 이전 초안(`.audit/rust-port-design.md`, 커밋하지 않은 파일)을 독립 리뷰 지적 23건과 사용자가 새로 정한 다섯 가지에 맞춰 고쳐 쓴 문서다. 같은 날 2차 독립 리뷰의 지적 18건을 반영해 다시 고쳤고(부록 C), 1단계의 앞부분(core 와 structure, `bcode check`)을 구현하며 실제 코드와 다르던 서술을 코드에 맞췄다. 3차(core 와 structure, 13건)와 4차(guard, scaffold, 훅, 동등성 비교, CI, 19건) 독립 리뷰의 지적을 처리한 내용은 부록 D 와 부록 E 에 있다.
 
-이 문서는 `docs/` 밖에 둔다. `scripts/sync_book.py` 는 `docs/` 아래의 모든 문서 파일을 공개 전자책 레포로 내보내고, mkdocs 는 nav 에 없는 파일도 사이트로 만든다. 설계 문서는 전자책의 내용이 아니므로 `Design/` 에 둔다.
+이 문서는 `Docs/` 밖에 둔다. `Book/sync_book.py` 는 `Docs/` 아래의 모든 문서 파일을 공개 전자책 레포로 내보내고, mkdocs 는 nav 에 없는 파일도 사이트로 만든다. 설계 문서는 전자책의 내용이 아니므로 `Design/` 에 둔다.
 
 숫자는 모두 한 장비(Apple M4 10코어, macOS, rustc 1.100.1, CPython 3.15.0, Node 24.6.0, typescript 6.0.3)에서 잰 값이다. 문장 끝에 (실측), (문서 확인), (추정), (미확인)을 붙여 근거의 종류를 가른다. Windows 와 Linux 에서는 아무것도 실행하지 않았다.
 
@@ -25,7 +25,7 @@ bcode 는 팀의 모든 서비스가 같은 클린 아키텍처를 쓰게 강제
 | 5 | `python = "3.x"` 는 ruff 의 대상 버전으로 엄격하게 본다 | 7.2절, 9.3절 |
 | 6 | (2026-12-22) TypeScript, JavaScript 파일은 Rust 판도 Python 판과 똑같이 `node` 와 프로젝트(또는 blueprint)의 `typescript` 패키지로 읽는다. "JSDoc 은 직접 검사기로 유지"를 대체한다 | 7.3절 |
 
-전자책 동기화 `scripts/sync_book.py` 와 `docs_hooks.py` 는 레포 관리 도구이므로 Python 으로 남긴다. 사용자 장비에서 도는 코드가 아니다.
+전자책 동기화 `Book/sync_book.py` 와 `docs_hooks.py` 는 레포 관리 도구이므로 Python 으로 남긴다. 사용자 장비에서 도는 코드가 아니다.
 
 0단계에서 한 일은 설계, crate 뼈대, 파서 시제품의 결함 수정과 재측정이다. 1단계의 구현은 끝났다. 세 컨텍스트와 `bcode check`, `bcode hook`, `bcode new-service`, `bcode version` 이 있다(11절). 2단계의 비교기(`Parity/diff_cli.py`)도 있고 fixture 와 훅 시나리오에서 통과한다. 팀 서비스 레포에서 하는 4층 비교와 예외의 사용자 승인이 남았다. 플러그인이 실제로 부르는 훅(`hooks/hooks.json`)과 서비스 CI 의 검사는 여전히 Python 판이다. 바꾸는 것은 3단계다.
 
@@ -67,11 +67,11 @@ blueprint/
 ├── Parity/                    두 판을 비교하는 도구와 승인된 차이 목록(4단계에서 지운다)
 │   ├── compare.py             1층. Python 구문 읽기 비교. outbound 의 예제 실행 파일 probe 를 부른다
 │   └── stdlib_expected.toml   표준 라이브러리 말뭉치의 승인된 판정 표(7.2절)
-├── scripts/sync_book.py       전자책 내보내기. Python 으로 남는다
+├── Book/sync_book.py       전자책 내보내기. Python 으로 남는다
 ├── scripts/gen_python_stdlib.py   structure-domain 의 Python 표준 라이브러리 이름 표를 만든다
 ├── scripts/new_service.py     4단계에서 지운다(bcode new-service 가 대신한다)
 ├── skills/, agents/, templates/, .claude-plugin/     플러그인 내용
-├── docs/, book/, mkdocs.yml, docs_hooks.py           전자책
+├── Docs/, Book/, mkdocs.yml, docs_hooks.py           전자책
 └── Design/bcode-rust.md       이 문서
 ```
 
@@ -1122,10 +1122,10 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 
 ### 4단계. Python 삭제
 
-- 할 일. `archcheck/archcheck.py`, `hooks/*.py`, `scripts/new_service.py`, `package.json`, `package-lock.json`, `tests/test_archcheck.py`, `tests/test_hooks.py`, `tests/test_new_service.py`, `Parity/` 를 지운다. `README.md`, `docs/harness/index.md`, `docs/harness/install.md`, `docs/methodology/05-ai-harness.md` 의 설치 조건과 명령을 고친다. `test.yml` 에서 Node 준비 단계를 뺀다(`sync_book` 테스트 때문에 Python 은 남는다).
+- 할 일. `archcheck/archcheck.py`, `hooks/*.py`, `scripts/new_service.py`, `package.json`, `package-lock.json`, `tests/test_archcheck.py`, `tests/test_hooks.py`, `tests/test_new_service.py`, `Parity/` 를 지운다. `README.md`, `Docs/harness/index.md`, `Docs/harness/install.md`, `Docs/methodology/05-ai-harness.md` 의 설치 조건과 명령을 고친다. `test.yml` 에서 Node 준비 단계를 뺀다(`sync_book` 테스트 때문에 Python 은 남는다).
 - 완료 조건.
   - 2단계의 비교가 삭제 직전 커밋에서 통과했다.
-  - `grep -rn "archcheck.py\|new_service.py\|npm ci" .` 가 `book/`, `docs/` 의 과거 서술과 이 문서 밖에서 0건이다.
+  - `grep -rn "archcheck.py\|new_service.py\|npm ci" .` 가 `Book/`, `Docs/` 의 과거 서술과 이 문서 밖에서 0건이다.
   - `tests/test_sync_book.py` 가 `archcheck.py` 를 예시 파일로 쓰는 세 곳을 다른 파일로 바꾼 뒤 통과한다.
   - 설치 문서의 준비물에 Python 이 없다. Node 와 `typescript` 패키지는 TypeScript, JavaScript 서비스의 준비물로 남는다.
 

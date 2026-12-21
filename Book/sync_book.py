@@ -1,8 +1,8 @@
 """blueprint 에서 전자책 레포(blueprint-book)로 문서만 내보낸다.
 
-사용법: python3 scripts/sync_book.py <blueprint 레포> <blueprint-book 작업 폴더>
+사용법: python3 Book/sync_book.py <blueprint 레포> <blueprint-book 작업 폴더>
 
-허락된 것만 내보낸다. 아래 FILES 와, docs/ 아래의 문서·그림 확장자(DOC_SUFFIXES)뿐이다.
+허락된 것만 내보낸다. 아래 FILES 와, Docs/ 아래의 문서·그림 확장자(DOC_SUFFIXES)뿐이다.
 그 밖의 파일이나 심볼릭 링크가 하나라도 있으면 아무것도 바꾸지 않고 실패한다. 실수로 들어간 코드나 비밀이
 조용히 공개되지 않고 드러나게 하기 위해서다. 검사와 준비를 임시 폴더에서 끝낸 뒤에 책 폴더를 바꾼다.
 """
@@ -23,9 +23,9 @@ FILES = {
     "requirements-docs.txt": "requirements-docs.txt",
     "rules/rules.toml": "rules/rules.toml",
     "LICENSE": "LICENSE",
-    "README.md": "book/README.md",
-    ".gitignore": "book/gitignore",
-    ".github/workflows/pages.yml": "book/pages.yml",
+    "README.md": "Book/README.md",
+    ".gitignore": "Book/gitignore",
+    ".github/workflows/pages.yml": "Book/pages.yml",
 }
 DOC_SUFFIXES = {".md", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp"}
 KEEP = {".git"}
@@ -48,9 +48,9 @@ def plan(src: Path) -> dict[str, Path]:
         if not (plain(p, src) and p.is_file()):
             raise SyncError(f"{src_rel} 가 일반 파일이 아니다(없거나, 그 경로 어딘가가 심볼릭 링크)")
         out[dst_rel] = p
-    docs = src / "docs"
+    docs = src / "Docs"
     if not (plain(docs, src) and docs.is_dir()):
-        raise SyncError("docs 가 일반 폴더가 아니다")
+        raise SyncError("Docs 가 일반 폴더가 아니다")
     bad = []
     for p, mode in walk(docs):
         rel = p.relative_to(src).as_posix()
@@ -66,7 +66,7 @@ def plan(src: Path) -> dict[str, Path]:
         elif not stat.S_ISDIR(mode):
             bad.append(f"{rel} (일반 파일이 아님)")
     if bad:
-        raise SyncError("docs 에 내보낼 수 없는 것이 있어 아무것도 내보내지 않았다: " + ", ".join(bad))
+        raise SyncError("Docs 에 내보낼 수 없는 것이 있어 아무것도 내보내지 않았다: " + ", ".join(bad))
     return out
 
 

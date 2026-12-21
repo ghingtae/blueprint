@@ -30,7 +30,7 @@ jobs:
         run: cargo run --quiet --locked -p bcode -- check
 
   # Python 판. 4단계에서 지울 때까지 테스트를 계속 돌린다.
-  # 3.11 은 설치 안내(docs/harness/install.md)와 hooks/_load.py 가 정한 가장 낮은 지원 버전이다. 3.12 에서만 읽히는 문법이
+  # 3.11 은 설치 안내(Docs/harness/install.md)와 hooks/_load.py 가 정한 가장 낮은 지원 버전이다. 3.12 에서만 읽히는 문법이
   # 테스트 모듈을 통째로 못 읽게 한 적이 있다(22차 리뷰 5번). 레포의 Python 파일 전부를 그 버전으로 컴파일한다.
   python:
     strategy:
