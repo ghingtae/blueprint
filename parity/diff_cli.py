@@ -422,8 +422,9 @@ def approval(text: object) -> tuple[date, str] | None:
         day = date.fromisoformat(m[1])
     except ValueError:
         return None
+    # 이름은 글자나 숫자로 시작한다. 괄호나 따옴표로 감싼 "(미승인)" 은 이름이 아니다.
     person = m[2].rstrip(".,:;")
-    if not any(c.isalpha() for c in person) or person.lower() in NOT_A_PERSON or person.startswith(UNAPPROVED):
+    if not person[:1].isalnum() or not any(c.isalpha() for c in person) or person.lower() in NOT_A_PERSON or UNAPPROVED in person:
         return None
     return day, person
 

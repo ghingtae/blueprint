@@ -55,6 +55,11 @@ class Approval(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=text) as stopped:
                 diff_cli.load_expected(expected(text))
             self.assertEqual(2, stopped.exception.code, text)
+        # 6차 리뷰 9번. 괄호나 따옴표로 감싼 "미승인" 을 사람 이름으로 받았다.
+        for text in ('"2026-12-21 (미승인)"', '"2026-12-21 [미승인]"', "'2026-12-21 \"미승인\"'", '"2026-12-21 <pending>"', '"2026-12-21 *승인*"', '"2026-12-21 (kyeongtae.kim)"', '"2026-12-21 김경태(미승인)"'):
+            with self.assertRaises(SystemExit, msg=text) as stopped:
+                diff_cli.load_expected(expected(text))
+            self.assertEqual(2, stopped.exception.code, text)
         for text in ('"2026-12-22 kyeongtae.kim"', '"2026-12-22 김경태. 회의에서 정했다"'):
             diffs, _ = diff_cli.load_expected(expected(text))
             self.assertEqual([True], [diff_cli.is_approved(d) for d in diffs], text)

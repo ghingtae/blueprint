@@ -27,6 +27,7 @@ import argparse
 import ast
 import json
 import os
+import stat
 import subprocess
 import sys
 import tomllib
@@ -48,7 +49,7 @@ BOTH_UNREADABLE = "둘 다 읽지 못함(비교에서 뺌)"
 
 
 def corpus_files(top: Path, suffixes: tuple[str, ...], skip_dirs: tuple[str, ...] = ()) -> list[Path]:
-    """top 아래의 파일. 없는 폴더, 읽지 못한 하위 폴더는 조용히 건너뛰지 않고 실행을 끝낸다. skip_dirs 는 이름으로 건너뛸 폴더다."""
+    """top 아래의 파일. 없는 폴더, 읽지 못한 하위 폴더, 조회하지 못한 파일은 조용히 건너뛰지 않고 실행을 끝낸다. skip_dirs 는 이름으로 건너뛸 폴더다."""
     if not top.is_dir():
         stop(f"compare: 말뭉치 폴더가 없다: {top}")
     failed: list[str] = []
@@ -56,9 +57,21 @@ def corpus_files(top: Path, suffixes: tuple[str, ...], skip_dirs: tuple[str, ...
     for folder, dirs, names in os.walk(top, onerror=lambda e: failed.append(f"{e.filename}: {e.strerror}")):
         dirs[:] = [d for d in dirs if d not in skip_dirs]
         found += [Path(folder) / n for n in names if n.endswith(suffixes)]
+    files = sorted(p for p in found if is_regular_file(p, failed))
     if failed:
-        stop("compare: 읽지 못한 폴더가 있어 비교하지 않았다: " + "; ".join(failed[:5]))
-    return sorted(p for p in found if p.is_file())
+        stop("compare: 읽지 못한 폴더나 파일이 있어 비교하지 않았다: " + "; ".join(failed[:5]))
+    return files
+
+
+def is_regular_file(path: Path, failed: list[str]) -> bool:
+    """일반 파일인가. 대상 없는 링크는 파일이 아니다. 그 밖에 조회하지 못한 것은 없는 파일로 치지 않고 failed 에 적는다."""
+    try:
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as e:
+        failed.append(f"{path}: {e.strerror}")
+        return False
 
 
 def python_baseline(path: Path, version: str | None) -> dict:

@@ -1,8 +1,11 @@
 """parity/compare.py 의 승인된 표 판정. 표는 다르게 판정된 파일의 경로와 판정이고, 말뭉치의 파일 수와 무관해야 한다."""
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "parity"))
@@ -40,6 +43,33 @@ class Expected(unittest.TestCase):
         found = self.problems({"a.py": SAME, "test/bad.py": "Python 판만 오류"})
         self.assertEqual(1, len(found))
         self.assertIn("2", found[0])
+
+
+
+class Corpus(unittest.TestCase):
+    """6차 리뷰 8번. 말뭉치의 파일을 조회하지 못한 것을 없는 파일로 읽으면, 표에 있는 파일의 차이를 견주지 않고 통과한다."""
+
+    def test_a_file_that_cannot_be_examined_stops_the_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("a.py", "b.py"):
+                (Path(tmp) / name).write_text("import os\n", encoding="utf-8")
+            real = os.stat
+
+            def stat(path, *args, **kwargs):
+                if str(path).endswith("b.py"):
+                    raise OSError(5, "Input/output error", str(path))
+                return real(path, *args, **kwargs)
+
+            with mock.patch("os.stat", stat), self.assertRaises(SystemExit) as stopped:
+                compare.corpus_files(Path(tmp), (".py",))
+            self.assertEqual(2, stopped.exception.code)
+
+    def test_a_link_to_nothing_and_a_folder_are_not_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "a.py").write_text("import os\n", encoding="utf-8")
+            (Path(tmp) / "folder.py").mkdir()
+            os.symlink(Path(tmp) / "nowhere", Path(tmp) / "dangling.py")
+            self.assertEqual([Path(tmp) / "a.py"], compare.corpus_files(Path(tmp), (".py",)))
 
 
 if __name__ == "__main__":
