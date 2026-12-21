@@ -1,8 +1,10 @@
 """parity/diff_cli.py 가 차이를 숨기지 않는지 본다. 두 판 대신 정한 바이트를 쓰는 작은 프로세스를 돌려 비교기의 판정을 확인한다."""
 from __future__ import annotations
 
+import base64
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -140,6 +142,16 @@ class ExpectedFile(unittest.TestCase):
         self.refused(good.replace("code = 0", "code = true"))
         self.refused(good + "\n" + good)
 
+    def test_a_file_of_the_wrong_shape_stops_with_code_two(self):
+        """21차 6번. 컨테이너와 이름의 타입을 보지 않아 traceback 으로 죽거나 빈 목록으로 통과했다."""
+        good = entry(check(Step(0, b"", b""), Step(2, b"", A10)))
+        for text in ("diff = [42]", "[diff]\n", "diff = 1", 'diff = "x"', "diff = [[]]"):
+            self.refused(text)
+        for wrong in ("[]", "42", "{ base64 = 42 }", '{ base64 = "@@" }'):
+            self.refused(good.replace('scenario = "cli:x"', f"scenario = {wrong}"))
+            self.refused(good.replace('class = "shell-comment"', f"class = {wrong}"))
+        self.assertEqual([], diff_cli.load_expected(written("diff = []\n")))
+
     def test_an_entry_whose_two_sides_are_the_same_is_refused(self):
         same = check(Step(0, b"", b""), Step(0, b"", b"x"))
         same.results["rust"] = same.results["python"]
@@ -223,6 +235,29 @@ class TempPath(unittest.TestCase):
         self.assertTrue(any("원래 <TMP>" in p for p in found), found)
 
 
+class NameNotUtf8(unittest.TestCase):
+    """21차 3번. UTF-8 로 쓸 수 없는 레포·파일 이름이 시나리오 이름에 들어가면 차이를 알리다 예외로 죽었다."""
+
+    name = "repo:" + os.fsdecode(b"t\xff") + "@abc/check-all"
+
+    def scenario(self) -> diff_cli.Scenario:
+        return run(diff_cli.check_scenario(Says([Step(0, b"", b"")], [Step(2, b"", A10)]), self.name, Path("."), [], TMP))
+
+    def test_the_suggestion_names_the_scenario_by_its_bytes(self):
+        scenario = self.scenario()
+        text = entry(scenario)
+        self.assertIn(f'scenario = {{ base64 = "{base64.b64encode(b"repo:t\xff@abc/check-all").decode()}" }}', text)
+        self.assertEqual([], problems(scenario, text))
+        self.assertNotEqual([], problems(scenario))
+
+    def test_the_report_writes_the_name_as_bytes(self):
+        path = written(entry(self.scenario()))
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHONIO", "LC_"))} | {"LANG": "en_US.UTF-8", "PYTHONUTF8": "0"}
+        r = subprocess.run([sys.executable, str(diff_cli.HARNESS / "parity" / "diff_cli.py"), "--unapproved", "--expected", str(path)], capture_output=True, env=env)
+        self.assertEqual(1, r.returncode, r.stderr)
+        self.assertIn(b"repo:t\xff@abc/check-all (shell-comment)\n", r.stdout)
+
+
 class Hook(unittest.TestCase):
     def test_a_path_that_is_not_utf8_reaches_both_sides_as_bytes(self):
         """20차 5번. UTF-8 로 쓸 수 없는 경로가 든 이벤트에서 비교기가 예외로 죽었다."""
@@ -238,17 +273,18 @@ class Hook(unittest.TestCase):
 
 
 class NewService(unittest.TestCase):
-    def scenario(self, python: list[Step], rust: list[Step], made: dict[str, object] | None = None) -> diff_cli.Scenario:
+    def scenario(self, python: list[Step], rust: list[Step], made: dict[str, list[str]] | None = None) -> diff_cli.Scenario:
+        """made 는 판마다 단계마다 그 단계가 repo(sys.argv[1]) 에서 할 일이다. 빈 글은 아무것도 하지 않는다."""
         made = made or {}
 
-        def prepare(repo: Path) -> None:
-            for side_name, what in made.items():
-                if repo.parent.name == side_name:
-                    what(repo)
+        class Makes(Says):
+            def new_service(self, side, args):
+                todo = made.get(side, [""] * len(python))[len(python) - len(self.said[side])]
+                program = "import os, shutil, sys; from pathlib import Path; repo = Path(sys.argv[1])\n" + todo + "\n" + says(self.said[side].pop(0))[2]
+                return [sys.executable, "-c", program, args[0]]
 
         with tempfile.TemporaryDirectory() as tmp:
-            scenario = diff_cli.new_service_scenario(Says(python, rust), Path(tmp), "rerun", [["a"]] * len(python), prepare)
-            return run(scenario)
+            return run(diff_cli.new_service_scenario(Makes(python, rust), Path(tmp), "rerun", [["a"]] * len(python)))
 
     def test_every_step_is_compared_on_its_own(self):
         """20차 3번과 4차 리뷰 15번. 단계별 출력과 종료 코드를 이어 붙이거나 마지막 것만 남기지 않는다."""
@@ -261,12 +297,30 @@ class NewService(unittest.TestCase):
     def test_what_was_made_is_compared_to_the_byte(self):
         one = Step(0, b"", b"")
         self.assertEqual([], problems(self.scenario([one], [one])))
-        for what in (
-            lambda repo: (repo / "a.txt").write_bytes(b"x\r\n"),
-            lambda repo: (repo / "empty").mkdir(),
-            lambda repo: (repo / "link").symlink_to("a.txt"),
-        ):
-            self.assertNotEqual([], problems(self.scenario([one], [one], {"rust": what})))
+        for what in ('(repo / "a.txt").write_bytes(b"x\\r\\n")', '(repo / "empty").mkdir()', '(repo / "link").symlink_to("a.txt")'):
+            self.assertNotEqual([], problems(self.scenario([one], [one], {"rust": [what]})), what)
+
+    def test_what_was_made_is_compared_after_every_step(self):
+        """21차 2번. 첫 단계에서만 다르게 만들고 둘째 단계에서 지운 차이를 마지막 결과만 보고 놓쳤다."""
+        one = Step(0, b"", b"")
+        made = {"python": ["", ""], "rust": ['(repo / "empty").mkdir()', 'shutil.rmtree(repo / "empty")']}
+        found = problems(self.scenario([one, one], [one, one], made))
+        self.assertTrue(any("단계 1" in p for p in found), found)
+
+    def test_both_sides_work_in_the_same_folder(self):
+        """21차 1번. 판마다 다른 임시 폴더를 앞부분만 맞춰 바꾸면 repo 와 repo-old 처럼 다른 곳을 가리킨 출력이 같아 보였다.
+        두 판이 같은 폴더에서 돌면 판끼리의 비교는 바꾸기 전 바이트의 비교와 같다."""
+        with tempfile.TemporaryDirectory() as log:
+            sibling = f'Path({log!r}, "seen").open("ab").write(os.fsencode(repo) + b"\\n"); sys.stdout.buffer.write(os.fsencode(repo) + b"-old/file\\n")'
+            one = Step(0, b"", b"")
+            scenario = self.scenario([one], [one], {"python": [sibling], "rust": [sibling]})
+            seen = (Path(log) / "seen").read_bytes().splitlines()
+        self.assertEqual(2, len(seen))
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual([], problems(scenario))
+        self.assertEqual(b"<TMP>-old/file\n", scenario.results["rust"].steps[0].stdout)
+        other = 'sys.stdout.buffer.write(os.fsencode(repo) + b"-old2/file\\n")'
+        self.assertNotEqual([], problems(self.scenario([one], [one], {"python": [sibling.split("; ", 1)[1]], "rust": [other]})))
 
     @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "권한으로 폴더를 잠글 수 없다")
     def test_a_folder_that_cannot_be_listed_stops_the_comparison(self):

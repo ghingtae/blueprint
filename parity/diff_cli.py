@@ -13,10 +13,15 @@
 
 시나리오 하나는 두 판을 같은 입력으로 돌린 것이다. 판마다 실행(단계)마다 (종료 코드, stdout 바이트, stderr 바이트)를 받아
 바이트 그대로 비교한다. 출력을 풀거나 줄로 쪼개거나 자르거나 순서를 무시하지 않는다. 출력 글을 해석하는 정규화는 모듈 이름 같은
-입력에 끌려 실제 차이를 숨겼다(17~20차 리뷰). new-service 는 만든 파일의 내용, 폴더, 링크가 가리키는 곳까지 바이트로 비교한다.
+입력에 끌려 실제 차이를 숨겼다(17~20차 리뷰). new-service 는 단계마다 만든 파일의 내용, 폴더, 링크가 가리키는 곳까지 바이트로 비교한다.
 
 바꾸는 것은 하나다. 그 시나리오가 실행 때 만든 임시 폴더의 정확한 경로(바이트)를 TOKEN 으로 바꾼다. 바꾸기 전 출력에 TOKEN 이
-이미 있으면 그 시나리오는 실패다(바꾼 것과 원래 있던 것을 가리지 못한다).
+이미 있으면 그 시나리오는 실패다(바꾼 것과 원래 있던 것을 가리지 못한다). TOKEN 이 없는 출력에서 이 치환은 되돌릴 수 있다(TOKEN 은
+앞부분과 뒷부분이 겹치지 않아 바꾼 자리만 TOKEN 이 된다). 두 판은 같은 임시 폴더에서 돌므로 두 판에 같은 치환이 걸리고, 판끼리의
+비교는 바꾸기 전 바이트의 비교와 같다. 경로 뒤에 무엇이 붙든(repo 와 repo-old) 판정이 달라지지 않는다(21차 리뷰 1번).
+
+시나리오 이름에는 파일과 레포 이름이 들어간다. UTF-8 로 쓸 수 없는 이름은 원래 바이트로 다룬다. 출력에는 그 바이트를 쓰고
+expected_diffs.toml 에는 { base64 = "..." } 로 적는다(21차 리뷰 3번).
 
 두 판이 다르면 expected_diffs.toml 에 그 시나리오의 [[diff]] 가 있고, 거기 적힌 두 판의 단계별 출력이 실제와 바이트까지 같아야
 설명된 차이다. 바이트는 UTF-8 글이면 TOML 문자열로, 아니면 { base64 = "..." } 로 적는다. --suggest 가 그 꼴을 그대로 낸다.
@@ -81,7 +86,7 @@ class Step:
 @dataclass(frozen=True)
 class Outcome:
     steps: tuple[Step, ...]
-    tree: tuple[tuple[str, str, bytes], ...] = ()  # new-service 가 만든 것. (경로, 종류, 파일 내용이나 링크가 가리키는 곳)
+    trees: tuple[tuple[tuple[str, str, bytes], ...], ...] = ()  # new-service 가 단계마다 남긴 것. (경로, 종류, 파일 내용이나 링크가 가리키는 곳)
     token_was_there: bool = False  # 바꾸기 전 출력에 TOKEN 이 이미 있었다
 
 
@@ -100,12 +105,12 @@ def execute(cmd: list[str], cwd: Path, stdin: bytes | None = None, env: dict | N
     return Step(r.returncode, r.stdout, r.stderr)
 
 
-def outcome(steps: list[Step], temp: Path, tree: tuple = ()) -> Outcome:
+def outcome(steps: list[Step], temp: Path, trees: tuple = ()) -> Outcome:
     """temp 는 그 시나리오가 그 판을 위해 만든 임시 폴더다. 출력 속의 그 경로(바이트)만 TOKEN 으로 바꾼다."""
     path = os.fsencode(temp)
     clash = any(TOKEN in s.stdout or TOKEN in s.stderr for s in steps)
     swapped = tuple(Step(s.code, s.stdout.replace(path, TOKEN), s.stderr.replace(path, TOKEN)) for s in steps)
-    return Outcome(swapped, tree, clash)
+    return Outcome(swapped, trees, clash)
 
 
 class Sides:
@@ -153,15 +158,20 @@ def tree_of(top: Path) -> tuple[tuple[str, str, bytes], ...]:
 
 
 def new_service_scenario(sides: Sides, sandbox: Path, name: str, steps: list[list[str]], prepare=None) -> Scenario:
-    """steps 를 차례로 돌린다. 판마다 새 폴더에 만들고 단계마다의 출력과 만든 결과를 비교한다."""
+    """steps 를 차례로 돌린다. 두 판은 같은 폴더에서 차례로 돌고(앞 판이 만든 것은 지운다), 단계마다의 출력과 그 단계 뒤에 남은 것을 비교한다."""
+    repo = sandbox / "new-service" / name / "repo"
 
     def run(side: str) -> Outcome:
-        repo = sandbox / "new-service" / name / side / "repo"
+        if repo.parent.exists():
+            shutil.rmtree(repo.parent)
         repo.mkdir(parents=True)
         if prepare:
             prepare(repo)
-        done = [execute(sides.new_service(side, [str(repo), *args]), repo.parent) for args in steps]
-        return outcome(done, repo, tree_of(repo))
+        done, trees = [], []
+        for args in steps:
+            done.append(execute(sides.new_service(side, [str(repo), *args]), repo.parent))
+            trees.append(tree_of(repo))
+        return outcome(done, repo, tuple(trees))
 
     return Scenario(f"new-service:{name}", run)
 
@@ -486,7 +496,7 @@ def steps_of(value: object) -> tuple[Step, ...] | None:
 
 
 def load_expected(path: Path) -> list[dict]:
-    """[[diff]] 목록. python, rust 는 Step 의 튜플로 바꿔 둔다."""
+    """[[diff]] 목록. scenario 는 이름 글로, python, rust 는 Step 의 튜플로 바꿔 둔다. 꼴이 틀리면 한 문장으로 알리고 2 로 끝난다."""
     if not path.is_file():
         stop(f"의도된 차이 목록이 없다: {path}")
     try:
@@ -496,9 +506,13 @@ def load_expected(path: Path) -> list[dict]:
     if data.keys() - {"diff"}:
         stop(f"{path.name} 에는 [[diff]] 만 둔다: {sorted(data.keys() - {'diff'})}")
     diffs = data.get("diff", [])
+    if not isinstance(diffs, list) or not all(isinstance(d, dict) for d in diffs):
+        stop(f"{path.name} 의 diff 는 [[diff]] 표의 배열이다: {diffs!r}")
     for d in diffs:
-        if d.keys() != {"scenario", "class", "approved", "note", "python", "rust"} or d["class"] not in CLASSES or not isinstance(d["note"], str):
-            stop(f"{path.name} 의 [[diff]] 는 scenario, class, approved, note, python, rust 를 갖는다(class 는 정한 분류, note 는 글): {d}")
+        name = bytes_of(d.get("scenario"))
+        if d.keys() != {"scenario", "class", "approved", "note", "python", "rust"} or not isinstance(d["class"], str) or d["class"] not in CLASSES or not isinstance(d["note"], str) or name is None:
+            stop(f'{path.name} 의 [[diff]] 는 scenario, class, approved, note, python, rust 를 갖는다(scenario 는 글이거나 {{ base64 = "..." }}, class 는 정한 분류의 글, note 는 글): {d}')
+        d["scenario"] = name.decode("utf-8", "surrogateescape")
         if not approval_is_well_formed(d["approved"]):
             stop(f'{path.name} 의 [[diff]] 의 approved 는 false 이거나 {{ on = 2026-12-28, by = "계정" }} 이다. on 은 날짜 값, by 는 GitHub 계정 이름이다. 사정은 note 에 글로 적는다: {d["scenario"]}')
         for side in ("python", "rust"):
@@ -518,7 +532,7 @@ def suggestion(s: Scenario) -> str:
     def side(steps: tuple[Step, ...]) -> str:
         return "[\n" + "".join(f"  {{ code = {x.code}, stdout = {toml_bytes(x.stdout)}, stderr = {toml_bytes(x.stderr)} }},\n" for x in steps) + "]"
 
-    return f'[[diff]]\nscenario = {toml_bytes(s.name.encode())}\nclass = "?"\napproved = false\nnote = "?"\npython = {side(s.results["python"].steps)}\nrust = {side(s.results["rust"].steps)}\n'
+    return f'[[diff]]\nscenario = {toml_bytes(s.name.encode("utf-8", "surrogateescape"))}\nclass = "?"\napproved = false\nnote = "?"\npython = {side(s.results["python"].steps)}\nrust = {side(s.results["rust"].steps)}\n'
 
 
 def where_they_part(py: tuple[Step, ...], rs: tuple[Step, ...], left: str = "python", right: str = "rust") -> str:
@@ -541,8 +555,9 @@ def compare(s: Scenario, diffs: list[dict], used: set[int]) -> list[str]:
     """예외 밖의 차이를 돌려준다. 쓴 예외는 used 에 id 로 남긴다."""
     py, rs = s.results["python"], s.results["rust"]
     problems = [f"{side} 판의 출력에 원래 {TOKEN.decode()} 가 있어 임시 폴더 경로를 바꾼 것과 가리지 못한다" for side, o in (("python", py), ("rust", rs)) if o.token_was_there]
-    if py.tree != rs.tree:
-        problems.append("만든 파일, 폴더, 링크가 다르다")
+    if py.trees != rs.trees:
+        number = next(i for i, (a, b) in enumerate(zip(py.trees, rs.trees), 1) if a != b)
+        problems.append(f"단계 {number} 뒤에 남은 파일, 폴더, 링크가 다르다")
     if py.steps != rs.steps:
         hit = next((d for d in diffs if d["scenario"] == s.name), None)
         if hit is None:
@@ -566,6 +581,8 @@ def main() -> int:
     ap.add_argument("--suggest", action="store_true")
     ap.add_argument("--unapproved", action="store_true")
     a = ap.parse_args()
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="surrogateescape")
     if a.unapproved:
         waiting = unapproved(load_expected(a.expected))
         for d in waiting:
