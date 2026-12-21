@@ -511,6 +511,12 @@ mod tests {
         ] {
             assert!(has(comment, db), "{comment}");
         }
+        // 리뷰의 입력은 `<` 만으로도 기본값으로 돌아간다. 낱말 `module` 하나로도 그래야 한다.
+        assert!(has("* require(function(module:x',X) => 1, '../infrastructure/db') ", db));
+        assert_eq!(
+            ["a", "b"],
+            modules("* import('a') 이 모듈은 modules 를 읽는다 require('b') ").as_slice()
+        );
     }
 
     /// 8차 리뷰 2번. tsc 는 `\u{...}` 앞의 글자를 이름에서 빠뜨린다. `\u0069junk\u{6d}port` 는 `import` 다.

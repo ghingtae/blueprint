@@ -81,7 +81,7 @@ jobs:
       # 예외 밖의 차이나 쓰이지 않은 예외가 있으면 실패한다. 미승인 예외로 설명되는 차이는 여기서 실패시키지 않고 아래 단계가 따로 센다.
       - name: 3층. CLI 와 훅의 종료 코드, stdout, stderr
         run: python3 parity/diff_cli.py --min-scenarios 240
-      - name: 3층. 무작위 Bash 명령에서 Python guard 가 막는 것을 Rust guard 도 막는가
+      - name: 3층. 무작위 Bash 명령과 문자 범위 패턴에서 Python guard 가 막는 것을 Rust guard 도 막는가
         run: python3 parity/fuzz_guard.py
       # expected_diffs.toml 에 사람이 승인하지 않은 예외가 남아 있으면 실패한다. 승인은 CODEOWNERS 가 그 파일의 주인으로 적은 사람이 approved 를 고쳐 적는 것이고, 건너뛰는 옵션은 없다.
       - name: 3층. 미승인 예외 수(사용자가 승인하기 전까지 실패가 정상이다)

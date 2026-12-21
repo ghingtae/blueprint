@@ -57,7 +57,6 @@ pub(crate) fn facts(source: &str, ext: ScriptExt, declaration: bool) -> Result<S
             continue;
         };
         // 의존과 빈 catch 는 주석 원문에서 찾고(놓치지 않는 쪽), 타입 식의 문법 오류는 따로 읽는다(최선 노력).
-        // tsc 는 `.js` 계열 파일도 JSX 로 읽는다(`getLanguageVariant`).
         let found = jsdoc_deps::read(content);
         collector.specifiers.extend(
             found
