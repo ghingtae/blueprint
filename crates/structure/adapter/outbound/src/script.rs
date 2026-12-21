@@ -41,10 +41,12 @@ pub(crate) fn facts(source: &str, ext: ScriptExt, declaration: bool) -> Result<S
     collector.visit_program(&parsed.program);
     // tsc 는 JSDoc 을 모든 파일에서 읽지만 JSDoc 진단은 JavaScript 파일에서만 낸다.
     let report_jsdoc_errors = source_type.is_javascript();
-    for comment in parsed.program.comments.iter().filter(|c| c.is_jsdoc()) {
+    // oxc 의 `is_jsdoc()` 은 뒤따르는 토큰에 붙은 주석만 참이다. 앞 토큰과 같은 줄에서 시작한 `/** */` 는 빠진다.
+    // tsc 는 그런 주석도 읽으므로(괄호 식, 매개변수, 변수 선언 앞) `/**` 로 시작하는 블록 주석을 모두 읽는다.
+    for comment in parsed.program.comments.iter().filter(|c| c.is_block()) {
         let span = comment.content_span();
         let (start, end) = (span.start as usize, span.end as usize);
-        let Some(content) = source.get(start..end) else {
+        let Some(content) = source.get(start..end).filter(|content| content.starts_with('*')) else {
             continue;
         };
         let doc = jsdoc::read(content, start);
@@ -198,6 +200,19 @@ mod tests {
         assert_eq!(Some(1), specifiers(source, ScriptExt::Js).err().map(|e| e.line));
         assert_eq!(Some(1), specifiers(source, ScriptExt::Jsx).err().map(|e| e.line));
         assert_eq!(Ok(vec![row(3, "@team/pkg")]), specifiers(source, ScriptExt::Ts));
+    }
+
+    /// 3차 리뷰 1번. oxc 는 앞 토큰과 같은 줄에서 시작한 JSDoc 을 그 토큰의 뒤쪽 주석으로 붙인다. tsc 는 그 주석도 읽는다.
+    #[test]
+    fn a_jsdoc_on_the_same_line_as_the_previous_token_is_read() {
+        let source = "const x = /** @type {import(\"../infrastructure/db\").T} */\n(value);\n";
+        assert_eq!(Ok(vec![row(1, "../infrastructure/db")]), specifiers(source, ScriptExt::Js));
+        let broken = "const x = /** @type {Array<} */\n(value);\n";
+        assert_eq!(Some(1), specifiers(broken, ScriptExt::Js).err().map(|e| e.line));
+        assert_eq!(
+            Ok(Vec::new()),
+            specifiers("a(); /**/ /* @type {import('./no').T} */\n", ScriptExt::Js)
+        );
     }
 
     #[test]
