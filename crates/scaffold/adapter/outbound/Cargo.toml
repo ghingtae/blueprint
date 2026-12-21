@@ -12,16 +12,6 @@ scaffold-domain.workspace = true
 scaffold-application.workspace = true
 serde_json.workspace = true
 
-# 파일의 신원. unix 에서는 표준 라이브러리의 장치 번호와 inode 번호를 쓴다.
-[target.'cfg(not(unix))'.dependencies]
-same-file.workspace = true
-# 되돌릴 때 만든 파일에 남이 건 하드 링크가 있는지(링크 수). 표준 라이브러리의 안정된 API 에는 없다. same-file 이 이미 쓰는 크레이트다.
-winapi-util.workspace = true
-
-# 만든 폴더를 링크를 따라가지 않고 여는 데 쓰는 상수(O_NOFOLLOW, O_DIRECTORY). 함수는 부르지 않는다.
-[target.'cfg(unix)'.dependencies]
-libc.workspace = true
-
 [dev-dependencies]
 tempfile.workspace = true
 

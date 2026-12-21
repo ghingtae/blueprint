@@ -47,7 +47,8 @@ impl ServiceFilesPort for Shelf {
         if self.fail_to_create {
             return Err(CreateFailure {
                 cause: "디스크 가득 참".to_owned(),
-                left_behind: Vec::new(),
+                placed: Vec::new(),
+                staging_left: None,
             });
         }
         for file in files {

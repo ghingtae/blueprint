@@ -78,16 +78,76 @@ fn a_file_with_other_content_or_a_folder_in_the_way_is_different() -> Check {
     Ok(())
 }
 
-/// `.github` 자리에 파일이 있으면 그 아래 폴더를 만들지 못한다. 앞서 만든 파일과 폴더를 지워야 한다.
+/// `.github` 자리에 파일이 있으면 그 아래에 만들지 못한다. 제자리에는 아무것도 놓지 않고 임시 폴더도 남기지 않는다.
 #[test]
-fn a_failure_midway_removes_what_this_run_created() -> Check {
+fn a_failure_before_anything_is_placed_leaves_the_folder_as_it_was() -> Check {
     let (tmp, plan) = (tempfile::tempdir()?, planned()?);
     fs::write(tmp.path().join(".github"), "폴더가 아니다")?;
     let all: Vec<_> = plan.files().iter().collect();
     let failure = DiskFiles.create(tmp.path(), &all).expect_err("만들지 못해야 한다");
     assert!(failure.cause.contains("arch.yml"), "{}", failure.cause);
-    assert!(failure.left_behind.is_empty());
+    assert!(failure.placed.is_empty() && failure.staging_left.is_none(), "{failure:?}");
     assert_eq!(vec![".github"], everything_under(tmp.path())?);
+    Ok(())
+}
+
+const ALL_FIVE: [&str; 10] = [
+    ".claude",
+    ".claude/settings.json",
+    ".github",
+    ".github/workflows",
+    ".github/workflows/arch.yml",
+    "CLAUDE.md",
+    "app",
+    "app/src",
+    "app/src/.gitkeep",
+    "archcheck.toml",
+];
+
+/// 만들 폴더와 그 위의 폴더가 아직 없으면 폴더째로 한 번에 놓는다. 옆에 임시 폴더가 남지 않는다.
+#[test]
+fn a_folder_that_does_not_exist_yet_appears_whole() -> Check {
+    let (tmp, plan) = (tempfile::tempdir()?, planned()?);
+    let repo = tmp.path().join("team").join("repo");
+    let all: Vec<_> = plan.files().iter().collect();
+    let created = DiskFiles.create(&repo, &all).map_err(|e| e.cause)?;
+    assert_eq!(Some(&repo.join("archcheck.toml")), created.first());
+    assert_eq!(ALL_FIVE.to_vec(), everything_under(&repo)?);
+    assert_eq!(1, fs::read_dir(tmp.path())?.count(), "team 말고는 남은 것이 없다");
+    assert_eq!(1, fs::read_dir(tmp.path().join("team"))?.count(), "repo 말고는 남은 것이 없다");
+    Ok(())
+}
+
+/// 이미 있는 레포에 더한다. 있던 폴더와 그 안의 남의 파일은 그대로고, 없던 것만 놓인다.
+#[test]
+fn files_are_added_next_to_what_the_folder_already_holds() -> Check {
+    let (tmp, plan) = (tempfile::tempdir()?, planned()?);
+    fs::create_dir_all(tmp.path().join(".github/workflows"))?;
+    fs::write(tmp.path().join(".github/workflows/ci.yml"), "남의 것")?;
+    fs::create_dir(tmp.path().join("app"))?;
+    let all: Vec<_> = plan.files().iter().collect();
+    assert_eq!(5, DiskFiles.create(tmp.path(), &all).map_err(|e| e.cause)?.len());
+    assert_eq!("남의 것", fs::read_to_string(tmp.path().join(".github/workflows/ci.yml"))?);
+    let mut expected: Vec<&str> = ALL_FIVE.to_vec();
+    expected.insert(5, ".github/workflows/ci.yml");
+    assert_eq!(expected, everything_under(tmp.path())?);
+    for file in &all {
+        assert_eq!(Existing::Same, DiskFiles.existing(tmp.path(), file)?);
+    }
+    Ok(())
+}
+
+/// 만들 것이 없으면(같은 입력으로 다시 돌렸다) 임시 폴더도 만들지 않는다. 쓸 수 없는 폴더에서도 성공한다.
+#[test]
+fn nothing_to_create_touches_nothing() -> Check {
+    let tmp = tempfile::tempdir()?;
+    assert!(
+        DiskFiles
+            .create(&tmp.path().join("없는 폴더"), &[])
+            .map_err(|e| e.cause)?
+            .is_empty()
+    );
+    assert!(everything_under(tmp.path())?.is_empty());
     Ok(())
 }
 
@@ -185,8 +245,59 @@ mod on_unix {
             let failure = DiskFiles.create(tmp.path(), &all).expect_err("링크를 거쳐 만들면 안 된다");
             assert!(failure.cause.contains("심볼릭 링크"), "{linked}: {}", failure.cause);
             assert!(everything_under(outside.path())?.is_empty(), "{linked}: 레포 밖에 만든 것이 있다");
-            assert_eq!(vec![linked.to_owned()], everything_under(tmp.path())?, "이번에 만든 것은 지운다");
+            assert_eq!(vec![linked.to_owned()], everything_under(tmp.path())?, "제자리에 놓은 것이 없다");
         }
+        Ok(())
+    }
+
+    /// 25차 리뷰 1번. 놓는 도중에 실패하면 이미 놓은 것을 지우지 않는다. 그 사이에 다른 작업자가 고쳤는지 가려낼 길이 없다.
+    /// 놓은 것을 알리고, 다시 돌리면 나머지만 만든다.
+    #[test]
+    fn a_failure_while_placing_keeps_what_was_placed_and_a_rerun_finishes() -> Check {
+        let (tmp, plan) = (tempfile::tempdir()?, planned()?);
+        let locked = tmp.path().join(".claude");
+        fs::create_dir(&locked)?;
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555))?;
+        if fs::write(locked.join("probe"), "").is_ok() {
+            return Ok(()); // root 로 돌면 권한 검사가 없다
+        }
+        let all: Vec<_> = plan.files().iter().collect();
+        let failure = DiskFiles.create(tmp.path(), &all).expect_err("잠긴 폴더에는 놓지 못한다");
+        assert!(failure.cause.contains("settings.json"), "{}", failure.cause);
+        let placed = ["archcheck.toml", "CLAUDE.md", ".github", "app"].map(|name| tmp.path().join(name));
+        assert_eq!(placed.to_vec(), failure.placed);
+        assert_eq!(None, failure.staging_left);
+        let mut expected: Vec<&str> = ALL_FIVE.to_vec();
+        expected.remove(1);
+        assert_eq!(expected, everything_under(tmp.path())?, "놓은 것은 남고 임시 폴더는 없다");
+
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
+        let missing: Vec<_> = all
+            .iter()
+            .copied()
+            .filter(|file| DiskFiles.existing(tmp.path(), file) == Ok(Existing::Missing))
+            .collect();
+        assert_eq!(
+            vec![locked.join("settings.json")],
+            DiskFiles.create(tmp.path(), &missing).map_err(|e| e.cause)?
+        );
+        assert_eq!(ALL_FIVE.to_vec(), everything_under(tmp.path())?);
+        Ok(())
+    }
+
+    /// 놓인 폴더와 파일의 권한은 임시 폴더의 것(0700)이 아니라 평소 만들 때의 것이다.
+    #[test]
+    fn what_is_placed_has_ordinary_permissions() -> Check {
+        let (tmp, plan) = (tempfile::tempdir()?, planned()?);
+        let (repo, plain_dir, plain_file) = (tmp.path().join("repo"), tmp.path().join("d"), tmp.path().join("f"));
+        fs::create_dir(&plain_dir)?;
+        fs::write(&plain_file, "")?;
+        let all: Vec<_> = plan.files().iter().collect();
+        DiskFiles.create(&repo, &all).map_err(|e| e.cause)?;
+        let mode = |path: &Path| fs::metadata(path).map(|meta| meta.permissions().mode() & 0o777);
+        assert_eq!(mode(&plain_dir)?, mode(&repo)?);
+        assert_eq!(mode(&plain_dir)?, mode(&repo.join(".github"))?);
+        assert_eq!(mode(&plain_file)?, mode(&repo.join("CLAUDE.md"))?);
         Ok(())
     }
 

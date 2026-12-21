@@ -52,9 +52,6 @@ regex = "1.13"
 thiserror = "2"
 unicode-normalization = "0.1"
 caseless = "0.2"
-same-file = "1"
-winapi-util = "0.1"
-libc = "0.2"
 lexopt = "0.3"
 # derive: TypeScript 컴파일러의 출력을 약속한 꼴로만 읽는다.
 serde = { version = "1", features = ["derive"] }

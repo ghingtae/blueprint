@@ -27,7 +27,7 @@ pub struct Created {
     pub check: Transcript,
 }
 
-/// 아무것도 만들지 않았거나, 만들다 실패해 이번에 만든 것을 지웠다.
+/// 만들기를 끝내지 못했다. `Failed` 만 무엇인가를 남겼을 수 있고, 남긴 것은 그 안에 적혀 있다.
 #[derive(Debug, thiserror::Error)]
 pub enum CreateError {
     #[error("{0}")]
@@ -42,7 +42,7 @@ pub enum CreateError {
     Unreadable(String),
     #[error("내용이 다른 파일이 이미 있어 아무것도 만들지 않았다: {}", .0.join(", "))]
     Different(Vec<String>),
-    #[error("파일을 만들지 못해 이번에 만든 파일을 지웠다: {}", .0.cause)]
+    #[error("{0}")]
     Failed(CreateFailure),
 }
 

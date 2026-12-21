@@ -38,15 +38,18 @@ pub fn new_service(args: Vec<OsString>, usecase: &CreateService<'_>, out: &mut d
         Ok(created) => created,
         Err(e) => {
             writeln!(err, "new_service: {e}")?;
-            if let CreateError::Failed(failure) = &e
-                && !failure.left_behind.is_empty()
-            {
-                let left: Vec<String> = failure.left_behind.iter().map(|path| path.display().to_string()).collect();
-                writeln!(
-                    err,
-                    "new_service: 지우지 못했거나 다른 것으로 바뀌어 남은 자리: {}",
-                    left.join(", ")
-                )?;
+            if let CreateError::Failed(failure) = &e {
+                if !failure.placed.is_empty() {
+                    let placed: Vec<String> = failure.placed.iter().map(|path| path.display().to_string()).collect();
+                    writeln!(
+                        err,
+                        "new_service: 이미 제자리에 놓아 남긴 것(같은 입력으로 다시 돌리면 나머지만 만든다): {}",
+                        placed.join(", ")
+                    )?;
+                }
+                if let Some(staging) = &failure.staging_left {
+                    writeln!(err, "new_service: 지우지 못한 임시 폴더: {staging}")?;
+                }
             }
             return Ok(FAILED);
         }

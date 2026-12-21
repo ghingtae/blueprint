@@ -1,5 +1,6 @@
 //! scaffold 의 포트. 앞의 둘은 outbound 가 구현한다. 뒤의 둘은 구조 검사의 일이라 app 이 structure 의 유스케이스로 구현해 꽂는다(A04).
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use core_platform::DiskDir;
@@ -19,16 +20,29 @@ pub trait ServiceFilesPort {
     /// 만들 자리에 이미 있는 것. 읽지 못하면 이유를 돌려준다.
     fn existing(&self, dir: &Path, file: &PlannedFile) -> Result<Existing, String>;
 
-    /// 파일을 순서대로 새로 만든다. 이미 있는 파일은 덮어쓰지 않는다.
-    /// 하나라도 만들지 못하면 이번에 만든 파일을 지우고 실패를 돌려준다. 성공하면 만든 경로를 돌려준다.
+    /// 파일을 새로 만든다. 이미 있는 파일은 덮어쓰지 않는다. 성공하면 만든 경로를 돌려준다.
+    /// 제자리에 놓기 전에 실패하면 아무것도 남기지 않는다. 놓는 도중에 실패하면 놓은 것은 지우지 않고 알린다.
     fn create(&self, dir: &Path, files: &[&PlannedFile]) -> Result<Vec<PathBuf>, CreateFailure>;
 }
 
 #[derive(Debug)]
 pub struct CreateFailure {
     pub cause: String,
-    /// 지우지 못했거나, 그 자리의 것이 이번 실행이 만든 것이 아니어서 건드리지 않은 자리.
-    pub left_behind: Vec<PathBuf>,
+    /// 실패하기 전에 이미 제자리에 놓은 파일과 폴더. 다른 작업자와 같이 쓰는 자리라 다시 지우지 않는다.
+    /// 같은 입력으로 다시 돌리면 이것은 그대로 두고 나머지만 만든다.
+    pub placed: Vec<PathBuf>,
+    /// 지우지 못한 임시 폴더와 그 이유.
+    pub staging_left: Option<String>,
+}
+
+impl fmt::Display for CreateFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.placed.is_empty() && self.staging_left.is_none() {
+            write!(f, "파일을 만들지 못해 이번에 만든 파일을 지웠다: {}", self.cause)
+        } else {
+            write!(f, "만들기를 끝내지 못했다: {}", self.cause)
+        }
+    }
 }
 
 /// 만들 설정의 글이 구조 검사의 설정 규칙에 맞는가. 루트 폴더는 아직 없어도 된다.
