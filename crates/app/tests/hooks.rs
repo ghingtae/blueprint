@@ -434,6 +434,23 @@ fn post_bash_finds_changes_when_the_service_sits_below_the_git_top() -> Check {
     Ok(())
 }
 
+/// 4차 리뷰 8번. git 의 diff.relative 가 켜져 있으면 diff 가 하위 폴더 기준 이름을 준다. 최상위 기준으로 읽어 엉뚱한 경로를 검사했다.
+#[test]
+fn post_bash_finds_tracked_changes_when_git_is_set_to_print_relative_names() -> Check {
+    let tmp = tempfile::tempdir()?;
+    let service = tmp.path().join("services/api");
+    common::copy_dir(&fixture("clean"), &service)?;
+    common::git(tmp.path(), &["init", "-q"])?;
+    common::git(tmp.path(), &["config", "diff.relative", "true"])?;
+    common::git(tmp.path(), &["add", "-A"])?;
+    common::git(tmp.path(), &["commit", "-qm", "init"])?;
+    fs::write(service.join("src/ordering/domain/order.py"), "import pymongo\n")?;
+    let output = post_bash(&service)?;
+    blocked_by(&output, "A08");
+    assert!(stderr(&output).contains("src/ordering/domain/order.py:1"), "{}", stderr(&output));
+    Ok(())
+}
+
 #[test]
 fn post_bash_checks_a_new_repo_that_has_no_commit_yet() -> Check {
     let (_tmp, repo) = copy_fixture("clean")?;

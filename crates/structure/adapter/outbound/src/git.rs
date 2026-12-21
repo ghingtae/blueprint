@@ -16,8 +16,9 @@ fn names(repo: &DiskDir) -> Option<Vec<RawPath>> {
     let prefix = git(repo.as_path(), &["rev-parse", "--show-prefix"])?;
     let prefix = prefix.trim_end_matches(['\n', '\r']);
     let up = "../".repeat(prefix.split('/').filter(|part| !part.is_empty()).count());
-    // `-z` 는 한글 같은 이름을 따옴표로 감싸지 않게 하고, `--full-name` 은 하위 폴더에서 불러도 최상위 기준 이름을 준다.
-    let tracked = git(repo.as_path(), &["diff", "--name-only", "-z", "HEAD"])?;
+    // `-z` 는 한글 같은 이름을 따옴표로 감싸지 않게 한다. 이름은 최상위 기준이어야 한다.
+    // diff 는 사용자 설정 `diff.relative` 가 켜져 있으면 하위 폴더 기준 이름을 주므로 `--no-relative` 로 끄고, ls-files 는 `--full-name` 으로 맞춘다.
+    let tracked = git(repo.as_path(), &["diff", "--no-relative", "--name-only", "-z", "HEAD"])?;
     let untracked = git(repo.as_path(), &["ls-files", "--others", "--exclude-standard", "--full-name", "-z"])?;
     let names: BTreeSet<&str> = tracked
         .split('\0')
