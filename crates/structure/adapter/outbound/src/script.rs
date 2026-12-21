@@ -8,6 +8,7 @@ use oxc_ast::ast::{
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::SourceType;
+use oxc_str::JSStr;
 use structure_domain::{RawImport, ScriptExt, SourceFacts, Unparseable};
 
 use crate::text::{LineIndex, Newlines};
@@ -37,8 +38,14 @@ pub(crate) fn facts(source: &str, ext: ScriptExt, declaration: bool) -> Result<S
         lines: &lines,
         specifiers: Vec::new(),
         empty_catches: Vec::new(),
+        unpaired_surrogate: None,
     };
     collector.visit_program(&parsed.program);
+    errors.extend(
+        collector
+            .unpaired_surrogate
+            .map(|offset| (offset as usize, UNPAIRED_SURROGATE.into())),
+    );
     // tsc 는 JSDoc 을 모든 파일에서 읽지만 JSDoc 진단은 JavaScript 파일에서만 낸다.
     let report_jsdoc_errors = source_type.is_javascript();
     // oxc 의 `is_jsdoc()` 은 뒤따르는 토큰에 붙은 주석만 참이다. 앞 토큰과 같은 줄에서 시작한 `/** */` 는 빠진다.
@@ -61,8 +68,12 @@ pub(crate) fn facts(source: &str, ext: ScriptExt, declaration: bool) -> Result<S
         collector
             .empty_catches
             .extend(found.empty_catches.into_iter().map(|offset| lines.line_of(start + offset)));
-        if let Some(offset) = found.refused {
-            errors.push((start + offset, "JSDoc 안의 문자열이 서로 겹쳐 의존을 해석하지 않는다".into()));
+        if let Some((offset, why)) = found.refused {
+            let message = match why {
+                jsdoc_deps::Refused::Overlapping => "JSDoc 안의 문자열이 서로 겹쳐 의존을 해석하지 않는다",
+                jsdoc_deps::Refused::UnpairedSurrogate => UNPAIRED_SURROGATE,
+            };
+            errors.push((start + offset, message.into()));
         }
         if report_jsdoc_errors {
             errors.extend(jsdoc::read(content, start).errors);
@@ -89,24 +100,34 @@ fn offset_of(diagnostic: &oxc_diagnostics::OxcDiagnostic) -> usize {
     diagnostic.labels.iter().map(|l| l.offset() as usize).min().unwrap_or(0)
 }
 
+/// tsc 는 짝 없는 서로게이트가 든 값을 그대로 모듈 이름으로 쓴다. Rust 의 문자열에는 담지 못하고, 다른 글자로 바꾸면 다른 이름과 같아진다.
+const UNPAIRED_SURROGATE: &str = "모듈 이름일 수 있는 문자열에 짝 없는 서로게이트가 있어 의존을 해석하지 않는다";
+
 struct Collector<'s> {
     lines: &'s LineIndex,
     specifiers: Vec<(u32, String)>,
     empty_catches: Vec<u32>,
+    /// 짝 없는 서로게이트가 든 모듈 이름의 위치. 처음 것 하나다.
+    unpaired_surrogate: Option<u32>,
 }
 
 impl Collector<'_> {
-    fn add(&mut self, offset: u32, specifier: impl std::fmt::Display) {
-        self.specifiers.push((self.lines.line_of(offset as usize), specifier.to_string()));
+    fn add(&mut self, offset: u32, specifier: JSStr<'_>) {
+        if specifier.has_lone_surrogate() {
+            self.unpaired_surrogate.get_or_insert(offset);
+        } else {
+            self.specifiers
+                .push((self.lines.line_of(offset as usize), specifier.display().to_string()));
+        }
     }
 
     /// tsc 의 `isStringLiteralLike`: 문자열 리터럴이거나 `${}` 가 없는 템플릿 리터럴.
     fn add_expression(&mut self, expression: &Expression) {
         match expression {
-            Expression::StringLiteral(lit) => self.add(lit.span.start, lit.value.display()),
+            Expression::StringLiteral(lit) => self.add(lit.span.start, lit.value),
             Expression::TemplateLiteral(lit) => {
                 if let Some(text) = lit.single_quasi() {
-                    self.add(lit.span.start, text.display());
+                    self.add(lit.span.start, text);
                 }
             }
             _ => {}
@@ -116,20 +137,20 @@ impl Collector<'_> {
 
 impl<'a> Visit<'a> for Collector<'_> {
     fn visit_import_declaration(&mut self, it: &ImportDeclaration<'a>) {
-        self.add(it.source.span.start, it.source.value.display());
+        self.add(it.source.span.start, it.source.value);
     }
 
     fn visit_export_from_declaration(&mut self, it: &ExportFromDeclaration<'a>) {
-        self.add(it.source.span.start, it.source.value.display());
+        self.add(it.source.span.start, it.source.value);
     }
 
     fn visit_export_all_declaration(&mut self, it: &ExportAllDeclaration<'a>) {
-        self.add(it.source.span.start, it.source.value.display());
+        self.add(it.source.span.start, it.source.value);
     }
 
     fn visit_ts_import_equals_declaration(&mut self, it: &TSImportEqualsDeclaration<'a>) {
         if let TSModuleReference::ExternalModuleReference(reference) = &it.module_reference {
-            self.add(reference.expression.span.start, reference.expression.value.display());
+            self.add(reference.expression.span.start, reference.expression.value);
         }
     }
 
@@ -149,7 +170,7 @@ impl<'a> Visit<'a> for Collector<'_> {
     }
 
     fn visit_ts_import_type(&mut self, it: &TSImportType<'a>) {
-        self.add(it.source.span.start, it.source.value.display());
+        self.add(it.source.span.start, it.source.value);
         walk::walk_ts_import_type(self, it);
     }
 
@@ -175,6 +196,27 @@ mod tests {
                 })
                 .collect()
         })
+    }
+
+    /// 8차 리뷰 11번. 짝 없는 서로게이트가 든 모듈 이름은 다른 글자로 바꿔 읽지 않고 그 파일을 해석하지 못했다고 알린다.
+    #[test]
+    fn a_module_name_with_an_unpaired_surrogate_is_not_read_as_another_name() {
+        for source in [
+            "/** @type {import('pg/\\uD800/x')} */\nlet x;\n",
+            "import a from 'pg/\\uD800/x';\n",
+            "export * from 'pg/\\uD800/x';\n",
+            "const a = require('pg/\\uD800/x');\n",
+            "const a = import(`pg/\\uD800/x`);\n",
+            "let a: import('pg/\\uD800/x');\n",
+        ] {
+            let error = specifiers(source, ScriptExt::Ts).expect_err(source);
+            assert!(error.message.contains("서로게이트"), "{source}: {}", error.message);
+        }
+        let paired = "import a from 'pg/\\uD83D\\uDE00/x';\n/** @type {import('\\u{D83D}\\uDE00')} */\nlet x;\n";
+        assert_eq!(
+            Ok(vec![row(1, "pg/\u{1F600}/x"), row(2, "\u{1F600}"), row(2, ")} ")]),
+            specifiers(paired, ScriptExt::Ts)
+        );
     }
 
     fn row(line: u32, text: &str) -> (u32, String) {

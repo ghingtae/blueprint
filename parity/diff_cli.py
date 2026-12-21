@@ -58,7 +58,7 @@ RULES = {r["id"]: r for r in tomllib.loads((HARNESS / "rules" / "rules.toml").re
 # 의도된 차이의 분류(설계 9.3절). 여기 없는 분류는 예외로 받지 않는다.
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
-    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-catch", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
+    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-catch", "surrogate-refused", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
     "no-node-needed", "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
 }
 
@@ -365,6 +365,10 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     (svc / "src/ordering/domain/broken.ts").write_text("/** @import X from () => { try {} catch (e) { private foo } } */\nexport const a = 1;\n", encoding="utf-8")
     (svc / "src/ordering/domain/example.ts").write_text("/**\n * @example\n * try { f() } catch (e) {}\n */\nexport const b = 1;\n", encoding="utf-8")
     out.append(check_scenario(sides, "cli:jsdoc-empty-catch", svc, ["src/ordering/domain/broken.ts", "src/ordering/domain/example.ts"]))
+    # 짝 없는 서로게이트가 든 모듈 이름. Python 판은 그 값으로 규칙을 판정하고 Rust 판은 파일을 해석하지 못했다고 알린다(설계 7.4절).
+    svc = copy(sandbox, "typescript", "cli-unpaired-surrogate")
+    (svc / "src/ordering/domain/surrogate.ts").write_text("/** @type {import('pg/\\uD800/x')} */\nexport const a = 1;\n", encoding="utf-8")
+    out.append(check_scenario(sides, "cli:unpaired-surrogate-in-a-module-name", svc, ["src/ordering/domain/surrogate.ts"]))
     out.append(check_scenario(sides, "cli:config-from-another-folder", HARNESS / "tests", ["--config", str(FX / "python" / "archcheck.toml")]))
     out.append(check_scenario(sides, "cli:no-config", sandbox / "lone", []))
     out.append(check_scenario(sides, "cli:self-check", HARNESS, []))

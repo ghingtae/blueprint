@@ -16,7 +16,7 @@
 //! tsc 가 본문을 빈 것으로 읽는 나머지 꼴(`{` 가 빠진 catch 등)은 읽지 않는다. 설명 글의 "catch" 를 막지 않으려는 것이다.
 //!
 //! 읽는 시간은 주석 길이에 비례한다. 리터럴을 읽은 바이트의 합에 한도가 있고, 넘으면 그 주석을 해석하지 않았다고 알린다(`refused`).
-//! 조용히 건너뛰지 않으므로 의존을 숨기지 못한다.
+//! 값에 짝 없는 서로게이트가 든 리터럴도 그렇게 알린다. 조용히 건너뛰지 않으므로 의존을 숨기지 못한다.
 
 use std::cell::Cell;
 use std::cmp::Reverse;
@@ -34,8 +34,17 @@ pub(crate) struct Found {
     pub(crate) modules: Vec<(usize, String)>,
     /// 본문이 빈 `catch` 의 위치.
     pub(crate) empty_catches: Vec<usize>,
-    /// 한도를 넘어 읽지 않은 리터럴이 시작하는 위치.
-    pub(crate) refused: Option<usize>,
+    /// 해석하지 않은 리터럴이 시작하는 위치와 그 까닭. 처음 것 하나다.
+    pub(crate) refused: Option<(usize, Refused)>,
+}
+
+/// 리터럴을 해석하지 않은 까닭.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// 리터럴을 읽은 바이트의 합이 한도를 넘었다. 그 뒤는 읽지 않았다.
+    Overlapping,
+    /// 값에 짝 없는 서로게이트가 있다. tsc 는 그 값을 그대로 모듈 이름으로 쓰지만 Rust 의 문자열에는 담지 못한다.
+    UnpairedSurrogate,
 }
 
 /// `comment` 는 `/*` 와 `*/` 사이의 글.
@@ -79,9 +88,12 @@ pub(crate) fn read(comment: &str) -> Found {
         if matches!(c, '"' | '\'' | '`') && (at_a_token_start || every_quote_opens) {
             every_quote_opens |= first_token_of_a_tag;
             let Some(literal) = scan.literal(at) else {
-                found.refused = Some(at);
+                found.refused = Some((at, Refused::Overlapping));
                 break;
             };
+            if literal.unpaired_surrogate {
+                found.refused.get_or_insert((at, Refused::UnpairedSurrogate));
+            }
             found.modules.extend(literal.values.into_iter().map(|value| (at, value)));
             if literal.interpolated {
                 every_quote_opens = true;
@@ -105,6 +117,8 @@ struct Literal {
     end: usize,
     values: Vec<String>,
     interpolated: bool,
+    /// 값에 짝 없는 서로게이트가 있어 `values` 에 담지 못했다.
+    unpaired_surrogate: bool,
 }
 
 struct Scan<'t> {
@@ -243,6 +257,7 @@ impl Scan<'_> {
 
     /// `quote_at` 의 따옴표에서 시작하는 리터럴. tsc 의 `scanString`, `scanTemplateAndSetTokenValue` 를 따른다.
     /// 값은 tsc 처럼 UTF-16 단위로 모은다. `\u{D83D}\uDE00` 처럼 어떤 꼴로 적은 서로게이트든 짝이 맞으면 한 글자가 된다.
+    /// 짝이 맞지 않으면 값을 내지 않고 그렇다고 알린다.
     /// 한도를 넘으면 `None`.
     fn literal(&self, quote_at: usize) -> Option<Literal> {
         let quote = self.byte(quote_at).map_or('"', char::from);
@@ -306,16 +321,22 @@ impl Scan<'_> {
         if spent > self.bytes.len() * SPENT_PER_BYTE + SPENT_FLOOR {
             return None;
         }
-        let mut values = Vec::new();
-        if !interpolated {
-            values.extend(
-                digits_as_written
-                    .filter(|other| *other != units)
-                    .map(|other| String::from_utf16_lossy(&other)),
-            );
-            values.push(String::from_utf16_lossy(&units));
-        }
-        Some(Literal { end, values, interpolated })
+        let read: Vec<Vec<u16>> = if interpolated {
+            Vec::new()
+        } else {
+            digits_as_written
+                .filter(|other| *other != units)
+                .into_iter()
+                .chain([units])
+                .collect()
+        };
+        let values: Vec<String> = read.iter().filter_map(|units| String::from_utf16(units).ok()).collect();
+        Some(Literal {
+            end,
+            unpaired_surrogate: values.len() < read.len(),
+            values,
+            interpolated,
+        })
     }
 
     /// `at` 의 `\` 에서 시작하는 이스케이프. tsc 의 `scanEscapeSequence` 를 따른다. (끝나는 위치, 뜻)을 돌려준다.
@@ -626,7 +647,6 @@ mod tests {
             one("'m\\q\\u{110000}\\xZZ\\u12'").as_slice(),
             "맞지 않는 이스케이프는 적힌 그대로다"
         );
-        assert_eq!(["a\u{fffd}b"], one("'a\\uD800b'").as_slice(), "짝 없는 서로게이트");
         for pair in ["\\u{D83D}\\uDE00", "\\uD83D\\u{DE00}", "\\u{D83D}\\u{DE00}", "\\u{1F600}"] {
             assert_eq!(["\u{1F600}/db"], one(&format!("'{pair}/db'")).as_slice(), "{pair}");
         }
@@ -765,12 +785,34 @@ mod tests {
         }
     }
 
+    /// 8차 리뷰 11번. 짝 없는 서로게이트는 Rust 의 문자열에 담지 못한다. U+FFFD 로 바꾸면 다른 모듈 이름과 같아진다.
+    /// 바꿔 읽지 않고 그 리터럴을 해석하지 않았다고 알린다.
+    #[test]
+    fn a_literal_with_an_unpaired_surrogate_is_refused_and_reported() {
+        for literal in ["'pg/\\uD800/x'", "'a\\uDE00\\uD83Db'", "`\\u{D800}`", "'\\uD83D\\u0041'"] {
+            let comment = format!("* @type {{import({literal})}} ");
+            let found = read(&comment);
+            assert_eq!(
+                Some((comment.find(['\'', '`']).unwrap(), Refused::UnpairedSurrogate)),
+                found.refused,
+                "{literal}"
+            );
+            assert!(found.modules.iter().all(|(_, module)| !module.contains('\u{fffd}')), "{literal}");
+        }
+        assert_eq!(
+            None,
+            read("* @type {import('\\uD83D\\uDE00\\uFFFD')} ").refused,
+            "짝이 맞는 것과 적어 넣은 U+FFFD 는 읽는다"
+        );
+        assert_eq!(None, read("* @param {'\\uD800'} x 낱말 앞의 문자열은 읽지 않는다 ").refused);
+    }
+
     /// 따옴표를 이스케이프해 겹쳐 놓은 리터럴은 한도에서 멈추고 알린다. 조용히 건너뛰지 않는다.
     #[test]
     fn overlapping_literals_past_the_budget_are_refused_and_reported() {
         let line = format!("{}\n", "import /\\'".repeat(440));
         let overlapping = format!("* @import X from () => {{ {}", line.repeat(50));
-        assert!(read(&overlapping).refused.is_some());
+        assert!(matches!(read(&overlapping).refused, Some((_, Refused::Overlapping))));
         let long = format!("* @type {{import('{}')}} ", "a".repeat(100_000));
         assert_eq!((1, None), (modules(&long).len(), read(&long).refused), "긴 리터럴 하나는 읽는다");
     }

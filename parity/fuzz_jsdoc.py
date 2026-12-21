@@ -11,7 +11,9 @@ tsc 는 JSDoc 안의 타입 식에서 식을, 식 안의 함수 본문에서 문
 같은 주석을 .ts, .js, .tsx 파일로 한 번씩 읽는다. tsc 가 읽은 (줄, 모듈)은 Rust 판에 같은 수만큼 있어야 한다.
 같은 줄에 같은 모듈이 두 번 나오면 둘 다 있어야 한다. Rust 만 더 읽은 것은 실패가 아니다.
 빈 catch 는 Rust 판이 `catch [(...)] {}` 꼴만 읽는다(설계 7.4절). tsc 가 빈 것으로 읽는 나머지 꼴은 놓침으로 세어 따로 찍고 실패로 치지 않는다.
-tsc 가 진단을 낸 파일은 Python 판이 A12 로 막으므로 견주지 않는다. Rust 판이 파일을 오류로 막은 경우도 놓친 것이 아니다. .ts 파일에서는 JSDoc 문법 오류를 내지 않으므로 .ts 를 막은 수는 한도를 넘은 주석의 수다.
+tsc 가 진단을 낸 파일은 Python 판이 A12 로 막으므로 견주지 않는다. Rust 판이 파일을 오류로 막은 경우도 놓친 것이 아니다.
+.ts 와 .tsx 파일에서는 JSDoc 문법 오류를 내지 않는다. 그 파일을 막는 까닭은 둘이고 따로 센다. 리터럴이 겹쳐 한도를 넘은 주석과,
+문자열에 짝 없는 서로게이트가 든 주석이다(tsc 는 그 값을 그대로 쓰지만 Rust 의 문자열에는 담지 못한다).
 종료 코드: 0 놓친 의존 없음, 1 있음, 2 돌리지 못함.
 """
 from __future__ import annotations
@@ -104,11 +106,6 @@ def rust(binary: Path, paths: list[Path]) -> dict:
     return json.loads(r.stdout)
 
 
-def paired(imports: list) -> list:
-    """짝 없는 서로게이트를 U+FFFD 로 바꾼다. tsc 의 문자열에는 올 수 있지만 Rust 의 문자열에는 오지 못한다."""
-    return [[line, module.encode("utf-16", "surrogatepass").decode("utf-16", "replace")] for line, module in imports]
-
-
 def lost(want: list, got: list) -> list:
     """`want` 에 있는데 `got` 에 그만큼 없는 것. 같은 것이 두 번 있으면 두 번 있어야 한다."""
     have = Counter(json.dumps(item) for item in got)
@@ -146,7 +143,7 @@ def main() -> int:
                     path.write_text(f"/** {text} */\nlet x;\n", encoding="utf-8", newline="")
                     paths.append(path)
             want, got = typescript(paths), rust(a.bin, paths)
-        compared = with_imports = with_catches = refused = refused_ts = only_rust = extra = catches_missed = 0
+        compared = with_imports = with_catches = refused = over_budget = unpaired = only_rust = extra = catches_missed = 0
         missed = []
         catch_samples = []
         for path in paths:
@@ -158,9 +155,9 @@ def main() -> int:
             with_catches += bool(w["emptyCatches"])
             if g.get("error") is not None:
                 refused += 1
-                refused_ts += path.suffix != ".js"
+                over_budget += "겹쳐" in g.get("message", "")
+                unpaired += "서로게이트" in g.get("message", "")
                 continue
-            w["imports"] = paired(w["imports"])
             gone = lost(w["imports"], g["imports"])
             no_catch = lost(w["emptyCatches"], g["emptyCatches"])
             catches_missed += len(no_catch)
@@ -173,7 +170,7 @@ def main() -> int:
                 missed.append((path.name, bodies[int(path.stem[1:])], gone))
         print(
             f"씨앗 {seed}, 파일 {len(paths)}개: tsc 가 진단 없이 읽은 파일 {compared}개(의존이 있는 파일 {with_imports}개, 빈 catch 가 있는 파일 {with_catches}개), "
-            f"Rust 가 오류로 막음 {refused}(.ts 와 .tsx {refused_ts}), Rust 만 더 읽은 파일 {only_rust}개({extra}건), 놓친 의존 {len(missed)}, 놓친 빈 catch {catches_missed}건"
+            f"Rust 가 오류로 막음 {refused}(한도를 넘음 {over_budget}, 짝 없는 서로게이트 {unpaired}), Rust 만 더 읽은 파일 {only_rust}개({extra}건), 놓친 의존 {len(missed)}, 놓친 빈 catch {catches_missed}건"
         )
         for name, text in catch_samples:
             print(f"    빈 catch 놓침(실패가 아니다) {name} {text!r}")
