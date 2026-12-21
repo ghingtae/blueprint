@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""무작위 JSDoc 주석에서 Python 판(tsc)이 읽는 의존을 Rust 판도 모두 읽는지 본다(Python ⊆ Rust).
+"""무작위 JSDoc 주석에서 Python 판(tsc)이 읽는 의존과 빈 catch 를 Rust 판도 모두 읽는지 본다(Python ⊆ Rust).
 
     cargo build --release -p structure-outbound --example probe     먼저 비교용 실행 파일을 만든다
     fuzz_jsdoc.py                       씨앗 1, 2, 3 으로 주석 3000개씩 본다
     fuzz_jsdoc.py --seed N --count M    씨앗과 개수를 정한다(--seed 는 여러 번 줄 수 있다)
     fuzz_jsdoc.py --bin PATH            비교용 실행 파일(기본: target/release/examples/probe)
 
-주석은 import, @import, require, 따옴표, 템플릿, 줄 끝 글자, 줄 머리 별표, 이스케이프 조각을 무작위로 이어 붙여 만든다.
-같은 주석을 .ts 와 .js 파일로 한 번씩 읽는다. Rust 판은 주석의 구조를 읽지 않고 원문에서 의존을 찾으므로(설계 7.4절)
-tsc 가 읽은 (줄, 모듈)은 하나도 빠지면 안 된다. Rust 만 더 읽은 것은 실패가 아니다. tsc 가 진단을 낸 파일은 Python 판이 A12 로 막으므로 견주지 않는다.
-Rust 판이 파일을 오류로 막은 경우도 놓친 것이 아니다.
-종료 코드: 0 놓친 의존 없음, 1 있음, 2 돌리지 못함.
+주석은 조각을 무작위로 이어 붙여 만든다. 조각의 종류는 아래 표의 이름마다 하나다. 리뷰가 낸 반례가 속한 종류를 모두 둔다.
+tsc 는 JSDoc 안의 타입 식에서 식을, 식 안의 함수 본문에서 문장을 읽으므로(설계 7.4절) 주석의 절반은 본문을 그런 자리에 넣는다.
+같은 주석을 .ts 와 .js 파일로 한 번씩 읽는다. tsc 가 읽은 (줄, 모듈)과 빈 catch 의 줄은 Rust 판에 같은 수만큼 있어야 한다.
+같은 줄에 같은 모듈이 두 번 나오면 둘 다 있어야 한다. Rust 만 더 읽은 것은 실패가 아니다.
+tsc 가 진단을 낸 파일은 Python 판이 A12 로 막으므로 견주지 않는다. Rust 판이 파일을 오류로 막은 경우도 놓친 것이 아니다. .ts 파일에서는 JSDoc 문법 오류를 내지 않으므로 .ts 를 막은 수는 한도를 넘은 주석의 수다.
+종료 코드: 0 놓친 것 없음, 1 있음, 2 돌리지 못함.
 """
 from __future__ import annotations
 
@@ -20,27 +21,54 @@ import random
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HARNESS / "archcheck"))
 import archcheck as ac  # noqa: E402
 
-ATOMS = [
-    "import", "import(", "import('m1')", 'import("m2")', "import(`m3`)", "@import", "@import {X} from", "@import X from 'm4'", "from", "require", "require('m5')",
-    "@type", "@type {", "@param", "@returns", "@typedef", "@foo", "@example", "(", ")", "{", "}", "[", "]", "<", ">", "'", '"', "`", "${", "'m6'", '"m7"', "`m8`",
-    " ", " ", " ", "\n * ", "\n * ", "\n", "\r * ", "\r\n * ", "  * ", " ", "*", "//", "// it's", "\\", "\\\n", "\\u0069mport", "\\u{6d}", "\\x6d", "\\0", "\\u00",
-    "X", "x.", ",", ".", "|", "=", "=>", "as", "typeof", "it's", "* as X", "{X}", "with {type: 'm9'}", "T", ":", "?",
+# tsc 의 isWhiteSpaceSingleLine 이 공백으로 보는 글자 전부.
+SPACES = [" ", "\t", "\v", "\f", "\u0085", " ", " ", *(chr(c) for c in range(0x2000, 0x200C)), " ", " ", "　", "﻿"]
+KINDS = {
+    "낱말": ["import", "export", "require", "from", "as", "type", "defer", "typeof", "default", "X", "a", "x.", "T", "imports", "ximport", "9import", "0ximport", "1nimport"],
+    "호출": ["import(", "import('m1')", 'import("m2")', "import(`m3`)", "require(", "require('m5')", "import.meta", "import.defer('m10')", "new require('m11')"],
+    "체이닝과 타입 인자": ["?.", "?.(", "require?.('m12')", "require<T>('m13')", "require?.<T>('m14')", "import<T>('m15')", "<T>", "<{a: `x${string}'`}>", "<", ">"],
+    "태그": ["@import", "@import {X} from", "@import X from 'm4'", "@type", "@type {", "@param", "@returns", "@this", "@typedef", "@foo", "@example", "@see", "{@link"],
+    "문장": ["import a from 'm16'", "import {a} from", "import a, {b} from", "import * as a from", "import a = require('m17')", "import 'm18'", "export * from 'm19'", "export {a} from",
+           "export * as 's1' from", "export type {a} from", "export default 'm20'", "import a,"],
+    "함수 본문": ["() => {", "function(){", "class { static {", "{ m() {", "(a =", "[", "]: string", "() =>", "=> return;", "=> @dec", "=> const", ";", "}", "})", "}]"],
+    "절": ["{X}", "{'a-b' as A}", "{x, 's2' as B}", "{from 'm21' as X}", "{x as 's3'}", "* as X", "* as 's4'", "with {type: 'm9'}", ",", "a-b", "{"],
+    "catch": ["try {", "try {}", "catch", "catch {}", "catch (e) {}", "catch (e) { x }", "catch (e", "finally {}", "{}", "c\\u0061tch {}"],
+    "따옴표": ["'", '"', "`", "${", "'m6'", '"m7"', "`m8`", "it's"],
+    "괄호": ["(", ")", "{", "}", "[", "]"],
+    "공백": [" ", " ", " ", " ", *SPACES],
+    "줄 끝": ["\n * ", "\n * ", "\n", "\r * ", "\r\n * ", "  * ", " ", "  * ", "*"],
+    "주석과 정규식": ["//", "// it's", "/", "/'/", "\n=======\n", "\n>>>>>>> x\n", "\n<<<<<<< x\n", "\n||||||| x\n"],
+    "이스케이프": ["\\", "\\\n", "\\u0069mport", "\\u{69}mport", "\\u0072equire", "ex\\u0070ort", "fr\\u006fm", "\\u{6d}", "\\x6d", "\\0", "\\u00", "\\u{D83D}", "\\uDE00", "\\uD83D", "\\u{DE00}", "\\u{1F600}", "\\u{000061}"],
+    "연산자": [".", "|", "=", "=>", ":", "?", "-", "+", "<div>", "</div>"],
+}
+ATOMS = [atom for atoms in KINDS.values() for atom in atoms]
+# 본문을 넣는 틀. tsc 가 식이나 문장으로 읽는 자리다.
+FRAMES = [
+    "{}", "{}", "@import {}", "@import {{{}", "@type {{import({}", "@type {{{{ [() => {{ {} }}]: string }}}}", "@import X from () => {{ {} }}", "@type (a = {}) => void", "@type {{{{ [{}]: string }}}}",
+    "@import X from {}", "@type {{import('m0', {{ with: {{type: {} }} }}).X}}", "@param {{string}} [mode='fast'] it's\n * @type {{{{ [() => {{ {} }}]: 1 }}}}",
 ]
+
+
+def body(rng: random.Random) -> str:
+    # 닫히지 않은 같은 절을 되풀이하는 주석도 만든다. 읽는 시간이 길이의 제곱으로 느는 입력이 이 꼴이다.
+    if rng.random() < 0.03:
+        return rng.choice(["@import {'m' ", "import {'m' ", "require<'m' ", "@import {X} from `${", "import('\\'"]) * rng.randint(2, 40)
+    text = "".join(rng.choice(ATOMS) for _ in range(rng.randint(1, 14)))
+    return rng.choice(FRAMES).format(text)
 
 
 def comment(rng: random.Random) -> str:
     while True:
-        # 절반은 @import 로 시작한다. 모듈 자리를 찾는 규칙이 가장 복잡한 곳이다.
-        head = rng.choice(["@import ", "@import", "@import {", "@type {import(", ""]) if rng.random() < 0.5 else ""
-        body = head + "".join(rng.choice(ATOMS) for _ in range(rng.randint(1, 14)))
-        if "*/" not in "/** " + body + " */"[:-2]:
-            return body
+        text = body(rng)
+        if "*/" not in "/** " + text + " ":
+            return text
 
 
 def typescript(paths: list[Path]) -> dict:
@@ -61,8 +89,26 @@ def rust(binary: Path, paths: list[Path]) -> dict:
     return json.loads(r.stdout)
 
 
+def paired(imports: list) -> list:
+    """짝 없는 서로게이트를 U+FFFD 로 바꾼다. tsc 의 문자열에는 올 수 있지만 Rust 의 문자열에는 오지 못한다."""
+    return [[line, module.encode("utf-16", "surrogatepass").decode("utf-16", "replace")] for line, module in imports]
+
+
+def lost(want: list, got: list) -> list:
+    """`want` 에 있는데 `got` 에 그만큼 없는 것. 같은 것이 두 번 있으면 두 번 있어야 한다."""
+    have = Counter(json.dumps(item) for item in got)
+    out = []
+    for item in want:
+        key = json.dumps(item)
+        if have[key] > 0:
+            have[key] -= 1
+        else:
+            out.append(item)
+    return out
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(description="tsc 가 JSDoc 에서 읽는 의존을 Rust 판도 모두 읽는지 본다")
+    ap = argparse.ArgumentParser(description="tsc 가 JSDoc 에서 읽는 의존과 빈 catch 를 Rust 판도 모두 읽는지 본다")
     ap.add_argument("--bin", type=Path, default=HARNESS / "target" / "release" / "examples" / "probe")
     ap.add_argument("--seed", type=int, action="append")
     ap.add_argument("--count", type=int, default=3000)
@@ -76,16 +122,16 @@ def main() -> int:
         bodies = [comment(rng) for _ in range(a.count)]
         with tempfile.TemporaryDirectory() as tmp:
             paths = []
-            for n, body in enumerate(bodies):
+            for n, text in enumerate(bodies):
                 # 폴더 하나에 파일을 많이 두면 경로를 디스크 표기로 푸는 일이 파일 수의 제곱으로 느려진다.
                 folder = Path(tmp) / f"d{n // 200}"
                 folder.mkdir(exist_ok=True)
                 for ext in ("ts", "js"):
                     path = folder / f"c{n}.{ext}"
-                    path.write_text(f"/** {body} */\nlet x;\n", encoding="utf-8", newline="")
+                    path.write_text(f"/** {text} */\nlet x;\n", encoding="utf-8", newline="")
                     paths.append(path)
             want, got = typescript(paths), rust(a.bin, paths)
-        compared = with_imports = refused = only_rust = 0
+        compared = with_imports = with_catches = refused = refused_ts = only_rust = extra = 0
         missed = []
         for path in paths:
             w, g = want[str(path)], got[str(path)]
@@ -93,16 +139,24 @@ def main() -> int:
                 continue
             compared += 1
             with_imports += bool(w["imports"])
+            with_catches += bool(w["emptyCatches"])
             if g.get("error") is not None:
                 refused += 1
+                refused_ts += path.suffix == ".ts"
                 continue
-            lost = [i for i in w["imports"] if i not in g["imports"]]
-            only_rust += any(i not in w["imports"] for i in g["imports"])
-            if lost:
-                missed.append((path.name, bodies[int(path.stem[1:])], lost))
-        print(f"씨앗 {seed}, 파일 {len(paths)}개: tsc 가 진단 없이 읽은 파일 {compared}개(의존이 있는 파일 {with_imports}개), Rust 가 오류로 막음 {refused}, Rust 만 더 읽음 {only_rust}, 놓침 {len(missed)}")
-        for name, body, lost in missed[:10]:
-            print(f"    놓침 {name} {body!r} tsc 가 읽은 것 {lost}")
+            w["imports"] = paired(w["imports"])
+            gone = lost(w["imports"], g["imports"]) + [["빈 catch", line] for line in lost(w["emptyCatches"], g["emptyCatches"])]
+            more = len(lost(g["imports"], w["imports"])) + len(lost(g["emptyCatches"], w["emptyCatches"]))
+            only_rust += bool(more)
+            extra += more
+            if gone:
+                missed.append((path.name, bodies[int(path.stem[1:])], gone))
+        print(
+            f"씨앗 {seed}, 파일 {len(paths)}개: tsc 가 진단 없이 읽은 파일 {compared}개(의존이 있는 파일 {with_imports}개, 빈 catch 가 있는 파일 {with_catches}개), "
+            f"Rust 가 오류로 막음 {refused}(.ts {refused_ts}), Rust 만 더 읽은 파일 {only_rust}개({extra}건), 놓침 {len(missed)}"
+        )
+        for name, text, gone in missed[:10]:
+            print(f"    놓침 {name} {text!r} tsc 가 읽은 것 {gone}")
         missed_total += len(missed)
     return 1 if missed_total else 0
 

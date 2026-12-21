@@ -49,17 +49,20 @@ pub(crate) fn facts(source: &str, ext: ScriptExt, declaration: bool) -> Result<S
         let Some(content) = source.get(start..end).filter(|content| content.starts_with('*')) else {
             continue;
         };
-        // 의존은 주석 원문에서 찾고(놓치지 않는 쪽), 타입 식의 문법 오류는 따로 읽는다(최선 노력).
-        let found = jsdoc_deps::dependencies(content);
+        // 의존과 빈 catch 는 주석 원문에서 찾고(놓치지 않는 쪽), 타입 식의 문법 오류는 따로 읽는다(최선 노력).
+        let found = jsdoc_deps::read(content, source_type.is_jsx());
         collector.specifiers.extend(
             found
                 .modules
                 .into_iter()
                 .map(|(offset, module)| (lines.line_of(start + offset), module)),
         );
+        collector
+            .empty_catches
+            .extend(found.empty_catches.into_iter().map(|offset| lines.line_of(start + offset)));
         if let Some(offset) = found.refused {
             let message = format!(
-                "JSDoc 안의 문자열이 {}바이트를 넘어 의존을 해석하지 않는다",
+                "JSDoc 안의 문자열이 {}바이트를 넘거나 서로 겹쳐 의존을 해석하지 않는다",
                 jsdoc_deps::MAX_LITERAL
             );
             errors.push((start + offset, message));
@@ -77,7 +80,10 @@ pub(crate) fn facts(source: &str, ext: ScriptExt, declaration: bool) -> Result<S
             .into_iter()
             .map(|(line, text)| RawImport::Specifier { line, text })
             .collect(),
-        empty_catches: collector.empty_catches,
+        empty_catches: {
+            collector.empty_catches.sort_unstable();
+            collector.empty_catches
+        },
         package: None,
     })
 }
@@ -301,6 +307,70 @@ mod tests {
                 "{source:?}: {found:?}"
             );
         }
+    }
+
+    /// 독립 리뷰 6차가 낸 반례. tsc 는 JSDoc 의 타입 식 안에서 식과 문장을 읽는다.
+    #[test]
+    fn dependencies_and_empty_catches_in_code_inside_a_jsdoc_are_read() {
+        let db = "../infrastructure/db";
+        let cases: [(&str, ScriptExt, &str); 9] = [
+            (
+                "/** @type {{ [require('../infrastructure/db').key]: string }} */\nlet x;\n",
+                ScriptExt::Ts,
+                db,
+            ),
+            (
+                "/** @type {import('./ok', { with: {type: require('../infrastructure/db')} }).X} */\nlet x;\n",
+                ScriptExt::Ts,
+                db,
+            ),
+            (
+                "/** @import X from require?.('../infrastructure/db') */\nlet x;\n",
+                ScriptExt::Js,
+                db,
+            ),
+            (
+                "/** @import X from require<T>('../infrastructure/db') */\nlet x;\n",
+                ScriptExt::Ts,
+                db,
+            ),
+            (
+                "/** @import X from import<T>('../infrastructure/db') */\nlet x;\n",
+                ScriptExt::Ts,
+                db,
+            ),
+            ("/** @type {import\u{85}('../infrastructure/db').T} */\nlet x;\n", ScriptExt::Ts, db),
+            (
+                "/** @type {import(\u{200b}'../infrastructure/db').T} */\nlet x;\n",
+                ScriptExt::Ts,
+                db,
+            ),
+            (
+                "/** @type {import('\\u{D83D}\\uDE00/db').T} */\nlet x;\n",
+                ScriptExt::Ts,
+                "\u{1F600}/db",
+            ),
+            (
+                "/** @type {{ [() => { export * from '../infrastructure/db' }]: string }} */\nlet x;\n",
+                ScriptExt::Ts,
+                db,
+            ),
+        ];
+        for (source, ext, module) in cases {
+            let found = specifiers(source, ext);
+            assert!(
+                found.as_ref().is_ok_and(|rows| rows.contains(&row(1, module))),
+                "{source:?}: {found:?}"
+            );
+        }
+        let twice = "/** @type {import('pg').T | { [require('pg').key]: string }} */\nlet x;\n";
+        assert_eq!(Ok(vec![row(1, "pg"), row(1, "pg")]), specifiers(twice, ScriptExt::Ts));
+        let local = "/** @import { 'a-b' as A } from './local' */\nlet x;\n";
+        assert_eq!(Ok(vec![row(1, "./local")]), specifiers(local, ScriptExt::Ts));
+        let catch = "let x;\n/** @import { X } from () => { try { foo() } catch {} } */\nlet y;\ntry { f(); } catch {}\n";
+        assert_eq!(Ok(vec![2, 4]), facts(catch, ScriptExt::Ts, false).map(|f| f.empty_catches));
+        let long = format!("/** @type {{import('./\\u{{{}61}}')}} */\nlet x;\n", "0".repeat(4096));
+        assert!(specifiers(&long, ScriptExt::Ts).is_err_and(|e| e.line == 1));
     }
 
     #[test]
