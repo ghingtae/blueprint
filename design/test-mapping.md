@@ -92,7 +92,7 @@ Python 판에 없고 Rust 판에만 있는 훅 테스트다.
 달라진 점이 있는 대응이다.
 
 - **`test_requires_the_github_org`.** Python 판은 `--org` 가 없으면 실패한다. Rust 판은 `ghingtae` 를 기본값으로 쓴다(이번 작업의 지시). 그래서 "없으면 실패한다"가 아니라 "없으면 `ghingtae/blueprint` 를 가리키는 워크플로를 만든다"를 본다. 두 판의 출력을 견주는 시나리오는 두지 않았다.
-- **`test_a_file_that_fails_mid_write_leaves_nothing_behind`.** Python 테스트는 `builtins.open` 을 바꿔 `CLAUDE.md` 를 쓰는 도중의 `OSError` 를 지어낸다. Rust 에서는 프로세스 밖에서 쓰기 실패를 지어낼 수 없다. 대신 실제 실패를 만든다. `.github` 자리에 파일을 두면 `archcheck.toml` 과 `CLAUDE.md` 를 만든 뒤 `.github/workflows` 폴더를 만들지 못한다. 되돌리기가 앞의 두 파일을 지우는지 본다. 같은 시나리오를 Python 판에도 `test_a_folder_that_cannot_be_made_leaves_nothing_behind` 로 더해 두 판을 같은 입력으로 견준다. 쓰는 도중(파일은 열렸고 `write` 가 실패)의 되돌리기는 Rust 판에서 실행 파일 수준으로 확인하지 못했다. 그 갈래는 `scaffold-application` 의 `a_failure_while_creating_is_reported_and_the_check_does_not_run`(가짜 포트)과 `scaffold-outbound` 의 `a_failure_midway_removes_what_this_run_created`(실제 폴더)가 나눠 본다. 코드에서 두 실패는 같은 되돌리기 경로를 탄다(`files.rs` 의 `create_one` 이 돌려준 오류).
+- **`test_a_file_that_fails_mid_write_leaves_nothing_behind`.** Python 테스트는 `builtins.open` 을 바꿔 `CLAUDE.md` 를 쓰는 도중의 `OSError` 를 지어낸다. Rust 에서는 프로세스 밖에서 쓰기 실패를 지어낼 수 없다. 대신 실제 실패를 만든다. `.github` 자리에 파일을 두면 `.github/workflows` 아래에 만들지 못한다. 실패한 뒤 폴더에 `.github` 말고는 아무것도 없는지 본다(25차 리뷰 뒤 Rust 판은 임시 폴더에 만들고 제자리에 놓기 전에 이 실패를 알아, 앞의 두 파일을 놓지 않는다). 같은 시나리오를 Python 판에도 `test_a_folder_that_cannot_be_made_leaves_nothing_behind` 로 더해 두 판을 같은 입력으로 견준다. 쓰는 도중(파일은 열렸고 `write` 가 실패)의 되돌리기는 Rust 판에서 실행 파일 수준으로 확인하지 못했다. 그 갈래는 `scaffold-application` 의 `a_failure_while_creating_is_reported_and_the_check_does_not_run`(가짜 포트)과 `scaffold-outbound` 의 `a_failure_before_anything_is_placed_leaves_the_folder_as_it_was`(실제 폴더)가 나눠 본다. 코드에서 두 실패는 같은 경로를 탄다(`files.rs` 의 `stage` 가 돌려준 오류 뒤에 임시 폴더만 지운다).
 - **`test_a_failing_structure_check_after_creation_keeps_the_files`.** 설계 10절이 "테스트가 두 판 모두에 없다"고 적은 경로다. 두 판에 함께 더했다. 기존 소스에 위반이 있는 폴더에 만들면 파일 넷을 남기고 A08 을 보고하며 1 로 끝난다.
 - **`text_that_is_not_utf8_leaves_nothing_behind`.** 문구의 꼬리가 다르다(Python 은 `UnicodeEncodeError` 의 문장, Rust 는 옵션 이름). 두 판의 출력을 견주는 시나리오는 두지 않았다.
 
@@ -116,7 +116,7 @@ Python 판에 없고 Rust 판에만 있는 `new-service` 테스트다.
 | `structure-application` | `tests/hook.rs` | 5 | 훅 유스케이스의 흐름(가짜 포트). 없는 파일, 깨진 설정, 바뀐 파일만, 모르면 전체 |
 | `scaffold-domain` | `src/render.rs`, `tests/plan.rs` | 7 | 설정과 안내 문서의 글, 입력 검증, 기본 버전, 무엇을 만들지 |
 | `scaffold-application` | `tests/create.rs` | 5 | 유스케이스가 어느 단계에서 멈추는지(가짜 포트) |
-| `scaffold-outbound` | `src/lib.rs`, `tests/files.rs` | 6 | 템플릿 채우기, 실제 폴더에 만들기와 되돌리기 |
+| `scaffold-outbound` | `src/lib.rs`, `tests/files.rs` | 6 | 템플릿 채우기, 실제 폴더에 만들어 놓기 |
 | `bcode` | `tests/hooks.rs`, `tests/new_service.rs`, `tests/version.rs`, `tests/check.rs` | 69 | 실행 파일의 종료 코드와 출력 |
 
 ## 3·4·5차 독립 리뷰 뒤에 더한 테스트
@@ -134,7 +134,7 @@ Python 판에 대응하는 테스트가 없는 것들이다. 리뷰가 든 입�
 | guard 의 셸 낱말(연산자 뒤의 주석, 낱말 중간의 `#`, 경로 표기) | `crates/guard/domain/tests/judge.rs`, `src/shell.rs` 의 단위 테스트 | `hook:guard:bash-comment-after-semicolon`, `bash-comment-after-pipe`, `bash-hash-ends-word`(두 판이 같다), `bash-operator-glued-to-path`, `bash-dot-segment-in-path`(Rust 만 막는다, 미승인), `parity/fuzz_guard.py` |
 | guard 의 패턴 일치(대소문자, `\` 구분자) | `judge.rs` `folding_case_never_drops_a_match_the_pattern_had_as_written`, `a_generated_pattern_written_with_backslashes_still_protects` | |
 | 이벤트의 꼴이 아닌 JSON, 닫힌 stderr, `diff.relative` | `crates/app/tests/hooks.rs` `hooks_refuse_json_that_is_not_shaped_like_an_event`, `links::a_hook_still_exits_two_when_stdin_cannot_be_read_and_stderr_is_closed`, `post_bash_finds_tracked_changes_when_git_is_set_to_print_relative_names` | |
-| `new-service` 의 특수 파일, 링크, 되돌리기 | `crates/scaffold/adapter/outbound/tests/files.rs` 의 `on_unix`, `src/files.rs` 의 단위 테스트 | |
+| `new-service` 의 특수 파일, 링크, 놓는 도중의 실패 | `crates/scaffold/adapter/outbound/tests/files.rs` 와 그 안의 `on_unix` | |
 | `build.rs` 가 다시 도는 조건 | `crates/app/tests/build_watch.rs` | |
 | 동등성 비교기의 판정 | `tests/test_diff_cli.py`(Python) | |
 | 1층 비교기의 승인된 표 판정 | `tests/test_compare.py`(Python) | |

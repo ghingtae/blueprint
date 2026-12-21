@@ -122,7 +122,7 @@ blueprint/
 | `scaffold-domain` | `crates/scaffold/domain` | core-types | 없음 |
 | `scaffold-application` | `crates/scaffold/application` | core-types, core-platform, scaffold-domain | `thiserror` |
 | `scaffold-inbound` | `crates/scaffold/adapter/inbound` | core-types, core-platform, scaffold-domain, scaffold-application | `lexopt` |
-| `scaffold-outbound` | `crates/scaffold/adapter/outbound` | 같음 | `serde_json`(`preserve_order`. 템플릿의 키 순서를 지킨다). unix 에서만 `libc`(상수), 그 밖에서만 `same-file`, `winapi-util`(파일의 신원과 링크 수) |
+| `scaffold-outbound` | `crates/scaffold/adapter/outbound` | 같음 | `serde_json`(`preserve_order`. 템플릿의 키 순서를 지킨다). 25차 리뷰 뒤 `libc`, `same-file`, `winapi-util` 은 쓰지 않는다(부록 Y 1번) |
 | `scaffold-infrastructure` | `crates/scaffold/infrastructure` | 위 넷과 inbound, outbound | 없음 |
 | `bcode` | `crates/app` | core-types, core-platform, structure-application, structure-infrastructure, guard-infrastructure, scaffold-application, scaffold-infrastructure | 없음 |
 
@@ -470,7 +470,7 @@ pub fn template_harness_ref(workflow_template: &str) -> Option<&str>;
 guard 가 Python 판과 일부러 다른 점은 넷이다. 넷 다 더 많이 막는 쪽이고 9.3절의 분류로 적었다. Python 판이 막던 것을 Rust 판이 놓치는 방향은 없게 했다(무작위 Bash 명령 6000개에서 놓침 0건. 실측, `parity/fuzz_guard.py`).
 
 - **패턴 일치는 어느 운영체제에서나 대소문자를 접은 것도 본다(열린 결정 11 의 기본값).** macOS 의 기본 볼륨과 Windows 는 대소문자를 구분하지 않는다. `cat .ENV` 는 `.env` 를 읽는다. Python 판은 Windows 에서만 접었다(`fnmatch.fnmatch`). 일치는 넷 중 하나라도 맞으면 맞다. 적힌 그대로, 양쪽을 소문자로 바꿔서, `\` 를 `/` 로 바꿔서, 그것을 소문자로 바꿔서다. 접은 것만 보면 안 된다(4차 리뷰 2번). 패턴 `src/[!A].ts` 를 소문자로 바꾸면 `[!a]` 가 되어, 적힌 그대로는 맞던 `src/a.ts` 가 빠진다. `\` 를 `/` 로 바꾼 일치는 Windows 의 `fnmatch` 가 두 구분자를 같게 보던 것을 옮긴 것이다(4차 리뷰 3번). `generated = ['src\generated\*.ts']` 가 `src/generated/a.ts` 를 막는다. `Pattern` 은 그대로 대소문자를 구분하고 guard 의 domain 이 네 가지를 차례로 넘긴다.
-- **셸 명령의 낱말은 셸처럼 가른다. 따옴표 밖의 연산자(`; | & ( ) < >`)에서 낱말이 끝나고, `#` 는 낱말 처음에서만 주석이다.** Python 의 `shlex.split(comments=True)` 는 공백에서만 가르고 낱말 중간의 `#` 뒤도 버린다. `echo a#b; cat .env` 가 `echo`, `a` 로 읽혀 `.env` 가 사라졌다(실측). 앞 판은 `#` 규칙만 셸에 맞추고 연산자에서는 가르지 않았다. 그래서 `cat .env;#note` 의 낱말이 `.env;#note` 가 되어 Python 판이 막던 명령을 놓쳤다(4차 리뷰 1번). 연산자 바로 뒤의 `#` 는 낱말 처음이라 주석이다. **Python 판이 보던 낱말로도 한 번 더 판정한다.** `cat .env#x` 처럼 shlex 가 `#` 에서 끊어 `.env` 로 막던 명령은 셸의 낱말(`.env#x`)로는 걸리지 않는다. shlex 와 같은 가르기를 따로 돌려, 셸의 낱말로 걸린 것을 품고 있지 않은 낱말만 더한다. 표 19쌍을 Python 판의 `command_tokens` 에 넣어 대조했다(실측).
+- **셸 명령의 낱말은 셸처럼 가른다. 따옴표 밖의 연산자(`; | & ( ) < >`)에서 낱말이 끝나고, `#` 는 낱말 처음에서만 주석이다.** Python 의 `shlex.split(comments=True)` 는 공백에서만 가르고 낱말 중간의 `#` 뒤도 버린다. `echo a#b; cat .env` 가 `echo`, `a` 로 읽혀 `.env` 가 사라졌다(실측). 앞 판은 `#` 규칙만 셸에 맞추고 연산자에서는 가르지 않았다. 그래서 `cat .env;#note` 의 낱말이 `.env;#note` 가 되어 Python 판이 막던 명령을 놓쳤다(4차 리뷰 1번). 연산자 바로 뒤의 `#` 는 낱말 처음이라 주석이다. **25차 리뷰 뒤에는 따옴표와 주석의 자리를 읽지 않고 가른 낱말로도 판정한다(부록 Y 4번).** 명령 전체를 공백, 연산자, 백틱, `{ } , = # :` 에서 가르고 따옴표 글자를 지운다. 따옴표나 주석이 어디서 열리는지를 셸과 다르게 읽어도 이 낱말은 달라지지 않는다. 따옴표 안의 글에 낱말로 적힌 보호 경로도 막는다. **Python 판이 보던 낱말로도 한 번 더 판정한다.** `cat .env#x` 처럼 shlex 가 `#` 에서 끊어 `.env` 로 막던 명령은 셸의 낱말(`.env#x`)로는 걸리지 않는다. shlex 와 같은 가르기를 따로 돌려, 셸의 낱말로 걸린 것을 품고 있지 않은 낱말만 더한다. 표 19쌍을 Python 판의 `command_tokens` 에 넣어 대조했다(실측).
 - **PowerShell 도구의 명령도 판정한다.** 작은따옴표(`''`), 큰따옴표, 백틱 이스케이프, 연산자 글자(`;|&(){},=<>`)로 낱말을 가르고 `-Path:값` 꼴의 값도 낱말로 낸다. 두 셸 모두 낱말의 백슬래시를 `/` 로 바꾼 것도 패턴과 맞춘다. PowerShell 쪽은 Windows 에서 돌려 보지 않았다. 변수 전개(`$env:X`)나 별칭으로 이름을 감춘 명령은 Bash 쪽과 마찬가지로 잡지 못한다.
 - **셸 낱말은 경로 표기를 정리한 꼴로도 본다(4차 리뷰 5번).** `.claude/./settings.json`, `.claude//settings.json`, `.claude/hooks/../settings.json` 은 같은 파일이다. 빈 조각과 `.` 을 버리고 `x/..` 를 지운 꼴을 원래 낱말 옆에서 한 번 더 판정한다. 링크를 풀지 않는 글자 위의 정리라 원래 낱말을 대신하지 않는다. 보고에는 명령에 적힌 낱말을 쓴다.
 
@@ -478,7 +478,7 @@ guard 가 Python 판과 일부러 다른 점은 넷이다. 넷 다 더 많이 �
 
 scaffold 가 만드는 글(설정, `CLAUDE.md`, 워크플로, 권한 파일)은 Python 판이 만들던 것과 바이트까지 같다(실측. `diff_cli.py` 의 `new-service` 시나리오 14개가 만든 파일의 sha256 을 견준다). 문구도 같게 두었다(`new_service:` 접두사, "이 스크립트를", `CLAUDE.md` 의 `python3 <blueprint>/archcheck/archcheck.py`). 3단계에서 스킬과 함께 바꾼다.
 
-scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다(4차 리뷰 9~12번). 만들 자리에 이미 있는 것은 일반 파일일 때만 읽는다. FIFO 나 장치를 읽으면 끝나지 않을 수 있다(Python 판도 일반 파일만 읽었고, 앞 판의 Rust 가 이것을 놓쳤다). 링크가 가리키는 파일을 읽지 못하면 "내용이 다르다"가 아니라 읽기 실패로 알린다. **만들 폴더 아래의 중간 폴더가 심볼릭 링크면 만들지 않는다.** `.github` 나 소스 루트가 레포 밖을 가리키는 링크면 Python 판은 그 밖에 파일을 만들었다. 만들 폴더 자체는 사용자가 준 경로라 링크여도 따라간다. 되돌릴 때는 그 자리의 파일이 이번 실행이 연 파일과 같은 파일인지 확인하고 지운다(`same-file` 의 핸들 비교). 확인과 지우기 사이의 틈은 남는다. 링크를 따라가지 않는 것은 Python 판과 다른 동작이고 사용자가 승인하지 않았다(열린 결정 16).
+scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다(4차 리뷰 9~12번). 만들 자리에 이미 있는 것은 일반 파일일 때만 읽는다. FIFO 나 장치를 읽으면 끝나지 않을 수 있다(Python 판도 일반 파일만 읽었고, 앞 판의 Rust 가 이것을 놓쳤다). 링크가 가리키는 파일을 읽지 못하면 "내용이 다르다"가 아니라 읽기 실패로 알린다. **만들 폴더 아래의 중간 폴더가 심볼릭 링크면 만들지 않는다.** `.github` 나 소스 루트가 레포 밖을 가리키는 링크면 Python 판은 그 밖에 파일을 만들었다. 만들 폴더 자체는 사용자가 준 경로라 링크여도 따라간다. 25차 리뷰 뒤에는 되돌리지 않는다. 이번 실행만 쓰는 임시 폴더에 전부 만든 뒤 제자리에 놓고, 놓은 것은 다시 지우지 않는다(부록 Y 1번, 12절). 링크를 따라가지 않는 것은 Python 판과 다른 동작이고 사용자가 승인하지 않았다(열린 결정 16).
 
 ## 5. 포트 목록
 
@@ -493,7 +493,7 @@ scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다
 | structure | `ChangedFilesPort` | git 으로 바뀐 파일 목록. 모르면 `Unknown` | outbound(`git` 실행) | 구현됨 |
 | guard | `GeneratedPatternsPort` | `generated` 만 읽는다. 못 읽으면 `Unreadable` | outbound(`toml`) | 구현됨 |
 | scaffold | `TemplatePort` | `templates/arch.yml`, `settings.json` 을 채운 글과 템플릿에 적힌 기본 버전 | outbound(`include_str!` 로 넣은 템플릿, `serde_json`) | 구현됨 |
-| scaffold | `ServiceFilesPort` | 이미 있는 파일과 비교, 새 파일만 배타적으로 만들기, 만들다 실패하면 이번에 만든 파일과 폴더 지우기 | outbound | 구현됨 |
+| scaffold | `ServiceFilesPort` | 이미 있는 파일과 비교, 임시 폴더에 만든 뒤 덮어쓰지 않고 제자리에 놓기, 놓는 도중 실패하면 놓은 것을 알리기 | outbound | 구현됨 |
 | scaffold | `ConfigRulePort` | 만들 설정 글이 규칙에 맞는가(루트 폴더는 아직 없어도 된다) | app 이 structure 의 `validate_config_text` 로 | 구현됨 |
 | scaffold | `StructureCheckPort` | 만든 레포가 검사를 통과하는가. `bcode check --config` 한 번의 기록(종료 코드, stdout, stderr)을 돌려준다 | app 이 `Structure::check` 로 | 구현됨 |
 
@@ -519,7 +519,7 @@ scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다
 | guard-outbound | `generated` 만 읽기 | 2 |
 | scaffold-domain | 만들 글, 입력 검증, 무엇을 만들지 | 7 |
 | scaffold-application | 가짜 포트로 본 유스케이스의 흐름 | 5 |
-| scaffold-outbound | 템플릿 채우기, 실제 폴더에 만들기와 되돌리기 | 6 |
+| scaffold-outbound | 템플릿 채우기, 실제 폴더에 만들어 놓기 | 6 |
 | bcode | 실행 파일을 띄워 본 종료 코드와 출력(`check` 13, 훅 39, `new-service` 15, `version` 2) | 69 |
 
 ## 6. 오류 처리 방침
@@ -952,10 +952,10 @@ Windows 에서 더 할 일이다.
 - 시나리오 이름에는 파일과 레포 이름이 들어간다. UTF-8 로 쓸 수 없는 이름은 원래 바이트로 다룬다. 비교기는 stdout 과 stderr 의 인코딩을 UTF-8 과 `surrogateescape` 로 고정해 그 바이트를 그대로 쓴다. 로케일이나 `PYTHONIOENCODING`(cp949, ASCII)에 따라 바뀌지 않는다(22차 리뷰 3번). `--suggest` 는 `scenario = { base64 = "..." }` 로 낸다. 차이를 알리다 예외로 죽지 않는다(21차 리뷰 3번).
 - 훅 이벤트는 바이트로 보낸다. UTF-8 로 쓸 수 없는 경로(Linux 의 아무 바이트 경로)는 `surrogateescape` 로 원래 바이트가 되어 두 판에 같은 바이트로 간다. 비교기가 예외로 죽지 않는다(20차 리뷰 5번).
 - **출력이 실행마다 달라지는 시나리오는 두지 않는다.** 바이트 비교가 되지 않기 때문이다. 컴파일러가 스택을 다 써서 죽는 파일(옛 `cli:file-that-crashes-the-compiler`)은 node 의 덤프가 넘친 자리에 따라 달라(같은 판을 두 번 돌려도 다르다. 실측) 빼고, 같은 계약을 두 판의 테스트로 옮겼다(7.5절 표). 그 밖의 시나리오는 같은 명령을 세 번 돌려 결과가 같았다(실측).
-- 비교할 시나리오가 하나도 없거나 폴더를 읽지 못하면 실패다(종료 코드 2). 시나리오 수의 하한을 CI 에 적는다(`--min-scenarios 240`. macOS 에서 280개(20차 리뷰 뒤 실측), Linux 에서는 대소문자와 정규화를 구분하지 않는 볼륨의 두 시나리오가 빠져 278개로 본다. Linux 의 수는 추정이고 CI 가 확인한다). 1층 비교기에서 고친 것과 같은 규칙이다.
+- 비교할 시나리오가 하나도 없거나 폴더를 읽지 못하면 실패다(종료 코드 2). 시나리오 수의 하한을 CI 에 적는다(`--min-scenarios 240`. macOS 에서 295개(25차 리뷰 뒤 실측), Linux 에서는 대소문자와 정규화를 구분하지 않는 볼륨의 두 시나리오가 빠져 293개로 본다. Linux 의 수는 추정이고 CI 가 확인한다). 1층 비교기에서 고친 것과 같은 규칙이다.
 - 비교기가 실제로 실패하는지 확인했다(실측, 20차 리뷰 뒤). 예외의 시나리오 이름을 없는 것으로 바꾸면 그 시나리오는 예외 밖의 차이, 그 예외는 쓰이지 않은 예외로 나와 1 로 끝난다. Rust 판의 stdout 을 버리는 가짜 실행 파일을 주면 11개 시나리오가 다르다고 나온다. 종료 코드를 늘 0 으로 바꾸는 가짜를 주면 172개가 다르고 예외 11개가 쓰이지 않는다. 하한을 999 로 주면 2 로 끝난다.
 - 비교기의 판정은 `tests/test_diff_cli.py` 가 두 판 대신 정한 바이트를 쓰는 작은 프로세스를 돌려 확인한다(승인 형식, 예외 파일의 꼴과 읽을 수 없는 예외 파일, 미승인 집계, 예외 없는 바이트 차이, 적힌 바이트와 한 바이트 다른 출력, `--suggest` 의 왕복, 임시 폴더 경로와 `<TMP>`, UTF-8 이 아닌 경로의 훅 이벤트, UTF-8 이 아닌 시나리오 이름과 출력 인코딩, 단계별 출력, 단계마다 만든 결과, repo 밖의 결과와 링크로 바뀐 repo, 상위에 남긴 것, FIFO, 두 판의 같은 폴더, 읽지 못한 폴더, 지우지 못한 실행 폴더). 20차 리뷰 일곱 건, 21차 리뷰의 비교기 네 건, 22차 리뷰의 비교기 여섯 건을 하나씩 되살리면 테스트가 실패한다(실측. 부록 T, U, V).
-- 손으로 고른 시나리오 밖은 `parity/fuzz_guard.py` 가 본다. 보호 경로, 연산자, 따옴표, `#`, 경로 조각을 무작위로 이어 붙인 Bash 명령을 두 판의 guard 에 넣고, Python 판이 막는데 Rust 판이 놓친 명령이 하나라도 있으면 실패한다. 씨앗 셋에 2000개씩 6000개에서 놓침 0건이다(실측). Rust 만 막는 명령(582개)은 실패가 아니다. 5차 리뷰 뒤에 낱말 목록에 빈 따옴표, U+001C, U+001F, U+00A0, heredoc 을 더했다. 리뷰가 찾은 두 명령은 그 글자들이 목록에 없어 이 스크립트가 보지 못한 것이었다.
+- 손으로 고른 시나리오 밖은 `parity/fuzz_guard.py` 가 본다. 보호 경로, 연산자, 따옴표, `#`, 경로 조각을 무작위로 이어 붙인 Bash 명령을 두 판의 guard 에 넣고, Python 판이 막는데 Rust 판이 놓친 명령이 하나라도 있으면 실패한다. 씨앗 셋에 2000개씩 6000개에서 놓침 0건이다(실측). Rust 만 막는 명령(582개)은 실패가 아니다. 5차 리뷰 뒤에 낱말 목록에 빈 따옴표, U+001C, U+001F, U+00A0, heredoc 을 더했다. 리뷰가 찾은 두 명령은 그 글자들이 목록에 없어 이 스크립트가 보지 못한 것이었다. 25차 리뷰 뒤에는 Bash 를 기준으로도 본다. 보호 경로를 따옴표, `$'..'`, 줄 이어쓰기, 명령 치환, 중괄호로 적은 명령을 진짜 Bash 로 돌려, `cat`, `ls`, `echo` 가 받은 인자에 보호 경로가 있는데 Rust 판이 놓치면 실패한다. 씨앗 셋 6000개 가운데 Bash 가 보호 경로를 넘긴 4698개에서 놓침 0건이다(실측. 고치기 전 실행 파일은 씨앗 1 의 1565개 가운데 446개를 놓쳤다).
 
 `tests/test_hooks.py` 와 `CliTest` 를 실행 명령만 바꿔 Rust 판에 돌린다는 초판의 계획은 버린다(지적 19). 대응하는 Rust 테스트를 따로 둔다(`design/test-mapping.md`). `CliTest` 의 "Node 가 없으면 검사하지 못했다가 나온다"는 단언은 2026-12-22 뒤로 Rust 판에도 그대로 맞는다(`without_node_placement_is_still_checked_and_the_gap_is_reported`).
 
@@ -1004,6 +1004,7 @@ rust = [
 | `os-error-wording` | `new-service` 가 되돌린 뒤 붙이는 원인을 Python 판은 운영체제의 오류 문장(`[Errno 20] Not a directory: …`)으로, Rust 판은 자기 문장으로 적는다 | 문구만 바뀜 | 8절 |
 | `stdlib-table` | 표준 라이브러리 표가 바이너리에 고정된다. 대상 버전(`python = "3.x"`)보다 뒤에 들어온 모듈은 표준이 아니다(23차 리뷰 뒤) | 바뀜. 뒤의 것은 Rust 만 A08 | 4.3절, 부록 W |
 | `shell-comment` | guard 가 셸 명령의 `#` 를 낱말 처음에서만 주석으로 본다. shlex 가 `#` 뒤를 버려 놓치던 낱말을 본다. 주석 안의 글도 낱말로 판정한다(23차 리뷰 뒤) | Rust 만 A10 | 4.5절, 부록 W |
+| `shell-flat` | guard 가 명령을 따옴표와 주석의 자리를 읽지 않고 가른 낱말로도 판정한다(25차 리뷰 뒤). 공백, 연산자, 백틱, `{ } , = # :` 에서 가르고 따옴표 글자를 지운다. 따옴표 안의 글에 낱말로 적힌 보호 경로도 막는다 | Rust 만 A10 | 4.5절, 부록 Y |
 | `shell-operator` | guard 가 셸 낱말을 따옴표 밖의 연산자에서 끝낸다. `true;cat<.claude/settings.json` 의 경로가 낱말로 드러난다 | Rust 만 A10 | 4.5절 |
 | `guard-path-spelling` | guard 가 셸 낱말의 경로 표기를 정리한 꼴로도 판정한다(`.claude/./settings.json`) | Rust 만 A10 | 4.5절 |
 | `guard-case-fold` | guard 의 패턴 일치가 어느 운영체제에서나 대소문자를 접은 것과 구분자를 한쪽으로 모은 것(`\` 를 `/` 로, `/` 를 `\` 로)도 본다 | Rust 만 A10, A09 | 4.5절, 열린 결정 11 |
@@ -1038,7 +1039,7 @@ rust = [
 | git 정보를 못 얻으면 레포 전체를 검사한다 | `post_bash.py` | `test_hooks.py` |
 | 종료 코드. CLI 는 0, 1, 3. 훅은 0, 2 | `main`, 훅 | `CliTest`, `test_hooks.py` |
 | `new-service` 는 다시 돌려도 같은 결과이고, 내용이 다른 파일이 있으면 아무것도 만들지 않는다 | `new_service.py` | `tests/test_new_service.py` |
-| `new-service` 가 파일을 만들다 실패하면(쓰기 오류) 이번에 만든 파일을 지운다 | `new_service.py` 155~173줄의 `except OSError` | `tests/test_new_service.py` 의 쓰기 실패 주입 |
+| `new-service` 가 파일을 만들다 실패하면(쓰기 오류) 이번에 만든 파일을 지운다. Rust 판은 25차 리뷰 뒤 임시 폴더에 쓰므로 쓰기 오류에서는 제자리에 아무것도 없다. 제자리에 놓는 도중의 실패에서는 놓은 것을 남기고 알린다(Python 판과 다르다. 부록 Y 1번) | `new_service.py` 155~173줄의 `except OSError` | `tests/test_new_service.py` 의 쓰기 실패 주입 |
 | `new-service` 가 파일을 다 만든 뒤의 구조 검사에서 위반이 나오면 만든 파일을 남기고 위반을 보고하며 0 이 아닌 코드로 끝난다 | `new_service.py` 178줄(`ac.main` 호출은 되돌리기 범위 밖이다) | 두 판에 함께 더했다. `test_a_failing_structure_check_after_creation_keeps_the_files`, `a_failing_structure_check_after_creation_keeps_the_files` |
 
 **`new-service` 의 되돌리기는 실패 종류마다 다르다(2차 리뷰 16번).** 앞 판은 "실패하면 이번에 만든 파일을 지운다"고 한 줄로 적었다. Python 판은 그렇게 하지 않는다. 파일을 쓰다 난 `OSError` 에서만 지우고, 마지막 구조 검사가 실패하면 파일을 남긴다. 기존 소스에 위반이 있는 레포에 설정과 워크플로를 만들면 그 경우가 된다. 남기는 쪽이 맞다고 본다. 그때 고칠 것은 기존 소스의 위반이고, 그 위반을 보여 주는 것이 방금 만든 설정이다. 지우면 사용자는 같은 명령을 다시 돌려 같은 실패를 본다. 그래서 Python 판의 동작을 계약으로 적고 두 경로를 갈랐다. `ServiceFilesPort` 의 되돌리기는 파일을 만드는 동안의 실패에만 쓴다.
@@ -1154,7 +1155,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 11. **guard 의 패턴 일치에서 대소문자(4.1절, 4.5절).** guard 를 옮기며 기본값을 정했다. 어느 운영체제에서나 접는다. Python 판은 Windows 에서만 접었으므로 macOS 와 Linux 에서는 Rust 판이 더 막는다(`.ENV`, `KEY.PEM`). 대안은 Python 판처럼 Windows 에서만 접는 것이다. 그러면 macOS 의 기본 볼륨에서 `cat .ENV` 가 `.env` 를 읽는 구멍이 남는다. 대소문자를 구분하는 Linux 볼륨에서 이름이 `.ENV` 인 다른 파일을 막는 것이 비용이다. 사용자가 다르게 정하면 `guard-domain` 의 `matches` 한 함수를 바꾸면 된다.
 12. **`new-service` 의 `--org` 기본값.** `ghingtae` 로 했다(blueprint 가 공개된 조직). 다른 조직이 자기 포크를 쓰면 `--org` 를 준다. Python 판은 필수였다.
 13. **`bcode version` 은 작업 폴더가 깨끗했는지 말하지 않는다.** 빌드한 커밋만 담는다. 커밋하지 않은 변경이 있는 채로 빌드한 실행 파일도 그 커밋을 말한다. 배포는 CI 가 태그를 checkout 해 빌드하므로 문제가 없고, 개발 빌드에서만 어긋날 수 있다. `-dirty` 표시를 붙일지는 정하지 않았다.
-14. **미승인 예외 열여섯 항목의 승인(9.3절).** 23차 리뷰 뒤 셋이 늘었다(부록 W. `hook:guard:bash-comment`, `hook:guard:bash-hash-inside-parameter-default`, `cli:python-module-newer-than-the-target`). 24차 리뷰 뒤 둘이 더 늘었다(부록 X. `hook:guard:bash-quoted-path-after-parameter-default`, `cli:python-module-newer-than-the-oldest-runtime`). 아래의 열한 항목 설명은 그 전의 것이다. 20차 리뷰 뒤 예외는 시나리오 하나에 `[[diff]]` 하나다. 열한 시나리오, 일곱 분류다. 일부러 다르게 한 다섯 시나리오의 다섯 분류(`shell-comment`, `shell-operator`, `guard-path-spelling`, `guard-case-fold`, `git-names-exact`)와, 바이트 비교로 바꾸며 잘라 비교하던 자리에서 옮겨 온 여섯 시나리오의 두 분류(`a12-wording`, `os-error-wording`. 문구만 다르고 종료 코드와 위반 자리는 같다)다. `surrogate-refused` 는 17차 리뷰 뒤 Python 판도 그 파일을 A12 로 두어 없어졌다. 2026-12-22 에 TypeScript 를 컴파일러로 읽으면서 일곱 분류(`jsdoc-superset`, `jsdoc-catch`, `jsdoc-once`, `escaped-name-refused`, `jsdoc-too-long`, `text-superset`, `oxc-looser`)가 없어졌다. Rust 판이 덜 막는 분류는 이제 없다. 다섯 모두 Rust 판이 더 막거나 더 검사하는 쪽이다. 승인은 `approved` 를 `{ on = 날짜, by = "GitHub 계정" }` 으로 고쳐 적는 것이다. `diff_cli.py` 는 그 형식만 보고, 적힌 계정이 승인할 자격이 있는지는 보지 않는다(10차 리뷰 뒤. 9.3절). **승인의 통제는 사용자가 GitHub 에 두어야 한다.** `.github/CODEOWNERS` 에 `/parity/ @계정` 과 `/.github/ @계정` 을 두고, main 의 브랜치 보호 규칙에서 "Require a pull request before merging" 과 "Require review from Code Owners" 를 켠다. CODEOWNERS 의 해석은 GitHub 이 한다. 지금 이 레포에는 둘 다 없고, 누가 주인인지는 사용자가 정할 일이라 이 작업에서 파일을 만들지 않았다. 둘이 없는 동안에는 main 에 쓸 수 있는 사람이면 누구나 `approved` 를 고쳐 적을 수 있다. 승인 전까지 CI 의 "미승인 예외 수" 단계가 실패하고, 그것이 정상이다. 받아들이지 않을 분류가 있으면 그 동작을 Python 판과 같게 되돌리고 시나리오의 예외를 지운다.
+14. **미승인 예외 스물네 항목의 승인(9.3절).** 25차 리뷰 뒤 여덟이 늘었다(부록 Y. 분류 `shell-flat` 의 `hook:guard:bash-` 시나리오 여덟). 그 전은 열여섯이다. 23차 리뷰 뒤 셋이 늘었다(부록 W. `hook:guard:bash-comment`, `hook:guard:bash-hash-inside-parameter-default`, `cli:python-module-newer-than-the-target`). 24차 리뷰 뒤 둘이 더 늘었다(부록 X. `hook:guard:bash-quoted-path-after-parameter-default`, `cli:python-module-newer-than-the-oldest-runtime`). 아래의 열한 항목 설명은 그 전의 것이다. 20차 리뷰 뒤 예외는 시나리오 하나에 `[[diff]]` 하나다. 열한 시나리오, 일곱 분류다. 일부러 다르게 한 다섯 시나리오의 다섯 분류(`shell-comment`, `shell-operator`, `guard-path-spelling`, `guard-case-fold`, `git-names-exact`)와, 바이트 비교로 바꾸며 잘라 비교하던 자리에서 옮겨 온 여섯 시나리오의 두 분류(`a12-wording`, `os-error-wording`. 문구만 다르고 종료 코드와 위반 자리는 같다)다. `surrogate-refused` 는 17차 리뷰 뒤 Python 판도 그 파일을 A12 로 두어 없어졌다. 2026-12-22 에 TypeScript 를 컴파일러로 읽으면서 일곱 분류(`jsdoc-superset`, `jsdoc-catch`, `jsdoc-once`, `escaped-name-refused`, `jsdoc-too-long`, `text-superset`, `oxc-looser`)가 없어졌다. Rust 판이 덜 막는 분류는 이제 없다. 다섯 모두 Rust 판이 더 막거나 더 검사하는 쪽이다. 승인은 `approved` 를 `{ on = 날짜, by = "GitHub 계정" }` 으로 고쳐 적는 것이다. `diff_cli.py` 는 그 형식만 보고, 적힌 계정이 승인할 자격이 있는지는 보지 않는다(10차 리뷰 뒤. 9.3절). **승인의 통제는 사용자가 GitHub 에 두어야 한다.** `.github/CODEOWNERS` 에 `/parity/ @계정` 과 `/.github/ @계정` 을 두고, main 의 브랜치 보호 규칙에서 "Require a pull request before merging" 과 "Require review from Code Owners" 를 켠다. CODEOWNERS 의 해석은 GitHub 이 한다. 지금 이 레포에는 둘 다 없고, 누가 주인인지는 사용자가 정할 일이라 이 작업에서 파일을 만들지 않았다. 둘이 없는 동안에는 main 에 쓸 수 있는 사람이면 누구나 `approved` 를 고쳐 적을 수 있다. 승인 전까지 CI 의 "미승인 예외 수" 단계가 실패하고, 그것이 정상이다. 받아들이지 않을 분류가 있으면 그 동작을 Python 판과 같게 되돌리고 시나리오의 예외를 지운다.
 15. **TOML 1.1 로 적은 설정에서의 guard(9.3절 `toml-newer`, 부록 E 4번).** Python 3.11~3.14 의 Python 판은 그런 `archcheck.toml` 을 깨진 것으로 보고 설정 파일을 뺀 모든 편집을 막았다. Rust 판은 설정을 읽고 `generated` 에 걸리는 파일만 막는다. 기본값은 지금대로 두는 것이다. 막던 이유가 "설정을 읽지 못해 생성 파일인지 알 수 없다"였고 Rust 판은 알 수 있기 때문이다. 대안은 TOML 1.0 에 없는 문법을 따로 찾아 설정을 깨진 것으로 보는 것이다. `toml` crate 에는 1.0 만 받는 방식이 없어 직접 써야 한다.
 16. **`new-service` 는 링크인 중간 폴더를 거쳐 만들지 않는다(4.5절).** Python 판은 따라갔다. 기본값은 따라가지 않는 것이다. `.github` 나 소스 루트를 레포 안의 다른 폴더로 링크해 둔 레포에서는 `new-service` 가 실패하고 이유를 말한다. 그런 레포를 받아야 하면 "링크의 대상이 만들 폴더 안에 있을 때만 따라간다"로 바꿀 수 있다.
 17. **JSDoc 의 문법 오류를 모든 `/**` 주석에서 본다.** 대체됐다(2026-12-22). tsc 가 읽는 주석만 읽는다(7.3절).
@@ -1175,15 +1176,15 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 - **musl 정적 빌드와 일곱 대상의 교차 빌드를 해 보지 않았다.**
 - **crate 18개의 빌드 시간.** 뼈대의 `cargo check` 는 1.7초였다(코드가 없을 때). 의존 crate 를 개발 빌드에서도 최적화하게 한 뒤(7.5절) 파서 crate 들을 다시 빌드하는 데 47초가 걸렸다(실측. `cargo test -p structure-outbound` 한 번). 그 뒤의 증분 빌드는 1초 안팎이다. 빈 target 에서 workspace 전체를 빌드하는 시간은 재지 않았다.
 - **PowerShell 명령의 낱말 가르기는 근사다(4.5절).** 따옴표와 백틱, 연산자 글자만 안다. Windows 에서 돌려 보지 않았다.
-- **훅 시나리오 가운데 쓰는 도중의 실패는 실행 파일 수준에서 확인하지 못했다.** `new-service` 가 파일을 연 뒤 `write` 가 실패하는 경우다. 폴더를 만들지 못하는 실패로 같은 되돌리기 경로를 확인했다(`design/test-mapping.md`).
+- **훅 시나리오 가운데 쓰는 도중의 실패는 실행 파일 수준에서 확인하지 못했다.** `new-service` 가 파일을 연 뒤 `write` 가 실패하는 경우다. 25차 리뷰 뒤 그 쓰기는 임시 폴더 안에서 일어나고, 실패하면 임시 폴더만 지운다. 제자리에 놓기 전에 실패하는 다른 경우(폴더 자리에 파일이 있다)로 같은 경로를 확인했다(`design/test-mapping.md`).
 - **`release.yml` 은 초안이고 한 번도 돌리지 않았다.** 3단계에 만들 파일 셋(선택 스크립트, 선택기 crate, `verify_release.sh`)이 없으면 첫 작업에서 실패하게 했다.
 - **`toml` crate 는 TOML 1.1 을 읽는다.** Python 3.14 이하의 Python 판보다 느슨하다(7.7절, 열린 결정 15). Python 3.15.0 의 `tomllib` 도 1.1 을 읽는다(실측).
-- **guard 가 Python 판을 품는다는 것은 무작위 명령 6000개, 문자 범위가 든 무작위 패턴 6000개와 손으로 고른 시나리오로 본 것이다.** 증명이 아니다. 패턴 일치는 CPython 의 `fnmatch.translate` 를 따라 적은 것이라 CPython 이 그 변환을 바꾸면 어긋난다(잰 버전은 3.15.0. 부록 I 10번). 명령을 만드는 낱말 목록(`parity/fuzz_guard.py` 의 `ATOMS`)에 없는 글자 조합은 보지 못했다.
-- **`new-service` 의 확인과 만들기 사이에는 틈이 있다.** 중간 폴더가 링크인지 본 뒤에 다른 프로세스가 그 폴더를 링크로 바꾸면 따라간다. 되돌리기의 "같은 파일인가" 확인과 지우기 사이도 같다. 5차 리뷰 뒤에 되돌리기는 그 자리의 것을 열지 않고 묻는다(unix 는 `lstat` 의 장치 번호와 inode 번호). Windows 에서는 일반 파일인지 물은 뒤에 열어서 묻는다. 그 사이에 링크로 바뀌면 따라간다(돌려 보지 않았다). 틈을 없애려면 폴더 핸들을 기준으로 여는 방식(`openat`)이 필요하고 표준 라이브러리에 없다.
+- **guard 가 Python 판을 품는다는 것은 무작위 명령 6000개, 문자 범위가 든 무작위 패턴 6000개와 손으로 고른 시나리오로 본 것이다.** 증명이 아니다. 패턴 일치는 CPython 의 `fnmatch.translate` 를 따라 적은 것이라 CPython 이 그 변환을 바꾸면 어긋난다(잰 버전은 3.15.0. 부록 I 10번). 명령을 만드는 낱말 목록(`parity/fuzz_guard.py` 의 `ATOMS`)에 없는 글자 조합은 보지 못했다. Bash 가 기준인 검사(부록 Y 4번)도 그 재료(`BASH_PATHS`, `BASH_DECOYS`, `BASH_JOINTS`)로 지은 명령만 본다. 값을 계산해야 아는 인자(변수와 명령 치환의 값, 와일드카드, `$'\x2e'` 같은 이스케이프 표기)는 guard 가 보지 않는다.
+- **`new-service` 의 확인과 놓기 사이에는 틈이 있다.** 중간 폴더가 링크인지 본 뒤에 다른 프로세스가 그 폴더를 링크로 바꾸면 따라간다. 틈을 없애려면 폴더 핸들을 기준으로 여는 방식(`openat`)이 필요하고 표준 라이브러리에 없다. 되돌리기가 없어져 지우는 쪽의 틈은 없다(부록 Y 1번).
 - **`build.rs` 는 git 의 reftable 저장 방식을 모른다.** 브랜치 파일도 그 위 폴더도 없으면 git 폴더 전체를 지켜본다. 다시 도는 횟수가 늘 뿐 낡은 커밋을 말하지는 않는다(추정. reftable 저장소에서 돌려 보지 않았다).
 - **짝 없는 서로게이트가 든 모듈 이름은 파일을 막는다(7.3절).** tsc 가 읽은 모듈 이름에 `\uD800` 같은 값이 짝 없이 있으면 두 판 모두 그 파일을 A12 로 알린다(17차 리뷰 전에는 Rust 판만). tsc 가 의존으로 읽는 자리의 문자열만 해당한다. 설명 글이나 예제의 문자열은 걸리지 않는다. JS 라이브러리 말뭉치 12,113개 파일에서 두 판의 출력이 같았으므로 0건이다(실측).
 - **승인 기록은 형식만 검사한다(9.3절, 열린 결정 14).** 브랜치 보호와 CODEOWNERS 가 없는 동안에는 `approved` 를 누가 고쳐 적었는지 아무것도 확인하지 않는다.
-- **`new-service` 의 되돌리기에는 틈이 둘 남는다(부록 G 6번, 부록 H 7번).** 하나는 신원을 확인한 뒤 지우기까지다. 그 사이에 다른 작업자가 경로를 바꾸면 바뀐 것을 지울 수 있다. 다른 하나는 폴더를 만든 뒤 열어 쥐기까지다. 그 사이에 다른 작업자가 폴더를 옮기고 같은 자리에 폴더를 만들면 그 폴더를 이번 실행의 것으로 쥔다. 지우는 것은 빈 폴더와 이번 실행이 만든 파일과 번호가 같은 파일뿐이라 피해는 작다. 틈을 없애려면 부모 폴더를 열어 두고 그 핸들을 기준으로 만들고 지워야 한다(`mkdirat`, `unlinkat`). 표준 라이브러리에는 없고 `unsafe` 를 금지하고 있어 하지 않았다. 만든 폴더는 되돌릴 때까지 열어 쥐므로 번호가 다시 쓰이지는 않는다(부록 H 8번). 지워진 것과 옮겨진 것은 열어 둔 핸들의 링크 수로 가린다. macOS 는 지워진 폴더의 링크 수도 2 로 알려(실측) 지워진 폴더도 남았을 수 있다고 알린다. Linux 가 0 으로 알리는지는 재지 않았다(추정. 0 이 아니면 macOS 와 같게 알린다). Windows 에서는 자리가 빈 파일과 폴더가 지워진 것인지 옮겨진 것인지 가리지 못해 남았다고 알린다. 남이 건 하드 링크로 남은 파일은 이름을 지운 뒤의 링크 수로 알린다(부록 I 8번). 링크 수가 0 이라고 확인된 파일만 지워진 것이고, 읽지 못했으면 남았을 수 있다고 알린다(부록 J 4번). Windows 는 열린 파일이 든 폴더를 지우지 못해 지우기 전에 닫아야 하므로, 닫기 전에 링크 수를 묻고(`winapi-util`. 표준 라이브러리의 안정된 API 에는 없다) 이름이 하나뿐이라고 확인된 파일만 지워졌다고 본다. 묻기와 지우기 사이에 걸린 링크는 가리지 못한다. 끝에 구분자를 붙인 경로(`repo/`)는 운영체제가 마지막 조각의 링크를 따라가므로 만든 폴더는 구분자를 뗀 표기로 적고 쥔다(부록 I 7번). Windows 쪽 코드는 `x86_64-pc-windows-msvc` 대상으로 clippy 경고가 없는 것까지만 확인했고 돌려 보지 않았다.
+- **`new-service` 는 제자리에 놓은 것을 되돌리지 않는다(부록 Y 1번).** 22차부터 25차까지 차례마다 되돌리기가 다른 작업자의 파일을 지우는 경우가 나왔다. 여럿이 쓰는 폴더에서 이번 실행이 만든 것만 골라 지울 수 있다는 전제를 버렸다. 이번 실행만 쓰는 임시 폴더(`.bcode-new-service-<pid>-<번호>`. 만들 폴더에 가장 가까운, 이미 있는 폴더 안)에 전부 만든다. 만들 폴더가 아직 없으면 그 위의 없는 폴더째로 한 번의 이름 바꾸기로 놓는다. 이미 있는 레포에 더할 때는 없는 폴더는 이름 바꾸기로, 파일은 하드 링크로 하나씩 놓는다. 둘 다 그 자리에 무엇이 있으면 실패한다(Unix 의 폴더 이름 바꾸기는 그 자리의 빈 폴더만 갈아 치운다). 남는 것은 넷이다. 첫째, 이미 있는 레포에 더할 때 놓는 도중에 실패하면(그 사이에 누가 같은 이름을 만들었다, 한 폴더만 쓸 수 없다) 앞서 놓은 것이 남는다. 그 자리를 알리고 1 로 끝난다. 같은 입력으로 다시 돌리면 남은 것만 만든다. Python 판은 이 경우 만든 것을 경로로 지운다. 둘째, 하드 링크가 없는 파일시스템(FAT, exFAT)의 이미 있는 레포에는 파일을 더하지 못하고 오류로 끝난다. 새 폴더를 만드는 경우는 된다. 셋째, 실행이 죽으면 임시 폴더가 남는다. 이름으로 알아볼 수 있고 다음 실행은 건드리지 않는다. 넷째, 임시 폴더를 지우지 못하면 파일을 다 놓았어도 1 로 끝나고 그 자리를 알린다. Windows 에서는 돌려 보지 않았다(`x86_64-pc-windows-msvc` 대상 clippy 까지).
 - **CI 는 이 장비에서 돌려 보지 못했다.** `test.yml` 에 세 운영체제 러너의 fmt, clippy, test, 자기 검사와 동등성 비교를 넣었지만 결과를 보지 못했다. 동등성 비교는 Python 3.15.0 을 고정해 쓴다. 러너에 그 버전이 없으면 그 작업은 시작하지 못한다(미확인). Linux 러너에서 권한 000 테스트는 root 로 돌면 건너뛴다(테스트가 스스로 확인한다).
 
 ## 부록 A. 1차 독립 리뷰 지적 23건 처리
@@ -1812,3 +1813,41 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 - 5번 뒤에는 주석에 따옴표로 감싼 글이 있으면 따옴표를 벗겨 이은 낱말도 판정한다. 주석의 글이 우연히 보호 경로가 되면 막힌다(23차의 `hook:guard:bash-comment` 와 같은 방향).
 - 6번 뒤에는 버전을 적지 않은 루트에서 3.12 뒤에 들어온 표준 라이브러리 모듈을 domain 이 쓰면 A08 이다. 루트에 `python = "3.x"` 를 적으면 그 버전의 표로 본다. 사용자가 승인할 차이다.
 - 7, 8번의 `gh api --paginate` 가 쪽마다 `--jq` 를 적용하는 것, 초안이 목록에 나오는 것, `gh release view --json assets` 가 초안을 찾는 것은 돌려 보지 않았다(추정). 가짜 `gh` 는 그렇게 동작한다고 가정한다. 8번은 첨부의 이름만 견주고 내용은 공개 뒤의 `verify_release.sh` 가 본다. `release.yml` 은 여전히 한 번도 돌리지 않은 초안이다.
+
+## 부록 Y. 25차 독립 리뷰 지적 10건 처리
+
+대상은 498b8f8 이다. 리뷰는 Codex(GPT)가 병합 전 브랜치 전체를 보았고 판정은 병합 보류였다. 열 건 모두 받아들였다. 기각은 없다. 둘(1번과 4번)은 같은 부류가 22차부터 차례마다 나온 것이다. 고침을 하나 더하지 않고 그 고침들이 함께 기대던 전제를 버렸다.
+
+- **1번의 전제.** "여럿이 쓰는 폴더에서 이번 실행이 만든 것만 골라 안전하게 지울 수 있다." 신원(22차), 내용의 앞부분(23차), 크기와 수정 시각과 내용(24차)을 차례로 견줬고 그때마다 견주지 못하는 순간이 나왔다. 견주기와 지우기를 한 번에 하는 호출이 없으므로 이 전제는 고칠 수 없다. 지울 일이 없게 했다.
+- **4번의 전제.** "따옴표와 주석이 어디서 열리고 닫히는지를 셸만큼 읽을 수 있고, 못 읽는 자리에만 읽기를 하나 더하면 된다." 주석 안의 글(23차), 주석으로 읽은 줄의 따옴표를 벗긴 꼴(24차)을 더했고 25차에 `$'..'` 와 줄 이어쓰기가 나왔다. 고치기 전 코드에서 `` echo `cat .env` ``, `cat {.env,x}`, `cat $'it\'s' .env $'it\'s'` 도 놓치는 것을 확인했다(실측. 셋 다 Bash 는 `.env` 를 넘긴다). 그 자리를 읽지 않는 판정을 더했다.
+
+| # | 지적 | Python 판 | 처리 | 확인 |
+|---|---|---|---|---|
+| 1 | 쓰기 실패 직후 다른 작업자가 저장한 내용을 이번 실행의 것으로 적고 지운다 | 경로만 보고 지운다. 같은 손실 | 구조를 바꿨다. 임시 폴더에 전부 만든 뒤 제자리에 놓고, 놓은 것은 다시 지우지 않는다(12절). 쓰기 실패는 임시 폴더 안의 일이라 제자리에 아무것도 없다. 신원, 크기, 수정 시각, 내용을 견주던 코드와 그 단위 테스트 열일곱을 지웠다. `libc`, `same-file`, `winapi-util` 의존도 빠졌다 | `a_failure_before_anything_is_placed_leaves_the_folder_as_it_was`, `a_folder_that_does_not_exist_yet_appears_whole`, `files_are_added_next_to_what_the_folder_already_holds`, `a_failure_while_placing_keeps_what_was_placed_and_a_rerun_finishes`, `what_is_placed_has_ordinary_permissions`, `nothing_to_create_touches_nothing` |
+| 2 | 파일을 만든 뒤 메타데이터 조회가 실패해도 성공을 돌려준다 | 해당 없음 | 1번으로 없어졌다. 메타데이터를 적어 두는 단계가 없다. 임시 폴더 만들기, 쓰기, 놓기, 임시 폴더 지우기의 실패는 모두 오류로 끝난다. 임시 폴더를 지우지 못하면 파일을 다 놓았어도 1 로 끝나고 그 자리를 알린다 | `files.rs` 에 `.ok()` 로 오류를 버리는 자리가 없다. 임시 폴더 지우기의 실패는 `staging_left` 로 나간다 |
+| 3 | Unix 에서 있는 항목인데 닮은 이름으로 찾지 못한 별칭을 그대로 돌려준다(VFAT 의 `keystore.properties.`) | 요청한 이름을 그대로 쓴다. 같은 놓침 | 고침. 닮지 않은 이름도 `lstat` 의 장치와 inode 로 견준다(열지 않는다). 같은 항목인 이름이 하나면 그 이름이고, 없거나 여럿이면(하드 링크) 오류다. 닮은 이름이 같은 항목이면 전과 같이 그 이름이다 | `an_alias_that_does_not_look_like_any_listed_name_is_never_passed_through`(고르는 규칙의 단위 테스트). VFAT 에서 돌려 보지 못했다 |
+| 4 | `.e$'nv'` 와 줄 이어쓰기로 적은 보호 경로를 놓친다 | 놓친다 | 고침. 명령 전체를 따옴표와 주석의 자리를 읽지 않고 가른 낱말로도 판정한다(4.5절). 주석과 닫히지 않은 따옴표에만 쓰던 읽기(`comment_words`, `unquoted`)는 이것이 대신해 지웠다. `fuzz_guard.py` 에 Bash 가 기준인 검사를 더했다 | `a_protected_path_is_found_wherever_quotes_and_comments_seem_to_open`, `flat_words_do_not_depend_on_where_quotes_and_comments_open`. fuzz 는 씨앗 1 에서 고치기 전 446개 놓침, 고친 뒤 0개(Bash 가 보호 경로를 넘긴 1565개 가운데. 실측) |
+| 5 | 일반 파일인지 보는 `find` 가 실패해도 검사를 통과한다 | 해당 없음 | 고침. 명령 치환을 대괄호 안에 두지 않고 대입문으로 받는다. 같은 꼴 셋을 모두 바꿨다 | `test_a_find_that_fails_stops_the_check`, `test_no_command_substitution_sits_inside_a_test` |
+| 6 | 실제 배포 셸(`bash -e`)에서는 파이프 앞쪽의 실패가 가려진다 | 해당 없음 | 고침. 워크플로 `defaults` 에 `shell: bash` 를 두어 모든 단계가 `bash --noprofile --norc -eo pipefail` 로 돈다. 단계마다 적던 `shell` 은 지웠다. 테스트는 워크플로가 고른 옵션으로 단계를 돌린다 | `test_every_run_step_gets_bash_with_pipefail`, `test_an_asset_listing_that_fails_after_printing_every_name_is_not_published`. `defaults` 를 지우면 셋이 실패한다(실측) |
+| 7 | 첨부를 검증한 초안과 공개하는 Release 가 같은 것인지 보지 않는다 | 해당 없음 | 고침. 초안을 목록 조회나 생성(`gh api --method POST`)에서 얻은 id 로 붙든다. 올린 뒤 그 id 가 아직 이 태그의 초안인지와 그 id 의 첨부를 보고, 같은 id 를 공개한다(`gh api --method PATCH`) | `test_a_draft_swapped_for_another_under_the_same_tag_is_not_published`. 태그로 다시 찾게 되돌리면 실패한다(실측) |
+| 8 | 태그를 jq 식에 끼워 넣어 큰따옴표가 든 태그에서 조회가 깨진다 | 해당 없음 | 고침. `gh api` 의 답을 `jq --arg tag` 로 거른다 | `test_a_tag_with_a_double_quote_is_looked_up_as_text` |
+| 9 | Windows 의 짧은 이름 조회 명령이 실패해도 테스트가 성공한다 | 해당 없음 | 고침. `cmd` 의 종료 상태와 빈 출력을 실패로 본다. 접근 거부 회귀 테스트도 없다는 답만 건너뛰는 까닭으로 받는다 | Windows 대상 clippy 까지만 확인했다. 돌려 보지 못했다 |
+| 10 | 따옴표로 감싼 보호 경로 하나에 A10 이 두 번 나온다 | 한 낱말에 한 번 | 고침. 4번으로 같은 글을 두 번 읽는 자리가 없어졌다. 따옴표를 읽지 않고 가른 낱말은 이미 걸린 낱말에 들어 있으면 더하지 않는다 | `a_path_is_reported_once_however_many_ways_it_was_read`. 시나리오 `hook:guard:bash-whole-quoted-path-after-parameter-default` |
+
+**`new-service` 계약과 이미 있는 레포.** 부모의 결정은 "결과물을 임시 폴더에 만들고 대상이 없을 때 한 번의 이름 바꾸기로 놓는다"였다. 계약을 확인하니 대상 폴더는 이미 있어도 된다. 기존 소스가 있는 레포에 설정을 더하는 것이 이 명령의 쓰임이고(`skills/new-service/SKILL.md`), 같은 입력으로 다시 돌리면 없는 파일만 만든다. 그래서 둘로 나눴다. 대상이 없으면 폴더째 한 번에 놓는다(전부 놓이거나 아무것도 놓이지 않는다). 대상이 있으면 없는 폴더와 파일을 하나씩, 덮어쓰지 않는 방식으로 놓는다. 이 경우 놓는 도중의 실패는 앞서 놓은 것을 남긴다. 되돌리면 버린 전제로 돌아가기 때문이다. 놓기 전에 걸러지는 실패(폴더 자리에 파일, 링크인 중간 폴더, 이미 있는 파일)에서는 아무것도 놓지 않는다.
+
+**Python 판 대비.** 열 건 모두 같거나 더 엄격하다. 다른 점은 셋이다.
+
+- `new-service` 가 이미 있는 레포에서 놓는 도중에 실패하면 Rust 판은 놓은 것을 남기고 알린다. Python 판은 만든 것을 경로로 지운다. 기존 시나리오 열넷은 두 판이 같다(`new-service:folder-cannot-be-made` 는 전부터 있던 문구 차이 그대로다). 놓는 도중의 실패를 만드는 시나리오는 두지 않았다. 한 폴더만 쓸 수 없게 해야 하고 `expected_diffs.toml` 은 출력만 적는다. 사용자가 승인할 차이다.
+- guard 가 더 막는 명령 여덟을 시나리오와 미승인 예외(`shell-flat`)로 올렸다. 3층 비교는 macOS 에서 295개 시나리오, 같다 271, 예외 밖의 차이 0, 쓰이지 않은 예외 0, 미승인 예외로만 설명되는 것 24 다(실측).
+- 3번은 Python 판이 통과시키던 별칭 경로를 오류로 막는다. 시나리오는 없다(VFAT 볼륨이 필요하다).
+
+**남은 위험.**
+
+- 4번 뒤 guard 는 따옴표 안의 글에 낱말로 적힌 보호 경로도 막는다. `git commit -m "fix .env loading"`, `echo "see .env"`, `docker run --env-file=.env app`, `git show HEAD:.env` 가 그렇다. 부록 X 가 "막을 수 있지만 이런 명령까지 막는다"며 하지 않은 것을 이번에 했다. 따옴표의 자리를 믿는 한 같은 부류의 놓침이 다시 나오기 때문이다. 덜 막는 쪽을 원하면 이 읽기를 빼고 놓침을 받아들여야 한다. 사용자가 정할 일이다.
+- guard 는 값을 계산해야 아는 인자를 보지 않는다. `cat .e*`, `x=.e; cat ${x}nv`, `cat $(printf .env)`, `cat $'\x2eenv'` 는 통과한다(Python 판도 같다). fuzz 의 재료에도 없다.
+- 파일 이름에 공백이나 가르는 글자(`{ } , = # :`)가 든 보호 경로는, 셸의 낱말 읽기가 따옴표를 잘못 읽은 자리에서는 조각으로만 판정된다. 지금의 보호 패턴은 모두 `**/` 로 시작해 조각의 끝부분으로도 걸린다(추정. 패턴을 바꾸면 다시 봐야 한다).
+- fuzz 의 Bash 기준 검사는 macOS 의 `/bin/bash` 3.2 로만 돌렸다. Linux CI 의 Bash 5 에서 넘기는 인자가 달라지는 명령이 있으면 거기서 처음 드러난다(추정).
+- 1번의 새 구조는 Windows 에서 돌려 보지 않았다. 폴더의 이름 바꾸기가 방금 쓴 파일을 든 폴더에서 실패하지 않는지, 하드 링크가 되는지는 CI 가 처음 확인한다(추정). 하드 링크가 없는 파일시스템과 남는 임시 폴더는 12절에 적었다.
+- 3번은 VFAT 에서 돌려 보지 못했다. 끝에 점을 붙인 이름의 `lstat` 이 같은 inode 번호를 돌려준다는 것은 리뷰가 든 커널 코드에서 읽은 것이다(추정). 다르면 오류로 막힌다. 놓치지는 않는다.
+- 7번의 `gh api --method POST` 로 만든 초안에 `gh release upload <태그>` 가 올리는 것, 초안의 `tag_name` 이 답에 그대로 오는 것, `--paginate` 의 답을 `jq` 가 쪽마다 읽는 것은 돌려 보지 않았다(추정). 가짜 `gh` 는 그렇게 동작한다고 가정한다. 올리기는 여전히 태그로 초안을 찾는다. 그 사이에 초안이 바뀌면 붙든 id 의 검증에서 멈춘다. 검증과 공개 사이에 같은 id 의 첨부가 바뀌는 것은 가리지 못하고 공개 뒤의 `verify_release.sh` 가 본다. `release.yml` 은 여전히 한 번도 돌리지 않은 초안이다.
