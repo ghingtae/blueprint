@@ -133,9 +133,15 @@ impl<'t> Reader<'t> {
     }
 
     /// `at` 의 `{` 가 `{@link`, `{@linkcode`, `{@linkplain` 의 시작인가. tsc 의 `isJSDocLinkTag` 가 아는 이름은 이 셋이다.
+    /// tsc 의 JSDoc 스캐너는 이름에 `-`, 유니코드 글자, `\u` 이스케이프도 넣는다. 그런 글자가 붙으면 다른 이름이다(`{@link-foo}`).
     fn link_at(&self, at: usize) -> bool {
         self.tag_at(at + 1).is_some_and(|name_end| {
-            matches!(self.slice(at + 2, name_end), "link" | "linkcode" | "linkplain") && !self.byte(name_end).is_some_and(is_word)
+            let goes_on = self
+                .text
+                .get(name_end..)
+                .and_then(|rest| rest.chars().next())
+                .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '$' | '-' | '\\'));
+            matches!(self.slice(at + 2, name_end), "link" | "linkcode" | "linkplain") && !goes_on
         })
     }
 
@@ -384,14 +390,22 @@ impl<'t> Reader<'t> {
                         - rest
                             .trim_start_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$'))
                             .len();
-                    let after_name = self.text.get(name_at + name_len..).and_then(|rest| rest.chars().next());
                     if name_len == 0 || rest.starts_with(|c: char| c.is_ascii_digit()) {
                         return i + 1;
                     }
-                    if after_name.is_none_or(is_space) {
+                    // 이름 뒤의 공백 다음에서 타입이 계속되는가. `<`, `[`, `.` 는 같은 줄에 있을 때만 타입을 잇는다.
+                    // `=>` 는 이름 뒤에서 타입을 잇지 못한다. tsc 는 `Foo. Bar =>` 를 받는다.
+                    let name_end = name_at + name_len;
+                    let gap_end = self.skip_space(name_end);
+                    let glued = gap_end == name_end && gap_end < self.bytes.len();
+                    let same_line = !self.slice(name_end, gap_end).contains(is_line_end);
+                    let goes_on = glued
+                        || self.continues_type(start, name_end, gap_end) && self.bytes.get(gap_end..gap_end + 2) != Some(b"=>")
+                        || same_line && matches!(self.byte(gap_end), Some(b'<' | b'[' | b'.'));
+                    if !goes_on {
                         return i;
                     }
-                    i = name_at;
+                    i = gap_end;
                     continue;
                 }
                 b'(' | b'[' | b'{' | b'<' => depth += 1,
@@ -771,6 +785,17 @@ mod tests {
         }
     }
 
+    /// 7차 리뷰 18번. tsc 는 태그 이름에 `-` 와 유니코드 글자, `\u` 이스케이프를 넣어 읽는다. `{@link-foo}` 는 링크가 아니다.
+    #[test]
+    fn a_link_tag_name_ends_where_tsc_ends_it() {
+        for not_a_link in ["link-foo", "link한", "linkcode-x", "link\\u0061", "link_", "link$", "link1"] {
+            assert!(has_error(&format!(" @param x {{@{not_a_link} Bar}} ")), "{not_a_link}");
+        }
+        for link in ["link.Bar", "link:Bar", "link", "link|Bar", "link\u{a0}Bar", "link#Bar"] {
+            assert!(!has_error(&format!(" @param x {{@{link}}} ")), "{link}");
+        }
+    }
+
     /// 6차 리뷰 15번. tsc 는 점 뒤의 공백을 넘어 이름을 잇는다. 이은 이름 뒤가 깨졌으면 오류다.
     #[test]
     fn a_name_continued_after_a_dot_and_a_space_is_checked_to_its_end() {
@@ -783,6 +808,34 @@ mod tests {
             " @type string. 설명 ",
             " @type Foo. Bar baz ",
             " @type Foo. bar. baz qux ",
+        ] {
+            assert!(!has_error(fine), "{fine}");
+        }
+    }
+
+    /// 7차 리뷰 19번. 이은 이름 다음에 공백이 있어도 그 뒤에서 타입이 계속되면 끝까지 읽는다.
+    #[test]
+    fn a_type_that_goes_on_after_the_continued_name_and_a_space_is_checked() {
+        for broken in [
+            " @type Foo. Bar | ",
+            " @type Foo. Bar < ",
+            " @type Foo. Bar [ ",
+            " @type Foo. Bar . ",
+            " @type Foo. Bar . Baz | ",
+            " @type Foo. Bar extends ",
+            " @type Foo. Bar\n * | Baz | ",
+        ] {
+            assert!(has_error(broken), "{broken}");
+        }
+        for fine in [
+            " @type Foo. Bar & Baz ",
+            " @type Foo. Bar <string> ",
+            " @type Foo. Bar [] ",
+            " @type Foo. Bar x ",
+            " @type Foo. Bar , ",
+            " @type Foo. Bar = ",
+            " @type Foo. Bar => ",
+            " @type Foo. Bar\n * <설명> ",
         ] {
             assert!(!has_error(fine), "{fine}");
         }

@@ -36,4 +36,9 @@ violations = [
   ["A12", "src/ordering/domain/badjsdocLink.js", 2],
   ["A12", "src/ordering/domain/badjsdocDotName.js", 2],
   ["A12", "src/ordering/domain/badjsdocIndent.js", 3],
+  ["A03", "src/ordering/domain/jsdocPlace.ts", 1],
+  ["A03", "src/ordering/domain/jsdocPlace.ts", 3],
+  ["A03", "src/ordering/domain/jsdocPlace.ts", 5],
+  ["A12", "src/ordering/domain/badjsdocLinkName.js", 2],
+  ["A12", "src/ordering/domain/badjsdocDotNameSpace.js", 2],
 ]
