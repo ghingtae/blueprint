@@ -203,6 +203,25 @@ mod links {
 
     use super::*;
 
+    /// 23차 리뷰 2번. git 은 폴더를 열지 못하면 경고만 남기고 그 안의 파일을 뺀 목록을 0 으로 돌려준다(파일 디스크립터 부족, 권한).
+    /// 경고를 남긴 목록은 믿지 않고 레포 전체를 검사한다.
+    #[test]
+    fn post_bash_checks_the_whole_repo_when_git_warns_about_its_list() -> Check {
+        use std::os::unix::fs::PermissionsExt;
+        let (_tmp, repo) = committed_clean_repo()?;
+        fs::write(repo.join("src/ordering/domain/new.py"), "import pymongo\n")?;
+        let bin = tempfile::tempdir()?;
+        let fake_git = bin.path().join("git");
+        let script = "#!/bin/sh\ncase \"$*\" in\n*ls-files*) echo \"warning: could not open directory 'src/': Too many open files\" >&2 ;;\nesac\nexit 0\n";
+        fs::write(&fake_git, script)?;
+        fs::set_permissions(&fake_git, fs::Permissions::from_mode(0o755))?;
+        let mut command = bcode();
+        command.env("PATH", bin.path());
+        let output = hook_with(command, "post-bash", shell_event("Bash", "x", &repo).to_string().as_bytes())?;
+        blocked_by(&output, "A08");
+        Ok(())
+    }
+
     /// 4차 리뷰 7번. stdin 을 읽지 못했다고 알리려던 stderr 도 닫혀 있으면 패닉으로 101 이 나왔다. 훅의 종료 코드는 2 여야 한다.
     #[test]
     fn a_hook_still_exits_two_when_stdin_cannot_be_read_and_stderr_is_closed() -> Check {
