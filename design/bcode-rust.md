@@ -10,19 +10,20 @@
 
 bcode 는 팀의 모든 서비스가 같은 클린 아키텍처를 쓰게 강제하는 Claude Code 플러그인이다. 지금은 Python 검사기(`archcheck/archcheck.py`), Python 훅(`hooks/*.py`), 새 서비스 스크립트(`scripts/new_service.py`)로 되어 있다. 이 셋을 Rust 실행 파일 `bcode` 하나로 옮긴다. 이유는 세 가지다.
 
-1. 설치 조건을 줄인다. 지금은 Python 3.11 이상이 필요하고 TypeScript 검사에는 Node.js 와 `typescript` 패키지가 더 필요하다.
+1. 설치 조건을 줄인다. 지금은 Python 3.11 이상이 필요하고 TypeScript 검사에는 Node.js 와 `typescript` 패키지가 더 필요하다. Rust 판에서는 Python 이 필요 없다. TypeScript, JavaScript 서비스는 Rust 판에서도 Node.js 와 `typescript` 패키지가 필요하다(사용자 결정 6. 그런 서비스에는 둘이 이미 있다).
 2. 파일시스템 오류를 `Result` 로 강제 처리한다. 지난 리뷰에서 `os.walk`, `rglob`, `is_dir` 가 오류를 "없음"으로 바꾼 결함이 반복됐다.
 3. 팀 백엔드 언어(Rust)와 맞춘다.
 
-사용자가 정한 것은 다음 다섯 가지이고, 이 문서는 전부 확정으로 다룬다.
+사용자가 정한 것은 다음 여섯 가지이고, 이 문서는 전부 확정으로 다룬다.
 
 | 번호 | 결정 | 이 문서에서 다루는 곳 |
 |---|---|---|
 | 1 | bcode 레포 자체를 blueprint 구조로 짓는다. bcode 가 bcode 를 검사한다 | 2절, 3절 |
 | 2 | Windows 를 포함해 Claude Code 가 도는 모든 곳에서 돈다 | 8절 |
-| 3 | JSDoc 타입 문법 오류를 지금처럼 잡는다. `badjsdoc.jsx` 는 계약이다 | 7.4절 |
+| 3 | JSDoc 타입 문법 오류를 지금처럼 잡는다. `badjsdoc.jsx` 는 계약이다. 결정 6 뒤로는 TypeScript 컴파일러가 잡는다 | 7.3절 |
 | 4 | `scripts/new_service.py` 를 `bcode new-service` 로 옮긴다 | 3절(scaffold), 11절 |
 | 5 | `python = "3.x"` 는 ruff 의 대상 버전으로 엄격하게 본다 | 7.2절, 9.3절 |
+| 6 | (2026-12-22) TypeScript, JavaScript 파일은 Rust 판도 Python 판과 똑같이 `node` 와 프로젝트(또는 blueprint)의 `typescript` 패키지로 읽는다. "JSDoc 은 직접 검사기로 유지"를 대체한다 | 7.3절 |
 
 전자책 동기화 `scripts/sync_book.py` 와 `docs_hooks.py` 는 레포 관리 도구이므로 Python 으로 남긴다. 사용자 장비에서 도는 코드가 아니다.
 
@@ -64,11 +65,10 @@ blueprint/
 ├── archcheck/, hooks/*.py     Python 판(4단계에서 지운다)
 ├── hooks/hooks.json           훅 등록(3단계에서 실행 파일을 가리키게 바꾼다)
 ├── parity/                    두 판을 비교하는 도구와 승인된 차이 목록(4단계에서 지운다)
-│   ├── compare.py             1층. 구문 읽기 비교. outbound 의 예제 실행 파일 probe 를 부른다
+│   ├── compare.py             1층. Python 구문 읽기 비교. outbound 의 예제 실행 파일 probe 를 부른다
 │   └── stdlib_expected.toml   표준 라이브러리 말뭉치의 승인된 판정 표(7.2절)
 ├── scripts/sync_book.py       전자책 내보내기. Python 으로 남는다
 ├── scripts/gen_python_stdlib.py   structure-domain 의 Python 표준 라이브러리 이름 표를 만든다
-├── scripts/gen_identifier_gap.py  oxc 만 이름의 글자로 받는 코드 포인트의 표를 만든다(7.3절)
 ├── scripts/new_service.py     4단계에서 지운다(bcode new-service 가 대신한다)
 ├── skills/, agents/, templates/, .claude-plugin/     플러그인 내용
 ├── docs/, book/, mkdocs.yml, docs_hooks.py           전자책
@@ -112,7 +112,7 @@ blueprint/
 | `structure-domain` | `crates/structure/domain` | core-types | 없음 (구현됨) |
 | `structure-application` | `crates/structure/application` | core-types, core-platform, structure-domain | `thiserror` (구현됨) |
 | `structure-inbound` | `crates/structure/adapter/inbound` | core-types, core-platform, structure-domain, structure-application | `lexopt`, `serde_json`(훅 이벤트) |
-| `structure-outbound` | `crates/structure/adapter/outbound` | 같음 | `ruff_python_parser`, `ruff_python_ast`, `ruff_text_size`, `oxc_parser`, `oxc_ast`, `oxc_ast_visit`, `oxc_allocator`, `oxc_span`, `oxc_diagnostics`, `toml`, `regex` (구현됨). 파서 여섯은 `=` 로 버전을 고정했다 |
+| `structure-outbound` | `crates/structure/adapter/outbound` | 같음 | `ruff_python_parser`, `ruff_python_ast`, `ruff_text_size`, `toml`, `regex`, `serde_json` (구현됨). 파서 셋은 `=` 로 버전을 고정했다. TypeScript 는 crate 가 아니라 `node` 와 `typescript` 패키지로 읽는다(7.3절). oxc crate 여덟 개는 2026-12-22 에 뺐다 |
 | `structure-infrastructure` | `crates/structure/infrastructure` | 위 넷과 inbound, outbound | 없음 (구현됨) |
 | `guard-domain` | `crates/guard/domain` | core-types | 없음 |
 | `guard-application` | `crates/guard/application` | core-types, core-platform, guard-domain | 없음 |
@@ -389,11 +389,11 @@ pub fn judge(place: &Place, imports: &[Import], file: &ReportPath, scope: &Scope
 - `python`, `alias` 는 언어에 딸린 값이라 `RootLang` 의 갈래 안에 둔다.
 - 파서가 돌려주는 것은 `SourceFacts` 다. 초판은 `Result<Vec<RawImport>, Unparseable>` 라고 적어 빈 catch 를 실을 자리가 없었다(1차 지적 15). import 가 없는 파일의 빈 catch(`typescript_edge/.../swallow.ts`)도 이 타입으로 전달된다.
 - **Kotlin 의 package 선언을 `SourceFacts.package` 로, 접두사 목록을 `Scope.kotlin_prefixes` 로 싣는다(2차 리뷰 9번).** 앞 판의 타입에는 둘 다 없었다. 그러면 import 가 없는 잘못된 package 파일(`kotlin_prefix` 의 `Pay.kt`, 기대값 A01)과 같은 자리의 정상 파일이 같은 값을 돌려주고, 다른 Kotlin 루트의 `core/platform` 에서 얻은 접두사(`kotlin_platform` 의 `Order.kt`, 기대값 A03)를 `resolve` 가 알 수 없다. 접두사는 application 이 모든 Kotlin 루트의 파일에서 한 번 모은다(4.4절). 두 fixture 가 통과한다(실측).
-- **`SourceKind` 가 파일 확장자와 대상 Python 버전을 구문 해석기에 전한다(2차 리뷰 10번).** 앞 판의 `SyntaxPort` 는 언어와 글만 받아, 같은 글을 `.js` 와 `.ts` 에서 다르게 읽거나 `python = "3.10"` 과 `"3.12"` 에서 다르게 읽을 수 없었다. `Lang` 은 다섯 갈래 그대로 두고(자리 판정은 언어만 본다) 문법을 정하는 값은 `SourceKind` 에 둔다.
+- **`SourceKind` 가 파일 확장자와 대상 Python 버전을 구문 해석기에 전한다(2차 리뷰 10번).** 앞 판의 `SyntaxPort` 는 언어와 글만 받아, 같은 글을 `.js` 와 `.ts` 에서 다르게 읽거나 `python = "3.10"` 과 `"3.12"` 에서 다르게 읽을 수 없었다. `Lang` 은 다섯 갈래 그대로 두고(자리 판정은 언어만 본다) 문법을 정하는 값은 `SourceKind` 에 둔다. 2026-12-22 뒤로 TypeScript 루트의 파일은 `SourceFile::Script` 이고 `SourceKind` 에 들지 않는다. 어떤 문법으로 읽을지는 TypeScript 컴파일러가 파일 이름으로 정한다(7.3절).
 - **지원하지 않는 Python 버전은 설정 오류다(2차 리뷰 11번).** `PythonMinor::new` 는 3.7~3.15 만 받는다. `python = "3.5"` 나 `"3.99"` 는 A11 이고 문구에 지원 범위를 적는다. 범위는 `ruff_python_parser` 0.0.25 가 대상으로 받는 범위이고, outbound 의 테스트 `the_supported_version_range_is_the_parser_s` 가 domain 의 상수와 파서의 값이 같은지 확인한다. 파서를 올려 범위가 바뀌면 이 테스트가 실패한다. 숫자로 적은 `python = 3.10` 은 지금처럼 A11 이다(`config_python_number`).
 - 설정 검증은 Python 판의 순서를 지킨다(generated 의 타입, 알 수 없는 키, 컨텍스트 이름, 루트마다 키·lang·폴더·python, 루트 없음, 루트 중첩). 폴더가 있는지는 application 이 먼저 물어 `RootPresence` 값으로 넘긴다. 한 설정에 오류가 여럿일 때 처음 것 하나를 보고하므로 순서가 같아야 두 판의 A11 문구가 같다. Python 판이 예외로 죽던 입력(`path` 가 없는 루트, 문자열이 아닌 `contexts`)은 A11 이다.
 - "core/platform 폴더가 있는가" 같은 디스크 질문은 application 이 먼저 물어 `RootShape` 값으로 넘긴다. 묻다가 실패하면 검사하지 못한 것(Gap)으로 남는다(6절).
-- `Config` 에 붙어 있던 실행 상태(`tool_error`, `typescript_unavailable`, `ts_imports`, `ts_empty_catches`)는 없어졌다. Node 를 한 번에 부르려고 둔 캐시였다.
+- `Config` 에 붙어 있던 실행 상태(`tool_error`, `typescript_unavailable`, `ts_imports`, `ts_empty_catches`)는 설정이 아니라 검사 한 번(`Run`)의 상태로 옮겼다. Node 를 루트마다 한 번만 부르려고 둔 캐시다. Rust 판도 Node 를 부르므로(7.3절) 같은 것을 `Run` 의 `scripts`, `without_compiler`, `compiler_failure` 가 맡는다.
 - Python 표준 라이브러리 이름 표는 domain 의 상수다. 지금은 검사기를 돌리는 Python 의 `sys.stdlib_module_names` 라서 CI(3.12)와 개발 장비(3.15)의 판정이 다를 수 있다. Rust 판은 `scripts/gen_python_stdlib.py` 가 만든 표(CPython 3.15 의 296개)를 커밋했고 `PYTHON_STDLIB_REMOVED` 를 함께 옮겼다. `--check` 로 커밋된 표가 그 Python 의 표와 같은지 본다.
 
 ### 4.4 structure-application
@@ -487,7 +487,8 @@ scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다
 | 컨텍스트 | 포트 | 하는 일 | 구현 | 상태 |
 |---|---|---|---|---|
 | structure | `ConfigPort` | `archcheck.toml` 의 글을 타입만 맞춘 `RawConfig` 로 | outbound(`toml`) | 구현됨 |
-| structure | `SyntaxPort` | `SourceKind` 와 글을 받아 `Result<SourceFacts, Unparseable>` | outbound(ruff, oxc, JSDoc 읽기, 정규식) | 구현됨 |
+| structure | `SyntaxPort` | `SourceKind` 와 글을 받아 `Result<SourceFacts, Unparseable>`. Python, Kotlin, Swift | outbound(ruff, 정규식) | 구현됨 |
+| structure | `ScriptPort` | 설정 폴더, 소스 루트, 파일 목록을 받아 파일마다 `Result<SourceFacts, Unparseable>`. 컴파일러를 돌리지 못하면 `ScriptToolError`(`Unavailable` 은 그 루트에서 다시 묻지 않는다, `Failed` 는 파일마다 다시 묻는다) | outbound(`node` 와 `typescript` 패키지, `tsc.rs`) | 구현됨 |
 | structure | `ManifestPort` | `Cargo.toml` 과 workspace 상속을 읽어 `RawImport::Crate` 들로 | outbound(`toml`, core-platform) | 구현됨 |
 | structure | `ChangedFilesPort` | git 으로 바뀐 파일 목록. 모르면 `Unknown` | outbound(`git` 실행) | 구현됨 |
 | guard | `GeneratedPatternsPort` | `generated` 만 읽는다. 못 읽으면 `Unreadable` | outbound(`toml`) | 구현됨 |
@@ -504,14 +505,14 @@ scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다
 
 유스케이스는 이렇다. structure 는 `Checker::check`(레포 전체와 파일 목록), `Checker::check_edited`(post-edit), `Checker::check_after_shell`(post-bash), `in_service`(session-start), `validate_config_text`. guard 는 `Guard::judge`. scaffold 는 `CreateService::create`.
 
-계층별 테스트는 방법론 9.6절을 따른다. 지금 있는 것은 이렇다(실측. `cargo test --workspace` 가 233개를 돌려 전부 통과한다. macOS 한 장비의 수다).
+계층별 테스트는 방법론 9.6절을 따른다. 지금 있는 것은 이렇다(실측. `cargo test --workspace` 가 217개를 돌려 전부 통과한다. macOS 한 장비의 수다).
 
 | crate | 테스트 | 수 |
 |---|---|---|
 | core-types | 규칙 표, 컨텍스트 이름, 위반 문구, `Pattern`(CPython 과 대조한 표) | 5 |
 | core-platform | 임시 폴더의 경로, 링크, 권한, 볼륨 | 15 |
 | structure-domain | 값만 넣는 단위 테스트(자리, 해석, 판정, 설정 검증) | 13 |
-| structure-outbound | 구문 읽기, JSDoc, 괄호 한도, Cargo.toml, 설정 읽기 | 33 |
+| structure-outbound | Python 구문 읽기, 괄호 한도, 줄 기반 판정, Cargo.toml, 설정 읽기, TypeScript 컴파일러의 결과 옮기기 | 25 |
 | structure-application | 가짜 포트로 본 유스케이스의 흐름(경로는 실제 임시 폴더). 훅 유스케이스 5개 포함 | 10 |
 | structure-infrastructure | 23개 fixture 의 `expect.toml` 계약, 규칙마다 fixture 가 있는지, 대소문자 볼륨 두 건 | 4 |
 | guard-domain | 셸 낱말 가르기(`shlex` 와 대조한 표), A09·A10 판정 | 11 |
@@ -579,9 +580,9 @@ scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다
 
 `parity/compare.py` 가 같은 파일을 두 판에 넣고 결과를 파일 단위로 비교한다.
 
-- 기준(Python 판). Python 은 `archcheck.parse_python` 과 같은 `ast.walk` 순회, TypeScript 는 `archcheck.TS_READER` 를 그대로 실행한다.
+- 기준(Python 판). `archcheck.parse_python` 과 같은 `ast.walk` 순회다. TypeScript 는 2026-12-22 뒤로 여기서 비교하지 않는다. 두 판이 같은 스크립트로 같은 컴파일러를 돌린다(7.3절). 아래의 TypeScript 수치(fixture 29개, `typescript/lib` 119개)는 그 전의 기록이다.
 - Rust 판. `crates/structure/adapter/outbound/examples/probe.rs` 가 구조 검사가 쓰는 구문 읽기(`Parsers`)를 그대로 불러 같은 모양의 JSON 을 낸다. `cargo build --release -p structure-outbound --example probe` 로 만든다. 예제 실행 파일이라 배포하는 `bcode` 에는 들어가지 않는다.
-- 판정. 둘 다 정상이면 import 목록(TypeScript 는 빈 catch 줄 포함)이 완전히 같아야 한다. 둘 다 구문 오류면 줄 번호가 같아야 한다. Python 의 import 한 줄은 구조 검사가 쓰는 값인 (줄, 상대 단계, 점으로 이은 이름)이다.
+- 판정. 둘 다 정상이면 import 목록이 완전히 같아야 한다. 둘 다 구문 오류면 줄 번호가 같아야 한다. Python 의 import 한 줄은 구조 검사가 쓰는 값인 (줄, 상대 단계, 점으로 이은 이름)이다.
 
 **비교기는 시제품과 함께 지우지 않는다(2차 리뷰 13번).** 앞 판의 계획은 1단계에서 `spike/` 를 통째로 지우고 2단계에서 그 아래의 `compare.py` 를 다시 요구했다. 지운 뒤에는 돌릴 수 없고, 이전 커밋의 시제품으로 돌려도 새 구현을 검증하지 못한다. 비교기를 `parity/` 로 옮기고 새 구현을 부르게 했다. 옮긴 뒤 아래 수치(fixture 68개, 표준 라이브러리 2,054개 네 묶음, `typescript/lib` 119개)가 시제품 때와 같다(실측).
 
@@ -631,189 +632,63 @@ ruff 가 표준 라이브러리에서 다르게 본 파일 하나는 `test_lazy_
 
 **지원 범위 밖의 버전은 받지 않는다(2차 리뷰 11번).** 시제품은 `python` 의 부 버전을 숫자로만 바꿔 파서에 넘겼다. `ruff_python_parser` 0.0.25 가 아는 대상은 3.7 부터 3.15 까지이고 그 밖의 값에는 버전별 문법 검사가 없다. 그래서 `python = "3.5"` 에서 3.6 부터 되는 변수 주석(`ncalls: str`)이 통과했다(리뷰가 `pstats.py` 로 확인). CPython 의 `feature_version=(3, 5)` 는 거절한다. "엄격하게 본다"(사용자 결정 5)면서 범위 밖에서는 조용히 느슨해지는 것은 맞지 않으므로 설정 오류(A11)로 했다. 문구는 지원 범위를 적고, 더 새 버전이면 bcode 를 올리라고 알린다. Python 판은 `"3.5"` 와 `"3.99"` 를 받으므로 이 설정에서는 두 판의 결과가 다르다(9.3절의 `py-version-range`). 숫자로 적은 `python = 3.10` 은 두 판 모두 A11 이다.
 
-### 7.3 TypeScript: oxc_parser 0.163.0 (실측)
+### 7.3 TypeScript, JavaScript: node 와 typescript 패키지 (실측)
 
-아래 표의 fixture 와 `typescript/lib` 수치는 outbound 로 옮긴 구현으로 다시 재도 같다(29, 119). 임시 사례 56개는 시제품 때의 작업용 폴더에 있었고 커밋하지 않아 다시 재지 못했다. 옮기며 JSDoc 읽기를 고쳤으므로(7.4절) 그 16건의 분포는 달라졌을 수 있다(미확인).
+**사용자 결정(2026-12-22).** Rust 판도 TypeScript, JavaScript 파일을 Python 판과 똑같이 `node` 와 프로젝트(또는 blueprint)의 `typescript` 패키지로 읽는다. 사용자의 말은 이렇다. "TS/JS 에서는 node 와 typescript 가 설치가 되어 있어야 하니깐 문제될 것이 없다. 그렇게 하자." 앞의 "JSDoc 은 직접 검사기로 유지" 결정을 대체한다.
 
-| 말뭉치 | 파일 | 같다 | 다르다 |
-|---|---|---|---|
-| fixture | 29 | 29 | 0 |
-| `node_modules/typescript/lib`(.d.ts, .js) | 119 | 119 | 0 |
-| 차이를 찾으려고 만든 임시 사례 | 56 | 40 | 16 |
+**왜 바꿨나.** 앞 판은 `oxc_parser` 0.163.0 으로 코드를 읽고, JSDoc 을 손으로 쓴 코드로 읽고, 두 파서가 다르게 읽는 자리를 메우려고 파일 원문에서 의존을 다시 찾았다. tsc 가 읽는 것을 다른 도구로 다시 짓는 일이었다. 5차부터 13차까지 독립 리뷰가 돌 때마다 tsc 와 다르게 읽는 새 반례가 나왔고 지적의 대부분이 이 읽기였다(부록 F~M). 전제를 네 번 바꿨고 그때마다 미승인 예외 분류가 늘었다(`jsdoc-superset`, `jsdoc-catch`, `jsdoc-once`, `escaped-name-refused`, `jsdoc-too-long`, `text-superset`, `oxc-looser`). tsc 의 결과를 그대로 쓰면 같은 읽기가 구조에서 나온다. 증명할 것이 없다.
 
-초판에서는 fixture 가 28개 일치였다. 다르던 한 건이 `badjsdoc.jsx` 다. JSDoc 파서(7.4절)를 넣어 같아졌다.
+**구조.**
 
-리뷰가 찾은 결함 넷을 고쳤다.
+- **스크립트는 파일 하나다.** `crates/structure/adapter/outbound/src/ts_reader.js`(2,240바이트). Python 판은 시작할 때 이 파일을 읽어 `TS_READER` 로 쓰고, Rust 판은 `include_str!` 로 실행 파일에 넣는다(`tsc.rs`). 두 판의 스크립트가 어긋날 수 없다. 스크립트의 내용은 옮기기 전의 `TS_READER` 문자열 그대로다.
+- **호출은 Python 판과 같다.** `node -e <스크립트> <base...>` 를 돌리고 stdin 으로 파일 경로 목록을 JSON 으로 넘긴다. base 는 `typescript` 패키지를 찾을 폴더 셋이다. 설정 파일의 폴더와 소스 루트는 두 판이 같다. 첫째 base 는 Python 판에서는 blueprint 폴더(`archcheck.py` 의 두 단 위)이고, Rust 판에서는 `bcode` 실행 파일이 놓인 폴더다(링크로 불렸으면 링크가 가리키는 파일의 폴더). node 는 base 에서 위로 올라가며 `node_modules/typescript` 를 찾으므로 플러그인의 `bin/bcode` 도, 개발 빌드의 `target/<프로필>/bcode` 도 blueprint 폴더에서 `npm ci` 로 깐 패키지를 찾는다. 실행 파일의 자리를 알 수 없으면 그 base 를 빼고 부른다. 패키지를 못 찾으면 아래 표대로 실패하므로 통과가 되지는 않는다.
+- **포트는 `ScriptPort` 하나다(5절).** `structure-application` 의 `Run` 이 Python 판의 `run` 과 같은 순서로 부른다. 전체 검사는 루트의 파일을 나열한 뒤, 파일 지정 검사는 대상 파일을 루트별로 모은 뒤 한 번에 넘긴다. 루트마다 node 는 한 번 돈다. 자리가 틀린 파일(A01, A02)도 목록에 든다. Python 판이 그렇게 한다.
+- **결과는 옮기기만 한다.** `imports` 는 `RawImport::Specifier`, `emptyCatches` 는 L01 의 줄, `diagnostics` 의 첫 항목은 A12 다. A12 의 문장은 `<tsc 의 문장> (TypeScript <버전>)` 이고 Python 판과 글자까지 같다. 파일을 node 가 읽지 못하면 A12 "파일을 읽을 수 없다: <node 의 문장>" 이다. 줄 번호는 tsc 가 센 값이다. Rust 판에는 ECMAScript 의 줄 세기, 괄호 세기, 이름 글자 표가 남아 있지 않다.
 
-| 지적 | 결함 | 고친 것 | 확인 |
-|---|---|---|---|
-| 1 | `@import { X } from "../infrastructure/from.js"` 를 놓침. 여러 줄 `@import` 도 놓침 | 글자 찾기를 버리고 낱말 단위로 읽는다. 문자열 안의 `from` 에 속지 않고 줄을 넘는다 | 임시 사례 01, 02, 15 가 기준과 같다 |
-| 12 | `(require)("x")`, `require!("x")`, `(require as L)("x")` 를 의존으로 읽음 | 호출 대상이 바로 식별자 `require` 일 때만 읽는다 | 임시 사례 03 이 기준과 같다 |
-| 13 | U+2028, U+2029 를 줄 끝으로 세지 않음 | 줄 표가 ECMAScript 의 줄 끝 다섯 가지를 센다 | 임시 사례 04 가 기준과 같다 |
-| 14 | import 마다 파일 처음부터 줄을 다시 셈(제곱 시간) | 파일마다 줄 시작 위치 표를 한 번 만들고 이분 탐색한다 | `import a` 16,000줄이 0.007초, 64,000줄이 0.023초(프로세스 시작 포함). 리뷰가 잰 값은 16,000줄에 0.417초였다 |
+**검사하지 못한 경우(실측. 문구는 Python 판과 같다).** 전부 `Gap`(6절)이 되어 `check` 는 1, 훅은 2 로 끝난다. 줄 머리는 `check` 에서 `archcheck: 일부 파일을 검사하지 못했다. `, 훅에서 `bcode: 일부 파일을 검사하지 못했다. ` 이고 훅은 끝에 "이 사실을 사용자에게 알린다"를 붙인다. 자리 판정(A01, A02)은 컴파일러 없이도 한다.
 
-임시 사례 56개에서 다른 16건이다. Rust 판이 import 를 놓친 경우는 없다.
-
-| 종류 | 건수 | 내용 | 방향 |
-|---|---|---|---|
-| Rust 판만 import 를 읽음 | 7 | 백틱 안의 태그, 타입을 받지 않는 태그(`@link`, `@author`, 모르는 태그)의 `{...}`, 중괄호 없는 `@returns` 타입 | Rust 가 더 많이 잡음 |
-| Rust 판만 오류 | 3 | `.js` 안의 TypeScript 문법, 최상위 `return`, `namespace` 안의 `import = require` | Rust 가 더 엄격 |
-| Python 판만 오류 | 6 | 중복 `@type` 2건, `@extends {import(...)}`, `@see {import(...)}`, `.js` 의 `08`, `import source` | Rust 가 더 느슨 |
-
-"Python 판만 오류" 6건에서 Rust 판은 파일을 읽지 못한 것이 아니다. 구문을 해석했고 import 를 읽었다. A12 대신 그 import 의 규칙으로 판정한다. import 가 숨는 방향의 차이는 찾지 못했다. 임시 사례 56개로 본 것이라 없다고 말할 근거는 아니다.
-
-`typescript/lib` 말뭉치는 전부 정상 파일이고 기준 import 가 36개뿐이다. oxc 와 JSDoc 파서가 정상 파일을 오류로 보지 않는다는 것만 보여 준다.
-
-**이름을 이스케이프로 적은 코드는 읽지 않는다(10차 리뷰 1, 2, 3, 4, 11번).** tsc 와 oxc 는 그런 이름을 다르게 읽는다. tsc 의 `scanIdentifierParts` 는 `\u{...}` 를 만나면 그 앞에 모아 둔 글자를 버리고(`re\u0071bad\u{75}ire` 는 oxc 에게 `reqbaduire`, tsc 에게 `require` 다), 풀어 낸 이름이 키워드면 키워드로 읽으며, 이름 글자의 표도 oxc 의 것과 다르다(U+1C89). 9차 뒤의 판은 이름의 원문을 tsc 의 규칙으로 다시 풀고(`tsc_name`) 키워드 표 84개로 견줬다. 10차 리뷰가 그 흉내에서 다섯 건을 찾았다. import 대입문의 `require`, import 한 이름, 클래스와 타입의 멤버 이름(`constructor`, `new`), tsc 가 이름 글자로 보지 않는 코드 포인트, 잘못된 이스케이프 뒤의 다중 바이트 글자에서의 패닉이다. 자리를 하나씩 메우는 길은 tsc 의 스캐너와 파서를 옮겨 적는 일이라 끝이 없다. 흉내를 지웠다. 지금은 oxc 의 토큰을 받아(`TokensParserConfig`), 문자열, 템플릿, 정규식, JSX 글이 아닌 토큰의 원문에 `\` 가 있으면 그 파일을 A12 로 알린다("이름을 이스케이프로 적은 코드는 읽지 않는다"). 이름이 어느 자리에 있든, tsc 가 그 파일을 받든 말든 같다. 12차 뒤로 의존은 파일 원문에서도 찾으므로(아래) 이 판정은 의존을 지키는 데는 쓰이지 않는다. 남긴 까닭은 A12 다. tsc 는 이스케이프로 적은 이름 일부를 문법 오류로 막고(`let a\u1c89`, 키워드를 이스케이프로 적은 문장) oxc 는 받는다. 지우면 Python 판만 A12 인 파일이 생긴다. 판정은 열다섯 줄이고 말뭉치에서 걸리는 파일이 없다. Python 판은 그런 파일을 tsc 로 읽어 일부를 막고 일부를 통과시키므로 Rust 판이 더 막는다(`escaped-name-refused`, 시나리오 `cli:require-written-with-escapes` 와 `cli:name-written-with-escapes`). `fuzz_jsdoc.py` 가 이름을 이스케이프로 적은 코드 파일을 씨앗마다 6000개 만들어 본다. Rust 판이 막거나, 막지 않았으면(이스케이프가 하나도 안 든 파일) tsc 도 진단이 없고 같은 의존을 읽어야 한다. 씨앗 1, 2, 3 에서 놓친 것은 0건이고, tsc 는 진단 없이 읽는데 Rust 판이 막은 파일은 씨앗 1의 6000개 가운데 2752개다(실측. 무작위로 만든 파일은 절반쯤이 tsc 에서 유효하다). 사람이 쓴 코드에서는 드물다. JS 라이브러리 말뭉치 12,113개 파일과 `typescript/lib` 119개 파일에서 이 까닭으로 막힌 파일은 0개다(실측). JSDoc 주석 안의 이스케이프는 여기에 걸리지 않는다. 주석은 토큰이 아니고, 그 안의 이름은 7.4절의 규칙으로 읽는다.
-
-**두 파서가 다르게 읽는 코드의 의존은 파일 원문에서 다시 찾는다(11차 리뷰 1, 2번, 12차 리뷰 1, 2, 3번).** 전제를 한 번 더 바꿨다. 10차 뒤와 11차 뒤의 판은 같은 믿음 위에 있었다. "oxc 와 tsc 가 다르게 읽는 자리를 oxc 의 토큰에서 알아볼 수 있다"는 것이다.
-
-| 판 | 다르게 읽는 자리를 다룬 방법 | 무너뜨린 리뷰 |
+| 경우 | 문구 | 그 루트를 다시 묻는가 |
 |---|---|---|
-| 9차 뒤 | 이스케이프로 적은 이름을 tsc 의 규칙으로 다시 푼다 | 10차(다섯 건) |
-| 11차 뒤 | 앞 토큰만으로 읽기가 정해지는 `/` 만 받고 나머지와 HTML 주석 표시는 파일을 막는다(`slash_read_by_context`) | 12차(세 건) |
+| `node` 가 PATH 에 없다 | node 를 찾지 못해 TypeScript 파일을 검사할 수 없다. Node.js 를 설치한다 | 묻지 않는다 |
+| `node` 를 띄우지 못했다(권한 등) | node 를 실행하지 못해 TypeScript 파일을 검사할 수 없다: <운영체제의 문장> | 묻지 않는다. Python 판은 이 경우도 위의 "찾지 못해" 문구를 쓴다 |
+| `typescript` 패키지가 세 base 어디에도 없다 | typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다 | 묻지 않는다 |
+| node 가 0 이 아닌 코드로 끝났다 | TypeScript import 를 읽지 못했다: <stderr 의 앞 300자> | 파일마다 다시 묻는다 |
+| node 의 출력이 약속한 JSON 이 아니다 | TypeScript 컴파일러의 출력을 읽지 못했다: <이유> | 파일마다 다시 묻는다. Python 판은 이 경우 예외로 죽는다 |
 
-12차가 낸 셋은 모두 "앞 토큰이 `/` 의 읽기를 정한다"를 지나갔다(모두 TypeScript 6.0.3 으로 재현했다). 문장 하나가 올 자리의 `let` 뒤에서 줄이 바뀌면 oxc 는 `let` 을 식으로, tsc 는 선언으로 읽어 이름 뒤의 `/` 가 한쪽은 나눗셈이고 한쪽은 정규식이다(`if (x) let⏎y⏎/'/ + require("pg") + /'/g`). oxc 가 JSX 의 글로 묶은 영역은 토큰에 `/` 가 아예 없다(`await 0; await <X> /require("pg")/g // </X>`). 타입 인자 안의 `await` 는 토큰 열이 같은데도 구문 트리가 다르다(`require<await[T]>("pg")` 는 `.mts` 에서 oxc 에게 비교식 둘이다). 자리를 하나씩 막는 길은 tsc 의 파서를 따라 적는 일이다. 이 믿음을 버린다.
+넷째 줄은 Python 판의 동작을 그대로 옮긴 것이다. 컴파일러가 스택을 다 써서 죽는 파일(괄호 200,000겹)이 루트에 하나 있으면 첫 실행이 통째로 실패하고, 두 판 모두 파일마다 node 를 다시 돌려 그 파일만 검사하지 못한 것으로 남긴다. 다른 파일의 위반은 보고된다. 그런 루트에서는 node 가 파일 수만큼 돈다. 여러 번 실패하면 마지막 이유 하나만 알린다. 이것도 Python 판과 같다.
 
-**지금은 두 파서의 읽기가 같은지 확인하지 않는다.** tsc 가 읽는 의존은 어느 파서가 토큰을 어떻게 가르든 파일 원문에 낱말과 문자열로 적혀 있다. 그래서 JS, TS 파일의 의존은 oxc 의 구문 트리에서 읽은 것과 파일 원문에서 찾은 것의 합집합이다(`script.rs`, `raw_scan.rs`). 같은 자리의 같은 값은 하나로 센다. 빈 catch 도 같다. 원문을 읽는 규칙은 셋이다.
+**Rust 판만 다른 자리는 둘이다.**
 
-1. **JSDoc 일 수 있는 글에서는 자리를 따지지 않는다(7.4절).** 원문의 `/**` 부터 첫 `*/` 까지다. tsc 는 그 안에서 깨진 글도 진단 없이 읽으므로 앞 판의 넓은 규칙을 그대로 쓴다.
-2. **그 밖에서는 따옴표 바로 앞의 글만 본다(`Scan::may_name_a_module`).** Python 판이 읽는 구문은 `TS_READER` 의 다섯이다(import 선언과 export 선언의 모듈 자리, `import x = require()`, `import()` 와 `require()` 호출의 첫 인자, import 타입, JSDoc 의 `@import`). tsc 가 진단 없이 읽은 코드에서 모듈 이름의 앞 토큰은 `import`, `from`, `(` 뿐이고 사이에는 공백과 주석만 온다. 진단이 있으면 Python 판은 그 파일을 A12 로 막으므로 견줄 의존이 없다. 파일의 모든 따옴표에서, 문자열 안이든 주석 안이든, 앞의 글이 다음 꼴이면 그 따옴표에서 tsc 의 규칙으로 리터럴을 읽어 후보로 삼는다.
-   - `(` 이고 그 앞이 `require` 나 `import` 다. `?.` 은 건너뛴다. 타입 인자를 닫는 `>` 도 받는데, 파일의 그 앞 어딘가에 `<` 나 주석이 따르는 `require`, `import` 가 있을 때만이다. `>` 가 어느 `<` 와 짝인지는 세지 않는다.
-   - `from` 이고 그 앞이 import 선언이나 export 선언의 절이다. 절의 마지막 토큰은 `}`, `*`(그 앞은 `export` 나 `type`), 이름(그 앞은 `import`, `as`, `type`, `defer`), 문자열로 적은 이름(그 앞은 `as`)이다. 설명 글의 "value from `cache`" 를 거르려는 것이다.
-   - `import` 이고 문장의 처음이다(`import "m"`). 문장의 앞 토큰은 `;`, `{`, `}`, `)`, `:`, `else`, `do` 이거나 사이에 줄 끝이 있다. 파일의 처음도 된다. 문자열 값 `"import"` 를 닫는 따옴표와 설명 글의 "to import `x`" 를 거르려는 것이다.
-   - 낱말을 이스케이프로 적었으면 tsc 가 읽을 수 있는 낱말을 모두 견준다. 이스케이프 사이의 글자 묶음마다 있는 읽기와 없는 읽기를 다 본다(tsc 는 `\u{...}` 앞의 글자를 버린다). 어느 글자를 버리는지는 따라 적지 않는다.
-   - 앞의 글이 주석일 수 있으면(`*/` 로 끝나거나, 줄 끝을 건너왔고 그 줄에 `//` 가 있으면) 주석으로 읽고 건너뛴 자리와 건너뛰지 않은 자리를 모두 본다. 하나라도 위의 꼴이면 후보다. 공백은 tsc 의 `isWhiteSpaceLike` 가 받는 글자 전부다.
-3. **`//` 나 `/*` 로 시작하는 줄은 tsc 가 어떻게 읽어도 코드가 아닐 때만 건너뛴다(`LineStart`).** fixture `typescript_edge` 가 지키던 것, 주석으로 막아 둔 import 는 위반이 아니라는 것을 지키려는 규칙이다. 줄 처음에서 tsc 는 토큰 사이에 있거나, 여러 줄에 걸치는 토큰(템플릿, 블록 주석, JSX 의 글과 속성 문자열, 줄을 이은 문자열) 안에 있다. 토큰 사이면 `//` 부터 줄 끝까지, `/*` 부터 `*/` 까지가 주석이다. 토큰 안이면 그 토큰이 끝나거나(백틱, `*/`, `<`, 따옴표) `{` 로 식이 열려야 코드가 된다. 그래서 그 글자가 나오기 전이고 `{` 가 모두 닫힌 자리는 코드가 아니다. `{` 안의 `/` 뒤는 가리지 않는다(중괄호가 든 정규식일 수 있다). `/**` 로 시작하는 주석은 1이 읽는다. 문장 뒤에 붙은 주석(`x(); // require("pg")`)과 줄 가운데의 `/* */` 는 거르지 못한다.
+- **짝 없는 서로게이트(`surrogate-refused`).** tsc 는 `'pg/\uD800/x'` 같은 모듈 이름을 그 값 그대로 내놓는다. Rust 의 문자열은 그 값을 담지 못하고, 다른 글자로 바꾸면 다른 모듈 이름과 같아진다(8차 리뷰 11번). node 의 출력을 파일별로 갈라 읽으므로(`serde_json` 의 `RawValue`) 그 파일의 결과만 옮기지 못하고 A12 가 된다. 다른 파일의 결과는 남는다. Python 판은 그 값으로 규칙을 판정한다. 시나리오 `cli:unpaired-surrogate-in-a-module-name` 이 미승인 예외로 드러낸다.
+- **UTF-8 로 적을 수 없는 경로.** 파일 목록은 JSON 이라 그런 경로를 넘기지 못한다. node 에 넘기지 않고 그 파일을 A12 로 알린다. Python 판은 깨진 이름을 넘기고 node 가 그 파일을 열지 못해 A12 가 된다(추정. 돌려 보지 않았다. macOS 의 APFS 는 그런 이름을 만들지 못한다).
 
-**빈 catch 도 원문에서 찾는다.** `catch [(...)] {}` 꼴을 파일 어디서나 읽는다(7.4절의 좁은 읽기 그대로이고, 본문의 `/* */` 주석을 건너뛰게 넓혔다). 3의 줄은 건너뛴다. 구문 트리가 읽은 것과 같은 자리의 것은 하나다. 두 파서가 다르게 읽는 코드에서 괄호 안에 괄호나 중괄호가 든 빈 catch(`catch ({ message }) {}`)는 놓친다. 구문 트리가 읽는 보통 코드에서는 놓치지 않는다.
+**Windows(미확인. 실행하지 않았다).**
 
-**기대는 것(증명이 아니다).** 2는 문법 자리에 대한 가정이다. 7.4절에서 네 번 무너진 가정과 종류가 같다. 다른 점은 둘이다. JSDoc 밖의 코드는 tsc 가 깨진 글을 진단 없이 읽지 않는다. 그리고 보는 자리가 문자열 바로 앞의 토큰 하나에서 셋이다. 가정은 이렇다. (가) `TS_READER` 가 읽는 구문이 위의 다섯뿐이다. (나) tsc 가 진단 없이 읽은 코드에서 그 구문들의 모듈 이름 앞에는 위의 토큰만 온다. `import` 문장이 시작할 수 있는 자리와 절의 꼴은 TypeScript 6.0.3 의 `parseImportDeclarationOrImportEqualsDeclaration`, `parseExportDeclaration`, `parseStatement` 를 읽고 세웠다. (다) tsc 가 토큰 사이에서 건너뛰는 것은 공백과 주석뿐이다. (라) 3에 적은 것 말고 여러 줄에 걸치는 토큰이 없다. TypeScript 가 새 import 구문을 받으면(`import defer` 가 그렇게 들어왔다) (나)를 다시 봐야 한다. `fuzz_jsdoc.py` 가 문장 46가지를 낱말로 갈라 사이에 공백과 주석 16가지를 끼우고 앞에 문맥 22가지를 붙여 본다.
+- 명령줄 길이. `-e` 로 넘기는 스크립트는 2,240바이트이고 base 경로 셋이 붙는다. Windows 의 `CreateProcess` 한도는 32,767자다(문서 지식). 파일 목록은 명령줄이 아니라 stdin 으로 간다.
+- 인자의 따옴표. 스크립트에는 큰따옴표와 줄바꿈이 있다. Rust 표준 라이브러리의 `Command` 는 인자를 MSVC 런타임의 규칙으로 감싼다. Python 의 `subprocess` 도 같은 규칙이다(문서 지식).
+- `node` 찾기. `Command::new("node")` 는 Windows 에서 `.exe` 를 붙여 실행 파일의 폴더, 시스템 폴더, PATH 순으로 찾는다. `node.cmd` 같은 셸 래퍼만 있는 설치는 찾지 못한다. Python 판의 `subprocess.run(["node", ...])` 도 같다.
+- 출력의 인코딩. Rust 판은 node 의 stdout 을 UTF-8 로 읽는다. Python 판은 로캘 인코딩으로 읽어 Windows 에서 한글 경로가 깨질 수 있다(추정).
+- 확인은 CI 가 한다. `test.yml` 의 rust 작업이 windows-latest 에서 node 와 `npm ci` 를 준비하고 node 를 부르는 테스트(`crates/app/tests/check.rs`, `hooks.rs`, `structure-infrastructure` 의 fixture 계약)를 돌린다. 이 브랜치의 CI 는 아직 돌지 않았다.
 
-**지운 것과 남긴 것.** `/` 의 문맥 판정(`slash_read_by_context`, `operand_must_follow`)과 HTML 주석 막기를 지웠다. 두 예외 분류(`slash-context-refused`, `html-comment-refused`)도 지웠다. 11차 뒤에 막히던 맞는 코드(`}` 뒤에서 시작하는 정규식 문장, `yield /re/`, `for (x of /re/)`)는 다시 읽는다. 이름의 판정 둘은 남겼다. 의존 때문이 아니라 A12 때문이다.
+**실측(macOS, Node 24.6.0, typescript 6.0.3, 릴리스 빌드).** 세 말뭉치를 TypeScript 루트의 `ordering/domain` 아래에 두고 두 판의 `check` 를 돌렸다. 외부 의존이 전부 A08 이 되므로 읽은 의존이 출력에 드러난다.
 
-- **이스케이프로 적은 이름은 파일을 막는다(위).** 지우면 tsc 만 문법 오류로 막는 파일이 생긴다.
-- **tsc 가 이름의 글자로 받지 않는 글자.** 두 파서의 유니코드 표는 판이 다르다. oxc 만 이름의 글자로 받는 코드 포인트가 이름에 있으면 tsc 는 Invalid character 로 막는다(U+1C89). 어느 쪽의 표도 옮겨 적지 않고, 두 파서에 코드 포인트마다 물어 차이만 표로 둔다(`scripts/gen_identifier_gap.py` 가 `identifier_gap.rs` 를 만든다. oxc 0.163.0 과 TypeScript 6.0.3 사이에서 구간 87개, 코드 포인트 21,992개다. 반대쪽 차이, tsc 만 받는 글자는 0개다. 실측). CI 가 `--check` 로 표가 지금의 두 파서와 맞는지 본다. 구간의 양 끝 글자를 이름에 넣은 파일 304개를 tsc 는 모두 진단으로 막고 Rust 판도 모두 막는다(실측). 12차 리뷰 4번 뒤로 JavaScript 파일의 JSDoc 타입 이름에도 같은 표를 쓴다(`/** @type {AᲉ} */`. tsc 는 JSDoc 진단을 JavaScript 파일에서만 낸다). 두 판이 같은 파일을 A12 로 막으므로 예외가 아니다. 다만 Python 판은 서비스에 설치된 typescript 로 읽고 Rust 판의 표는 blueprint 가 고정한 판에서 만든 것이라, 서비스의 typescript 가 더 새 유니코드 표를 쓰면 Rust 판만 막는 글자가 생긴다.
-
-**A12 는 맞추지 못하는 자리가 남는다(`oxc-looser`).** 두 파서가 `/` 를 다르게 읽어 tsc 만 문법 오류를 내는 파일을 Rust 판은 통과시킨다(`if (x) let⏎y⏎/ 2`. tsc 는 3행에서 정규식이 닫히지 않았다고 하고 oxc 는 나눗셈으로 읽는다. 12차 리뷰 5번). Python 판이 막던 것을 Rust 판이 막지 않는 쪽이다. 11차 뒤의 판도 이 입력을 통과시켰다. HTML 주석 표시 뒤에 tsc 가 받지 않는 글이 오는 파일도 같다(`x = 1 <!-- 설명`. oxc 는 줄 끝까지 주석으로 버린다). 그 파일의 의존과 `catch [(...)] {}` 꼴의 빈 catch 는 원문에서 읽으므로 숨지 않는다. 막으려면 tsc 의 문법을 따라 적어야 한다. 시나리오 `cli:syntax-error-only-tsc-reports` 가 미승인 예외로 드러낸다.
-
-**실측.** 두 판을 직접 견줬다(TypeScript 6.0.3). 11차와 12차 리뷰의 반례 열일곱은 `script.rs` 의 `a_dependency_the_two_parsers_read_differently_is_read_from_the_text` 가 본다. 기대값은 모두 tsc 가 진단 없이 읽은 것이다. JavaScript 파일의 `a<b>/require("pg")/g` 는 반례가 아니다. 11차 뒤의 이 문서는 tsc 가 JavaScript 파일에서 `a<b>` 를 타입 인자로 읽는다고 적었는데 틀렸다(12차 리뷰 7번). tsc 는 JavaScript 파일에서 식의 타입 인자를 읽지 않아(`parseTypeArgumentsInExpression`) 그 글을 비교식과 정규식으로 읽고 의존을 내지 않는다(`.js`, `.mjs`, `.cjs`, `.jsx` 모두 실측). `.ts` 에서만 타입 인자와 나눗셈으로 읽어 `pg` 를 낸다. Rust 판은 두 확장자 모두 `pg` 를 읽는다. `.js` 에서는 더 읽는 쪽이다.
-
-| 말뭉치 | 견준 파일 | 놓친 의존 | 11차 뒤에 더 읽던 파일 | 지금 더 읽는 파일 | 그 가운데 JSDoc 밖에서 더 읽는 파일 | 빈 catch 를 더 읽는 파일 |
+| 말뭉치 | 파일 | 위반 | 두 판의 stderr | Rust 판(초) | Python 판(초) | oxc 판(초) |
 |---|---|---|---|---|---|---|
-| fixture(`tests/fixtures`) | 30 | 0 | 1개 1건 | 1개 1건 | 0 | 0 |
-| `typescript/lib` | 119 | 0 | 4개 177건 | 5개 196건 | 2개 19건 | 0 |
-| npm 의 JS 라이브러리 | 12,039 | 0 | 421개 16,617건(3.50%) | 554개 19,064건(4.60%) | 132개 2,440건(1.10%) | 4개 6건 |
-| TSX 가 많은 공개 저장소 셋 | 7,800 | 0 | 재지 않았다 | 296개 6,529건(3.79%) | 111개 2,305건(1.42%) | 2개 2건 |
+| `node_modules/typescript/lib` | 119 | 42 | 20,777바이트가 같다 | 1.1 | 1.1 | 0.45 |
+| TSX 말뭉치(excalidraw, query, shadcn) | 7,763 | 29,841 | 17,284,181바이트가 같다 | 3.0 | 3.0 | 1.8 |
+| JS 라이브러리 말뭉치 | 12,113 | 2,888 | 1,582,470바이트가 같다 | 3.5 | 4.1 | 1.9 |
 
-"견준 파일"은 tsc 가 진단 없이 읽고 Rust 판도 읽은 파일이다. Rust 판이 오류로 막는 파일은 JS 라이브러리 말뭉치에서 53개로 앞 판과 같다(그 가운데 tsc 는 진단이 없는 파일 23개. oxc 가 받지 않는 Flow 문법, 함수 밖의 `return` 들이다). JSDoc 밖에서 더 읽는 것의 대표 예는 넷이다. 문자열에 적은 코드(`equal.code = 'require("ajv/dist/runtime/equal").default'`, 린트 규칙 테스트의 `` `import { useQuery } from '@tanstack/react-query'` ``), 문장 뒤나 글 가운데의 주석(`// via `import("./firebaseSDK")` so it's not part of the main bundle`), 리터럴이 아닌 인자(`require('u' + 'rl')` 의 `u`), 낱말로 끝나는 문자열을 닫는 따옴표(`f("require(")` 뒤의 글)다. 빈 catch 는 문자열에 적은 스크립트(`` `(function() { try { return ${expr}; } catch(e) {} }())` ``)다.
+- 종료 코드와 stdout 도 같다. 시간은 두 번 잰 것 가운데 둘째 값이다. Rust 판의 시간은 node 가 tsc 로 파일을 읽는 시간이다. Python 판과 같은 일을 하므로 같은 수가 나온다.
+- oxc 판(커밋 `217105e`)은 더 빨랐지만 다른 것을 읽었다. 같은 말뭉치에서 위반이 227건, 36,176건, 21,336건이었다. tsc 보다 넓게 읽은 결과다.
+- 파일 하나를 검사하는 시간(편집 뒤 훅의 경우)은 Rust 판 108 ms, Python 판 143 ms, oxc 판 4 ms 다(열 번의 중앙값). node 를 띄우고 `typescript` 를 읽어 들이는 데만 102 ms 가 든다.
+- 바이너리는 4,781,776바이트에서 3,833,024바이트가 됐다. `Cargo.lock` 의 패키지는 163개에서 108개가 됐다.
+- 3층 비교(`diff_cli.py`)는 281개 시나리오에서 예외 밖의 차이가 0건이다. TypeScript 의 차이는 `surrogate-refused` 하나다(9.3절).
 
-좁히기 전의 수도 쟀다(JS 라이브러리 말뭉치). 파일 전체를 JSDoc 처럼 넓게 읽으면, 곧 낱말이 처음 나온 뒤의 모든 문자열을 후보로 삼으면 12,032개 파일 가운데 6,542개(54.37%)에서 550,947건을 더 읽고, 짝 없는 서로게이트가 든 문자열 때문에 7개 파일이 새로 막히며, fixture 30개 가운데 9개에서 38건을 더 읽는다(실측). `export const STATUS = 'active'` 의 `active` 가 외부 라이브러리가 되어 domain 계층에서 쓸 수 없다. 2의 첫 꼴만 두면(앞 토큰이 `from`, `import`, `(` 뒤의 `require`·`import`) 825개 파일 48,155건(6.85%), 이스케이프를 낱말로 견주면 732개 19,731건(6.08%), `from` 앞의 절을 보면 610개(5.07%), `import` 가 문장의 처음인지 보면 581개(4.83%), 3의 줄을 건너뛰면 554개(4.60%)다. 단계마다 놓친 의존은 0건이었다.
+**지운 것.** `script.rs`(oxc 로 읽기), `jsdoc.rs`(JSDoc 문법), `raw_scan.rs`(원문에서 의존 찾기), `identifier_gap.rs`(이름 글자 표), `js_depth.rs`(괄호 세기), `scripts/gen_identifier_gap.py`, `parity/fuzz_jsdoc.py`, `compare.py` 와 `probe` 의 TypeScript 비교, CI 의 그 단계들, oxc crate 여덟 개(`oxc_allocator`, `oxc_ast`, `oxc_ast_visit`, `oxc_parser`, `oxc_span`, `oxc_str`, `oxc_syntax`, `oxc_diagnostics`). 앞 판의 설명은 이 문서의 커밋 `217105e` 에 있다.
 
-`fuzz_jsdoc.py` 가 세 종류의 코드를 씨앗마다 3000개씩 만든다. 두 파서가 다르게 읽는 코드는 `/` 의 앞 문맥 72가지, `/` 가 든 글 28가지, 뒤와 둘레의 틀을 이어 일곱 확장자로 읽는다(`.mts` 를 더했다. 12차 리뷰 3번). 씨앗 1, 2, 3 의 63,000개 파일에서 놓친 의존과 빈 catch 는 0건이다(실측. Rust 판이 oxc 의 문법 오류로 막은 파일 43,583개, tsc 가 진단 없이 읽은 것이 Rust 판에 모두 있는 파일 11,420개, 그 가운데 의존이나 빈 catch 가 있는 파일 7,073개, tsc 만 진단을 낸 파일 7,997개). 낱말 사이에 주석을 끼운 문장은 네 확장자의 36,000개 파일에서 놓친 의존이 0건이다(tsc 가 진단 없이 읽은 것이 모두 있는 파일 11,934개, 그 가운데 의존이 있는 파일 9,488개, Rust 판이 더 읽은 파일 2,530개). 11차 뒤의 퍼즈는 tsc 만 진단을 낸 파일을 세 개만 찍고 넘어갔다(12차 리뷰 5번). 지금은 진단 문장별로 센다. Rust 판이 덜 막는 쪽이고 실패로 치지는 않는다. 무작위 코드라 수가 크다. `x = <a b={x} />;` 다음 줄에 정규식을 두는 틀은 줄바꿈 대신 역슬래시와 n 을 만들고 있었다(12차 리뷰 6번). 고쳤다. 원문 읽기를 끈 실행 파일에 돌리면 씨앗 1의 600개씩에서 놓친 의존 46건을 찾고 1 로 끝난다(실측).
+### 7.4 JSDoc 읽기 (대체됨)
 
-### 7.4 JSDoc 읽기
-
-oxc 는 JSDoc 주석 안의 타입 식을 구문 트리로 만들지 않는다. tsc 는 만든다. 그래서 `/** @type {Array<} */` 의 A12(`badjsdoc.jsx`)와 JSDoc 안의 `import("x")`, `@import` 를 Rust 판이 직접 읽어야 한다.
-
-**전제를 네 번 바꿨다.** 앞의 세 판은 같은 믿음 위에 있었다. "의존이 될 수 있는 문자열은 어느 문법 자리에 있고, 그 자리를 우리가 따라 적을 수 있다"는 것이다.
-
-| 판 | 자리를 가린 방법 | 무너뜨린 리뷰 |
-|---|---|---|
-| 첫 판 | 주석의 구조를 손으로 읽는 파서 | 3차, 5차 |
-| 5차 뒤 | 원문에서 `import` 다음의 문자열과 `@import` 의 모듈 자리를 찾는다 | 6차(일곱 건) |
-| 6차 뒤 | 낱말을 닻으로 삼되 닻 앞에 열린 괄호 수, 첫 `@`, 내보내는 이름으로 자리를 가린다 | 7차(다섯 건) |
-
-넷째 판(7차 뒤)은 자리를 따지지 않되 "따옴표를 삼키는 토큰의 목록을 안다"는 믿음을 남겼다. 8차가 목록에 없던 길(스캐너가 읽는 방식을 바꾸는 `module` 이름 경로)로 무너뜨렸다. 지금 판은 기본값을 뒤집었다(아래 3, 4).
-
-7차가 낸 다섯은 모두 자리를 가리는 코드에서 나왔다. 괄호 없는 제네릭 제약식(`<T extends +require("m")>`)은 "식은 괄호 안에만 온다"를, U+2028 뒤의 줄 주석과 조건문 뒤의 JSX 는 "닫는 괄호가 가려지는 곳을 다 안다"를, 화살표의 `import * (x)` 는 "어떤 낱말이 본문을 여는지 안다"를, `type` 한정자가 붙은 내보내는 이름은 "어느 문자열이 이름인지 안다"를 깼다. 고칠 때마다 자리를 하나 더 적었고 다음 리뷰가 옆자리를 찾았다. 이 믿음을 버린다.
-
-tsc 가 JSDoc 을 어떻게 읽는지는 6차 뒤에 소스를 읽고 반례를 돌려 확인했다(TypeScript 6.0.3. 모두 실측).
-
-- tsc 는 타입 식 안에서 **식**을 읽는다. 객체 타입의 계산된 속성 이름(`{ [식]: T }`), `@import` 의 모듈 자리, import 속성(`with: {type: 식}`), 함수 타입 매개변수의 기본값(`(a = 식) => void`), 제네릭 제약식(`<T extends +식>`)이다.
-- 식 안의 함수 본문에서는 **문장**을 읽는다. 그래서 주석 안의 `export * from "m"`, `export {a} from "m"`, `import b from "m"`, `import c = require("m")`, `try {} catch {}` 가 모두 의존과 L01 이 된다.
-- `.ts` 파일에서는 JSDoc 의 진단을 버린다. 깨진 주석도 진단 없이 읽히고 그 안의 의존이 그대로 나온다.
-
-**JSDoc 안의 읽기(`crates/structure/adapter/outbound/src/raw_scan.rs` 의 `comment_modules`. 12차 전의 `jsdoc_deps.rs` 다)는 문자열이 어느 문법 자리에 있는지 따지지 않는다.** 주석에서 낱말 `import`, `export`, `require` 가 처음 나온 뒤의 문자열 리터럴은 모두 모듈 이름 후보다. Python 판이 모듈을 읽는 구문(import 선언, export 선언, `import =`, `import()`, `require()`, import 타입, `@import` 태그)은 모두 이 세 낱말 가운데 하나를 모듈 문자열보다 앞에 둔다. tsc 가 읽는 것을 모두 품고 더 읽는 쪽(superset)이다.
-
-1. 파일 원문의 `/**` 부터 그 뒤의 첫 `*/` 까지를 JSDoc 일 수 있는 글로 본다(12차 뒤. 앞 판은 oxc 의 주석 목록을 썼다). oxc 가 문자열이나 정규식으로 읽은 글 안의 `/**` 도 든다. tsc 가 어느 `/**` 를 주석의 시작으로 읽든 그 주석은 이 글 하나에 통째로 든다. 주석은 첫 `*/` 에서 끝나기 때문이다. 닫는 `*/` 의 `/` 에서 다음 `/**` 가 시작할 수 있어(`a */** … */`) 다음 글은 그 `/` 부터 찾는다. 글의 어디든 읽는다(첫 `@` 앞도 읽는다). 글이 tsc 의 주석보다 앞에서 시작해도 읽는 것이 줄지 않는다. 낱말을 만나면 그 자리에서 읽기를 새로 시작하고, 앞에서 넘어온 상태는 따옴표를 더 여는 쪽으로만 다르다.
-2. 낱말은 `imports` 처럼 뒤에 이름 글자가 붙으면 낱말이 아니다. 앞은 보지 않는다. tsc 는 숫자 뒤에서 이름을 새로 시작하므로(`0ximport`, `1nrequire`) 앞 글자로는 낱말의 시작을 가릴 수 없다. **`\u` 가 있으면 낱말이 있는 것으로 본다(8차 리뷰 2번).** tsc 의 `scanIdentifierParts` 는 `\u{...}` 꼴을 읽을 때 그 앞의 글자를 이름에 붙이지 않는다. `\u0069junk\u{6d}port` 도 `xx\u{69}mport` 도 `import` 다(실측). 앞 판은 이스케이프를 글자 하나씩 풀어 낱말과 맞췄고 이 꼴에서 낱말을 찾지 못했다. 이스케이프가 든 이름이 어떤 낱말인지는 더 풀지 않는다. `\u` 뒤로는 3의 기본값으로 읽는다.
-3. **무엇이 문자열 리터럴인지는 tsc 의 스캐너가 정한다. 기본값은 "낱말 뒤의 모든 따옴표가 문자열을 연다"이다.** 따옴표가 열고 닫는 짝을 이룬다고 보는 것, 곧 닫는 따옴표는 문자열을 열지 않는다고 보는 것이 예외다. 예외가 없으면 `import('./a').A}` 의 닫는 따옴표 뒤 글(`).A}`)이 모든 주석에서 외부 라이브러리 의존(A08)이 된다. 예외는 낱말 뒤로 문자열 밖의 글이 4의 글자뿐인 동안만 둔다. 7차 뒤의 판은 거꾸로였다. 짝을 이루는 것이 기본이고 따옴표를 삼키는 토큰이 시작할 수 있는 글자의 목록에서만 그만뒀다. 8차 리뷰 1번이 목록에 없던 길을 찾았다. tsc 는 `module` 로 시작하는 JSDoc 이름 경로(`function(module:x',X)`)를 JSDoc 스캐너로 읽고, 그 스캐너는 따옴표를 한 글자짜리 토큰으로 읽는다. 앞 판은 그 따옴표로 문자열을 열어 진짜 모듈 이름의 여는 따옴표를 닫는 따옴표로 썼다.
-4. **짝을 지키는 글자는 정해 둔 것뿐이다.** ASCII 영문자와 숫자, 공백과 줄 끝, `_ $ ! % & ( ) * + , - . : ; = > ? @ [ ] ^ { } | ~ #`, 그리고 ASCII 가 아닌 글자다. tsc 의 `scan` 이 글자마다 하는 일을 모두 읽고 골랐다(6.0.3). 이 글자에서 시작하는 토큰은 따옴표를 품지 않는다. ASCII 가 아닌 글자는 이름의 글자이거나 공백이거나 tsc 가 한 글자씩 버리는 글자다. 목록에 없는 ASCII 글자는 짝을 깬다고 본다. `/`(주석과 정규식), `<`(JSX), `\`(이름의 이스케이프이거나 모르는 글자), 제어 문자다. 글자가 아닌 조건이 넷 더 있다. 낱말 `module`, 템플릿의 `${` 와 `${` 가 나온 주석의 `}`(낱말 앞에서 시작한 템플릿이 다시 글로 돌아가는 자리), 같은 글자 일곱 개(병합 충돌 표시), `@import` 바로 뒤의 따옴표(6)다. 하나라도 만나면 주석 끝까지 기본값으로 돌아간다. 그 토큰이 어디서 끝나는지는 따라가지 않는다. `<` 는 어느 파일에서나 그렇다. 앞 판은 tsc 가 JSX 로 읽는 확장자(`.js`, `.jsx`, `.mjs`, `.cjs`, `.tsx`)에서만 그랬다. 확장자를 가리는 인자를 지웠다.
-5. 낱말이 문자열 안에 또 나오면 거기서 시작하는 읽기가 하나 더 생긴다. 낱말이 어느 읽기에서 진짜 토큰인지 가리지 않기 때문이다.
-6. tsc 는 `@import` 바로 다음 토큰 하나를 JSDoc 스캐너로 읽고, 그 스캐너는 따옴표를 한 글자짜리 토큰으로 읽는다(`scanJsDocToken`). 그래서 태그 바로 뒤의 따옴표를 만나면 3의 기본값으로 돌아간다.
-7. 문자열의 값은 tsc 의 `scanString`, `scanTemplateAndSetTokenValue`, `scanEscapeSequence` 를 그대로 따른다. 따옴표 문자열은 닫히지 않으면 줄 끝까지가 값이다. 백틱은 `${` 가 없을 때만 문자열이다. 값은 UTF-16 단위로 모은다(6차 리뷰 10번). **짝 없는 서로게이트가 든 값은 읽지 않고 그 파일을 A12 로 알린다(8차 리뷰 11번).** tsc 는 그 값을 그대로 모듈 이름으로 쓰지만 Rust 의 문자열에는 담지 못한다. 앞 판은 U+FFFD 로 바꿔 읽었고, `import('pg/\uD800/x')` 가 alias 의 `"pg/\uFFFD/"` 에 걸려 내부 의존이 됐다(Python 판은 A08). 어떤 글자로 바꾸든 그 글자를 적은 다른 이름과 같아진다. 코드의 모듈 이름(import, export, `require`, `import()`, import 타입)도 같게 한다. 그쪽은 oxc 가 `\ud800` 이라는 글로 적어 준 것을 모듈 이름으로 쓰고 있었다. Python 판이 규칙으로 판정하던 것을 Rust 판은 A12 로 막는다(`surrogate-refused`, 미승인). 맞지 않는 이스케이프(`\xZZ`, `\u12`, `\u{110000}`)는 tsc 처럼 적힌 그대로가 값이다. **템플릿의 8진 이스케이프와 `\8`, `\9` 는 값이 둘이다(7차 리뷰 12번).** tsc 는 타입 자리의 템플릿에서는 적힌 그대로(`../\56/..`), 식 자리의 템플릿에서는 글자로(`.././..`) 읽는다(실측). 자리를 따지지 않으므로 두 값을 다 낸다. 앞 판은 "모두 푼 값"과 "하나도 풀지 않은 원문"을 냈고, 8진 이스케이프와 `\x69` 가 섞인 경로에서 tsc 의 값이 둘 가운데 없었다.
-8. 리터럴 하나의 길이에는 한도가 없다. 따옴표를 이스케이프해 리터럴을 겹쳐 놓은 입력은 리터럴을 읽은 바이트의 합(주석 길이의 16배와 64 KiB 의 합)으로 막고 그 파일을 A12 로 알린다. 조용히 건너뛰지 않는다.
-
-**빈 catch(L01)는 반대로 좁게 읽는다.** 자리를 따지지 않는 superset 은 설명 글의 "catch" 를 모두 막는다. 그래서 `catch` [`(...)`] `{` `}` 꼴이고 중괄호 사이에 공백과 주석뿐일 때만 빈 catch 다(`//` 주석과, 12차 뒤로 `/* */` 주석). 괄호 안에는 괄호와 중괄호가 오지 않는다. 파일의 모든 `catch` 에서 본다(12차 뒤. 코드의 빈 catch 도 구문 트리와 원문의 합집합이다. 7.3절). 앞 판은 빈 catch 가 아닌 `catch` 를 읽으며 지나간 글을 건너뛰었고, 문자열 `'catch //'` 뒤의 진짜 빈 catch 를 놓쳤다(8차 리뷰 3번). 지금은 낱말 바로 뒤에서 다시 찾는다. 앞 판이 막던 `@type {{catch: string}}`, `@type {'catch' | 'then'}`, `@import { 'catch' as Foo }` 는 이제 막지 않는다(7차 리뷰 14번). **tsc 가 본문을 빈 것으로 읽는 나머지 꼴은 놓친다. 알려진 놓침이다.**
-
-- `{` 나 `(` 가 빠진 catch(`try {} catch (e)`, `catch e {}`, `catch (e {}`).
-- 본문의 첫 토큰이 문장을 시작하지 못해 tsc 가 본문을 빈 채로 닫는 꼴(`catch (e) { case }`, `catch (e) { private foo }`. 7차 리뷰 11번).
-- 매개변수 자리가 깨진 꼴(`catch (1) { f() }`. 7차 리뷰 11번), 괄호 안에 괄호나 중괄호가 든 꼴(`catch ({a}) {}`).
-
-이 꼴들은 `.js` 파일에서는 tsc 가 진단을 내 Python 판이 A12 로 막는 경우가 대부분이고, `.ts` 파일에서는 진단 없이 L01 이 된다. Rust 판은 그 L01 을 내지 않는다. 타입 식 안의 함수 본문에 깨진 catch 를 적은 주석에서만 나온다. `fuzz_jsdoc.py` 가 수를 센다(씨앗 셋 27,000개 파일에서 77건. 실측. 8차 뒤에 조각 종류가 늘어 앞의 76건과 같은 파일들이 아니다). 반대로 `@example` 에 적은 `catch (e) {}` 는 tsc 가 읽지 않는데 Rust 판은 L01 로 막는다.
-
-**읽는 시간은 주석 길이에 비례한다(6차 리뷰 5번, 7차 리뷰 5번).** 의존 읽기는 주석을 한 번 지나가고, 리터럴은 따옴표에서 다음 같은 따옴표나 줄 끝까지만 읽는다. 빈 catch 읽기는 자리마다 공백과 `//` 주석을 건너뛴 곳과 다음 괄호의 자리를 뒤에서부터 한 번에 구해 두고 쓴다(8차 리뷰 3번을 고치며 넣었다. `catch` 가 있는 주석에서만 만든다). 앞 판은 닻마다 뒤의 공백과 주석을 다시 훑어, `require//` 를 N번 쓰고 다음 줄에 공백 N개를 둔 주석(7차 리뷰 5번)을 100 KB 에 0.04초, 200 KB 에 0.16초, 400 KB 에 0.62초로 읽었다(제곱. 실측, 프로세스 시작 포함). 지금은 1.1 MB 를 0.01초에 읽는다. `reading_time_is_linear_in_the_comment_length` 가 그 입력을 포함한 1 MB 짜리 입력 스물두 가지로 지킨다.
-
-**더 읽는 만큼 Python 판보다 위반이 늘 수 있다.** tsc 가 읽지 않는데 Rust 판이 의존으로 읽는 것이다.
-
-- 설명 글과 `@example` 에 적은 `import … from "x"`, `require("x")`, `import("x")` 의 모듈 이름.
-- 낱말 뒤에 오는 그 밖의 문자열. 예제 코드의 문자열(`fromEvent(document, 'click')` 의 `click`), 설명 글의 따옴표와 백틱 사이의 글(`` `require('node:path').posix` or `require(…)` `` 의 ` or `), 내보내는 이름(`@import { 'a-b' as A }` 의 `a-b`. 7차 리뷰 13번. 앞 판은 `type` 이 붙지 않은 것만 가렸다), 템플릿 타입을 닫는 백틱 뒤의 글(`` `id-${import("x").ID}` `` 의 `} `).
-- 기본값으로 돌아간 뒤에는 닫는 따옴표 뒤의 글도 후보다. `Promise<import('./a').A>` 의 `).A>} ` 가 그렇다. 모듈 이름에 `\u` 를 적은 `import('\u{2e}\u002e/x')` 도 닫는 따옴표 뒤의 글이 후보가 된다.
-
-상대 경로 꼴이 아닌 후보는 외부 라이브러리로 판정되므로 domain 계층의 파일에서 A08 이 된다.
-
-실측이다(같은 도구로 앞 판과 견줬다. 도구는 리뷰 작업 폴더의 `fp.py`, `fp3.py` 이고 레포에는 넣지 않았다).
-
-| 말뭉치 | 견준 파일 | 6차 뒤의 판이 더 읽음 | 7차 뒤의 판 | 지금(8차 뒤) | 예외 없이 기본값만 쓰면(모든 따옴표가 문자열을 연다) |
-|---|---|---|---|---|---|
-| fixture(`tests/fixtures`) | 30 | 리뷰 반례 줄에서 놓침이 있어 견줄 수 없다 | 1개 파일 1건 | 1개 파일 1건(8진 이스케이프의 둘째 값. 위반이 아니다) | 5개 파일 16건 |
-| `typescript/lib` | 119 | 0 | 4개 파일 176건 | 4개 파일 177건 | 4개 파일 219건 |
-| npm 의 JS 라이브러리(lodash, webpack, eslint, axios, date-fns, rxjs, vue, express 와 그 의존) | 12,039 | 39개 파일 98건 | 417개 파일 16,401건 | 421개 파일 16,617건 | 1,338개 파일 24,560건 |
-
-마지막 열은 7차 뒤에 잰 값이다. 8차 뒤에 기본값을 뒤집으며 늘어난 것은 JS 라이브러리 말뭉치에서 4개 파일 216건이다. 조건을 하나씩 넣어 쟀다. 낱말 `module` 과 `\` 과 `\u` 를 넣으면 420개 파일 16,502건이고, `<` 를 모든 파일로 넓히면 421개 파일 16,617건이다. `module` 을 이름 경로 꼴(`module` 뒤의 공백 없는 글에 따옴표가 있을 때)로 좁히면 420개 파일 16,469건으로 33건이 준다. 33건을 줄이려고 이름 경로가 어디서 끝나는지에 대한 지식을 더 넣지 않았다. fixture 에서는 모듈 이름에 `\u` 를 적은 두 줄이 닫는 따옴표 뒤의 글로 Rust 만 A08 이 되어 시나리오 `cli:jsdoc-string-that-is-not-a-module` 로 옮겼다.
-
-JS 라이브러리 말뭉치의 12,113개 파일 가운데 JSDoc 이 있는 파일은 4,280개, 그 주석에 세 낱말 가운데 하나가 든 파일은 1,356개다. 그 가운데 421개(31%)에서 더 읽는다. 16,617건을 나누면 설명과 예제에 적힌 import 와 require 의 모듈 이름이 1,517건(370개 파일), 패키지 이름 꼴의 그 밖의 문자열이 3,749건(315개 파일), 상대 경로 꼴이 568건(97개 파일), 이름 꼴이 아닌 글이 10,783건(388개 파일)이다. 겹친 리터럴이나 짝 없는 서로게이트로 막은 파일은 0개다. 놓친 것은 어느 판에서도 0건이다. 건수의 대부분은 예제 코드가 긴 몇몇 라이브러리(rxjs, `@types/node`)에서 나온다. 더 읽은 것이 실제 위반이 되려면 그 파일이 그 의존을 금지하는 계층에 있어야 한다(상대 경로가 아닌 후보는 domain 에서만 A08 이다). 팀 레포에서는 재지 않았다. 이 차이는 `parity/expected_diffs.toml` 의 `jsdoc-superset`(미승인)이고 열린 결정 18이다. `compare.py` 는 Python 판이 읽은 것을 Rust 판이 모두 읽고 더 읽기만 한 TypeScript 파일을 "Rust 가 더 읽는다"로 따로 세고 실패로 치지 않는다. 하나라도 놓치면 실패다.
-
-12차 뒤의 수는 7.3절의 표에 있다. JSDoc 일 수 있는 글을 oxc 의 주석 목록 대신 원문에서 찾고 코드의 읽기(7.3절의 2)가 그 글 안에서도 돌아, JS 라이브러리 말뭉치에서 JSDoc 안에서 더 읽는 파일이 421개에서 428개가 됐다(실측).
-
-**놓치지 않는다는 것은 이렇게 확인한다.** 리뷰가 낸 반례는 `script.rs` 의 `every_jsdoc_dependency_the_reviews_found_missing_is_read`, `dependencies_and_empty_catches_in_code_inside_a_jsdoc_are_read`, `a_dependency_in_a_jsdoc_is_read_wherever_the_string_sits` 와 fixture `typescript_edge` 의 `jsdocCode.ts`, `jsdocPlace.ts` 가 실행 경로 전체로 확인한다. 그 밖은 `parity/fuzz_jsdoc.py` 가 본다. 조각을 종류별 표(`KINDS`)로 둔다. 낱말, 호출, 체이닝과 타입 인자, 태그, 문장, 함수 본문, 절, catch, 따옴표, 괄호, tsc 가 아는 공백 전부, 줄 끝 글자 전부, 주석과 정규식과 병합 충돌 표시, 이스케이프(서로게이트 포함), 연산자에 7차 뒤로 제네릭 제약, JSX, 화살표의 선언, 8진 이스케이프, `type` 한정자, 줄 구분자 뒤의 줄 주석, 따옴표를 삼키는 토큰(템플릿의 가운데 조각, `@import` 바로 뒤의 따옴표, 따옴표가 든 정규식과 JSX 속성)을 더했고, 8차 뒤로 `module` 이름 경로, 이름의 이스케이프(`\u0069junk\u{6d}port`), 문자열 안의 catch 를 더했다. 같은 주석을 `.ts`, `.js`, `.tsx` 로 읽는다. tsc 가 진단 없이 읽은 (줄, 모듈)이 Rust 판에 **같은 수만큼** 없으면 실패한다. 빈 catch 의 놓침은 세어 찍고 실패로 치지 않는다. CI 는 씨앗 셋에 3000개씩 파일 27,000개를 돌린다(실측. tsc 가 진단 없이 읽은 19,848개에서 놓친 의존 0, 놓친 빈 catch 77건. 7차 뒤의 판의 실행 파일은 씨앗 1, 2 의 파일들에서 25개의 의존을 놓친다). 따로 씨앗 서른(101부터 130)에 파일 270,000개를 돌려 놓친 의존 0건이었다(실측. tsc 가 진단 없이 읽은 198,505개, 그 가운데 의존이 있는 32,175개. 놓친 빈 catch 872건). 7차 뒤에 돌린 54만 개는 지금의 조각 표로 만든 것이 아니라 여기에 더하지 않는다. Rust 판이 오류로 막은 파일은 9,522개다. 리터럴이 겹쳐 한도를 넘은 것은 0건이고, 짝 없는 서로게이트로 막은 것이 7,256건이다(조각 표에 서로게이트 하나짜리 이스케이프를 일부러 넣었다). 나머지는 `.js` 파일의 문법 오류다. 막힌 파일의 의존은 견주지 못했다. 그 파일은 A12 로 막히므로 통과로 끝나지는 않는다. 증명은 아니다. 규칙이 기대는 것은 "tsc 의 스캐너가 따옴표를 문자열의 시작으로 읽지 않는 길은 4의 글자와 조건에서만 시작한다"이고, 조각 표에 없는 글자 조합은 보지 못한다(12절).
-
-**문법 오류(A12)는 최선 노력이다(`jsdoc.rs`).** 앞 판의 파서를 문법 오류만 읽게 줄여 남겼다. tsc 가 내는 JSDoc 진단을 모두 내지는 못한다. **여기서 놓친 것은 의존을 숨기지 않는다.** 의존은 위의 읽기가 따로 찾는다. tsc 가 A12 로 막던 깨진 타입을 Rust 판이 받으면 그 파일은 A12 대신 그 안의 import 의 규칙으로 판정된다.
-
-1. 줄 처음의 공백과 `*` 하나를 같은 길이의 공백으로 바꾼다. 공백은 tsc 가 공백으로 보는 글자 모두다(6차 리뷰 16번. ASCII 공백과 탭만 지워 U+00A0 으로 들여 쓴 줄의 `*` 가 남았다). 줄은 ECMAScript 의 줄 끝 글자 넷에서 갈린다(5차 리뷰 4번. `\n` 에서만 갈라 CR 뒤의 `*` 가 남았고, 남은 `*` 가 JSDoc 전용 표기로 읽혀 검사를 건너뛰었다).
-2. 주석을 앞에서부터 한 번 훑는다. `@이름` 을 만나면 태그다. `{...}`, `@import` 절, 중괄호 없는 타입 안에서는 문자열을 통째로 건너뛰므로 그 안의 `@` 는 태그가 아니다.
-3. `@import` 는 `from` 뒤의 문자열이 닫히지 않은 것만 오류로 낸다(`badjsdoc.js`).
-4. tsc 가 타입 식으로 읽는 세 자리의 문법을 본다. 타입을 받는 태그(`@type`, `@param`, `@returns`, `@typedef`, `@property`, `@this`, `@enum`, `@template`, `@satisfies`, `@throws`, `@implements`, `@augments`, `@extends` 와 별칭) 바로 뒤의 `{...}`, 이름을 먼저 적는 태그(`@param`, `@property` 와 별칭)에서 이름 뒤의 `{...}`, 중괄호 없이 타입을 적어도 되는 태그(`@type`, `@this`, `@enum`, `@implements`, `@augments`, `@extends`) 뒤의 타입이다. 이름 뒤의 타입은 다음 줄에서 시작해도 된다(5차 리뷰 7번). `{@link ...}`, `{@linkcode ...}`, `{@linkplain ...}` 는 타입이 아니다. 그 밖의 `{@...}` 는 타입으로 읽어 거절한다(6차 리뷰 14번). 링크 이름 뒤에 `-`, 이름의 글자, `\u` 이스케이프가 붙으면 다른 이름이다(7차 리뷰 18번. `{@link-foo Bar}`, `{@link한 Bar}`. tsc 의 JSDoc 스캐너가 그 글자들을 이름에 넣는다). 이름의 글자는 oxc 의 `is_identifier_part` 로 가린다(8차 리뷰 5번. 앞 판은 `char::is_alphanumeric` 으로 가려 가운데점 U+00B7, 결합 문자 U+0301, 폭 없는 이음 글자 U+200C 가 붙은 `{@link·Bar}` 를 링크로 보았다). 이름이 `[이름 = 기본값]` 꼴이면 닫는 `]` 까지가 이름이고, 기본값은 식이라 `()`, `[]`, `{}` 의 짝만 본다. `<` 와 `>` 는 비교 연산자다(5차 리뷰 8번).
-5. 괄호 짝(`<>`, `()`, `[]`, `{}`)은 직접 세고, 나머지 문법은 그 글을 `type T = <글>;` 로 싸서 oxc 의 TypeScript 타입 파서에 넘긴다. 넘기기 전에 괄호 한도(1000겹)를 건다. 템플릿 리터럴 타입의 `${...}` 안에서도 `<` 를 센다(5차 리뷰 9번).
-6. JSDoc 진단은 JavaScript 파일(`.js`, `.jsx`, `.mjs`, `.cjs`)에서만 A12 로 올린다. tsc 가 그렇게 한다. 의존은 모든 파일에서 읽는다.
-
-중괄호 없는 타입이 어디서 끝나는지는 근사다. 괄호가 열려 있는 동안은 이어 읽고, 괄호 밖에서는 공백, `,`, 백틱, 조건부 타입 밖의 `:` 에서 끝낸다. 공백 뒤가 `|`, `&`, `=>`, `extends` 이거나 공백 앞이 `|`, `&`, `=>`, `keyof`, `typeof`, `readonly`, `extends`, `infer` 면 이어 읽는다. 뒤에 공백이 오는 `.` 은 tsc 가 공백을 넘어 이름을 잇는다(`Foo. Bar` 는 `Foo.Bar` 다). 이름이 오지 않으면 점까지 타입에 넣어 거절한다(5차 리뷰 6번. `@type Foo.`). 이은 이름 뒤에서 타입이 계속되면 끝까지 읽어 문법을 본다(6차 리뷰 15번. `Foo. Bar.`, `Foo. Bar<`). 이름 뒤에 공백이 있어도 그 뒤가 `|`, `&`, `extends`, `.` 이거나 같은 줄의 `<`, `[` 이면 계속되는 것이다(7차 리뷰 19번. `Foo. Bar |`, `Foo. Bar <`). tsc 는 이름 뒤의 `.` 을 공백과 줄 끝을 넘어 읽고 `<` 와 `[` 는 같은 줄에서만 읽는다(8차 리뷰 6번. `Foo. Bar` 다음 줄의 `.`). 점 없이 적은 이름도 같다. `Foo .`, `Foo .Bar |`, 다음 줄의 `.` 이 모두 tsc 에서 오류다(8차 리뷰 6번을 고치며 조각 26개를 tsc 와 견줘 찾았다. 실측). `void`, `null`, `true`, `false`, `this` 는 이름이 아니라 뒤의 `.` 이 잇지 않는다. `typeof` 뒤에서는 이 다섯도 이름이다(10차 리뷰 9번. `@type typeof this.` 는 tsc 에서 Identifier expected 다. 변형 열여섯 가지의 판정이 tsc 와 같다. 실측). `string`, `any`, `object` 같은 나머지 타입 낱말 열은 tsc 가 `.` 앞에서 이름으로 다시 읽으므로 잇는다(9차 리뷰 5번. tsc 의 `parseKeywordAndNoDot`. 앞 판은 열다섯을 모두 잇지 않아 `@type string . x |` 를 받았다). 점 뒤에 적은 낱말은(`Foo.void`) 이름이다. `...` 과 `.5` 는 `.` 토큰이 아니다. 점 뒤의 이름은 이름을 시작할 수 있는 글자로 시작해야 한다(9차 리뷰 6번. 가운데점 U+00B7 과 결합 문자 U+0301 은 이름 안에만 온다). 점 다음 줄에 이름 둘이 같은 줄에 이어지면 tsc 는 점 뒤의 이름이 빠졌다고 본다(9차 리뷰 7번. `Foo.` 다음 줄의 `Bar baz`. tsc 의 `parseRightSideOfDot`). 이름에서 끝나면 점 앞에서 끊는다. tsc 는 `string. 설명` 을 받는데 TypeScript 문법으로는 `string.설명` 이 타입이 아니어서 oxc 에 넘기면 거절된다.
-
-중괄호 없는 타입은 리터럴로 시작하지 못한다. `@type 1`, `@type "a" | "b"`, `@type -1` 은 tsc 에서 Type expected 다(실측. 9차 리뷰 5~7번을 고치며 조각을 tsc 와 견줘 찾았다). 중괄호 안이나 `|` 뒤에서는 된다.
-
-`@extends`, `@augments`, `@implements` 뒤에 중괄호 없이 적은 것은 타입이 아니라 클래스 이름이다(실측. 같은 때 찾았다). tsc 는 `이름(.이름)*` 과 붙여 쓴 `<타입 인자>` 까지만 읽고 그 뒤는 설명으로 둔다. `.` 과 `<` 는 앞 이름에 붙어 있어야 잇고, `.` 뒤의 공백은 넘지만 줄 끝은 넘지 못한다(`@extends Foo.` 다음 줄의 이름은 Identifier expected). `void` 도 여기서는 이름이다. 앞 판은 이 세 태그를 `@type` 과 같게 읽어 `@extends Foo | 설명` 을 A12 로 막았다. 점으로 이은 이름을 무작위로 8000개 만들어 `.js` 로 읽혔을 때(씨앗 2) tsc 가 진단을 낸 3546개 가운데 Rust 판이 놓친 것은 앞 판 654개에서 46개로, tsc 는 받는데 Rust 판만 막은 것은 1059개에서 354개로 줄었다(실측. 스크립트는 레포에 넣지 않았다. 남은 것은 아래의 알려진 한계다).
-
-**읽는 시간은 주석 길이의 한도로 막는다(10차 리뷰 8번).** 문법 검사는 태그마다 줄 끝, 문자열의 닫는 따옴표, 중괄호의 짝을 주석 끝까지 찾는다. 태그가 많은 긴 주석에서는 읽는 시간이 길이의 제곱까지 든다. 9차 뒤의 판은 실패한 찾기 셋을 적어 두어 되풀이되는 꼴 열셋을 길이에 비례하게 읽었고, 10차 리뷰가 넷째 꼴을 찾았다(`@param x \' ` 를 되풀이하고 끝에서 문자열을 닫는 주석). 꼴마다 고치는 길을 버렸다. JavaScript 파일의 주석 하나가 32 KiB 를 넘고 `@` 가 있으면 문법을 읽지 않고 그 파일을 A12 로 알린다("JSDoc 주석이 32 KiB 를 넘어 타입 식의 문법을 읽지 않는다"). 조용히 건너뛰지 않는다. `@` 가 없는 주석은 태그가 없어 읽을 문법이 없으므로 길이를 보지 않는다. 실패한 찾기 기록 셋은 지웠다. 의존 찾기(`jsdoc_deps.rs`)는 길이에 비례해 읽으므로 이 한도와 무관하고, `.ts` 파일은 문법 검사를 하지 않으므로 걸리지 않는다.
-
-한도는 두 수 사이에서 정했다. JS 라이브러리 말뭉치 12,113개 파일의 `/**` 주석 27,428개 가운데 가장 긴 것이 22.3 KiB 다(date-fns 의 `parse.js`. 16 KiB 를 넘는 주석이 여섯이고 32 KiB 를 넘는 것은 없다. 실측). 한도 길이의 가장 느린 입력은 릴리스 빌드에서 0.1초 안팎에 읽는다(실측. `@a{` 를 되풀이한 주석이고 여러 번 재서 0.09~0.11초다. 조각 470가지와 무작위로 이은 조각 4000가지, 깊게 겹치거나 긴 타입 일흔세 가지를 한도 길이로 만들어 쟀다). 한도를 64 KiB 로 두면 같은 입력이 0.35초이고, 실패한 찾기 기록을 남겨 두면 64 KiB 에서 가장 느린 것이 0.08초다(둘 다 실측). 기록을 지우고, 느린 CI 장비에서도 1초에 여유가 남는 쪽을 골랐다. 11차 리뷰 3번이 그 판에서 길이의 세제곱이 드는 꼴을 찾았다. 태그 천 개가 닫는 따옴표 하나를 함께 쓰고 그 뒤로 닫히지 않는 따옴표가 이어지면, 태그마다 꼬리의 따옴표마다 주석 끝까지 다시 읽는다. 한도 길이에서 14.8초였다(릴리스 빌드 실측). 지운 기록 셋 가운데 문자열의 것 하나를 되살렸다. 닫히지 않은 탐색이 시작한 곳과 멈춘 곳을 따옴표 종류마다 하나 적어 두고, 그 사이의 같은 따옴표에서는 다시 찾지 않는다. 그 따옴표는 앞 탐색이 `\` 뒤의 글자로 건너뛴 것이라 거기서 시작한 탐색은 같은 글자를 밟아 똑같이 실패한다. 같은 입력이 0.05초 안팎이 됐다(프로세스 시작을 넣어 0.06초, 실측). 느린 꼴은 탐색으로 다시 골랐다. `slow_shapes_at_the_limit`(ignore 테스트)가 조각 64가지를 되풀이한 주석, 닫는 글자 아홉 가지를 붙인 주석, 앞 조각과 닫는 글자와 꼬리 조각 열여섯 가지를 길이의 3분의 1과 절반으로 나눠 이은 주석까지 19,072가지를 한도 길이로 만들어 잰다. 가장 느린 것은 전과 같은 `@a{` 의 되풀이이고 0.087초다(릴리스 빌드 실측). 한도는 그대로 둔다. 가장 긴 실제 주석과의 여유는 1.5배다. 시간은 파일 길이에 비례한다. 한도 길이의 느린 주석으로 가득 채운 파일은 1 MB 에 3초쯤 든다(추정. 0.1초짜리 주석 서른둘). `the_slowest_comments_at_the_limit_are_read_in_under_a_second` 가 한도 길이의 느린 꼴 열한 가지(11차 리뷰 3번의 꼴 포함)를 하나에 1초 안에 읽는지 본다. 최적화하지 않은 빌드는 열 배쯤 느려서(한도 길이에서 0.99초, 실측) 그 빌드에서는 한계가 10초이고, CI 의 parity 작업이 같은 테스트를 릴리스 빌드로 한 번 더 돌린다. 말뭉치와 `typescript/lib` 119개 파일에서 한도에 걸린 파일은 0개다(실측). 두 판의 차이는 `jsdoc-too-long` 이고 시나리오는 `cli:jsdoc-comment-past-the-limit` 다.
-
-**중괄호 없는 타입 하나를 읽는 시간은 길이에 비례한다(8차 리뷰 4번).** 앞 판은 공백을 만날 때마다 타입의 처음부터 낱말 `extends` 를 다시 찾았다. 지금은 앞에서 읽은 곳 다음만 읽는다. 한도가 생긴 뒤에도 남겨 두었다. 위의 테스트가 이 꼴 셋(`. Bar `, `x : `, ` extends x ? y :`)을 함께 잰다.
-
-문법 검사의 알려진 한계다. 모두 A12 를 놓치거나 더 내는 차이이고 의존과는 무관하다.
-
-- JSDoc 에만 있는 표기(`?T`, `T=`, `!T`, `*`, `...T`, `function(a)`, `Array.<T>`)는 TypeScript 문법이 아니다. 그런 글자가 보이면 괄호 짝만 본다. 조건부 타입의 `?` 도 여기에 걸리므로 그 타입의 문법 오류는 놓친다.
-- tsc 의 의미 진단(같은 태그 중복, `@extends` 와 `@see` 의 이름 참조)은 내지 않는다.
-- tsc 는 주석이 선언에 붙었을 때만 읽는다. Rust 판은 모든 `/**` 주석을 읽는다. tsc 가 읽지 않는 자리의 주석(`let y = 1; /** @type {Array<} */`)에서 Rust 만 A12 를 낸다(실측. `jsdoc-wider`, 열린 결정 17).
-- `@extends {import('./t').T}` 와 `@see {Array<}` 는 tsc 가 거절하고 Rust 판은 받는다(실측).
-- `@type Foo <` 처럼 점 없는 이름 뒤에 공백을 두고 타입 인자를 열다 만 것은 tsc 가 거절하고 Rust 판은 받는다(실측. 7차 리뷰 19번을 고치며 찾았다. 공백 뒤의 `<` 를 늘 타입으로 이으면 `@type number <5 이면` 같은 설명을 거절하게 된다).
-- `@param a {...}` 처럼 이름 뒤에 ASCII 가 아닌 공백을 둔 타입은 tsc 가 읽지 않는데 Rust 판은 읽는다(실측. 더 엄격한 쪽).
-- `@type Foo\n * .Bar <` 와 `@type Foo .. x` 는 tsc 가 거절하고 Rust 판은 받는다(실측. 8차 리뷰 6번을 고치며 찾았다. 앞의 것은 `@type Foo <` 와 같은 까닭이다).
-- `@type Foo ·Bar` 처럼 타입 뒤의 첫 글자가 tsc 의 스캐너가 모르는 글자인 것, `@type Foo.1 . x`, `@type import('m') . x |`, `@type Foo. <T>`(Rust 만 막는다), `@type void. x |`(Rust 만 막는다), `@type Foo.Bar => x`(Rust 만 막는다)는 맞지 않는다(실측. 9차 리뷰를 고치며 찾았다).
-- `@extends`, `@augments`, `@implements` 의 첫 이름에 `-` 나 `\u` 이스케이프가 있으면 tsc 는 그것까지 이름으로 읽고 Rust 판은 그 앞에서 이름을 끝낸다. `@extends Foo-bar.` 와 `@extends Foo<T` 는 tsc 가 거절하고 Rust 판은 받는다(실측. 10차 리뷰 10번. 고치지 않았다. 하이픈을 이름에 넣으면 tsc 가 받는 `@extends Foo-bar` 를 oxc 가 거절하게 되어, 이름을 바꿔 넘기는 흉내가 하나 더 필요하다).
-- 태그와 타입의 구조를 손으로 읽으므로 tsc 와 어긋나는 모양이 더 있다. 조각을 아무렇게나 이은 중괄호 없는 타입 8000개에서는(씨앗 1) tsc 가 진단을 낸 4694개 가운데 345개를 놓치고, tsc 는 받는 1021개를 막는다(실측. 앞 판은 666개와 1394개). 사람이 적은 주석에서의 수는 다르다. JS 라이브러리 말뭉치 12,113개 파일에서 9차 리뷰 앞뒤로 판정이 바뀐 파일은 없다(실측).
-
-JSDoc 전용 표기를 정규화해 oxc 에 넘기는 것까지 할지는 열린 결정이다(12절).
+2026-12-22 의 결정(7.3절)으로 대체됐다. JSDoc 의 의존, JSDoc 안의 빈 catch, JSDoc 타입의 문법 오류는 TypeScript 컴파일러가 읽은 그대로다. `badjsdoc.jsx` 의 A12(사용자 결정 3)도 tsc 의 진단이다. 손으로 쓴 JSDoc 읽기(`jsdoc.rs`, `raw_scan.rs`)와 그 규칙, 한도(주석 32 KiB), 말뭉치 수치는 지웠다. 그 기록은 커밋 `217105e` 의 이 절과 부록 F~M 에 있다.
 
 ### 7.5 깊게 중첩된 입력 (실측)
 
@@ -843,7 +718,7 @@ Rust 는 스택 넘침을 잡지 못한다. 초판의 대책은 "런처가 비�
 
 설계이고, 전부 구현했다.
 
-1. **괄호 한도.** 파서에 넘기기 전에 괄호 깊이를 센다. 한도를 넘으면 그 줄에 A12 를 낸다("괄호가 N겹 넘게 중첩돼 해석하지 않는다"). 정상적인 거절이고 프로세스는 계속 돈다. 한도는 Python 200(CPython 과 같다), TypeScript 와 JavaScript 는 1,000 이다.
+1. **괄호 한도(Python).** 파서에 넘기기 전에 괄호 깊이를 센다. 한도를 넘으면 그 줄에 A12 를 낸다("괄호가 N겹 넘게 중첩돼 해석하지 않는다"). 정상적인 거절이고 프로세스는 계속 돈다. 한도는 200 이다(CPython 과 같다). TypeScript 와 JavaScript 에는 한도가 없다. node 가 읽고(7.3절), 깊은 입력에서는 node 가 `RangeError: Maximum call stack size exceeded` 로 끝난다. bcode 는 죽지 않고 그 파일을 검사하지 못했다고 알린다.
 2. **스택 1 GiB 스레드.** `bcode check` 는 검사 전체를 스택을 1 GiB 로 정한 스레드에서 돌린다(`structure-infrastructure` 의 `on_parser_stack`). 예약만 하고 쓴 만큼만 실제 메모리가 든다(추정. Linux 의 엄격한 overcommit 설정에서는 스레드를 만들지 못할 수 있다. 그때는 오류를 쓰고 1 로 끝난다. 통과하지 않는다).
 3. **패닉은 A12.** release 프로필에서 `panic = "abort"` 를 뺐다. `SyntaxPort` 의 구현이 파서를 부르는 자리를 `catch_unwind` 로 싸서 파서의 패닉을 그 파일의 A12 로 바꾼다. 다른 파일의 결과는 남는다.
 4. **그래도 죽는 경우.** 1 GiB 를 넘기는 입력(수 MB 짜리 사슬)이 있으면 프로세스가 죽는다. 훅에서는 막지 못하는 오류가 되어 그 편집에 대한 알림이 가지 않는다. CI 는 0 이 아닌 종료 코드를 실패로 보므로 병합은 막힌다. 이 남은 구멍을 프로세스 분리로 막을지는 열린 결정이다(12절).
@@ -851,14 +726,7 @@ Rust 는 스택 넘침을 잡지 못한다. 초판의 대책은 "런처가 비�
 **문자열과 주석 속의 괄호는 세지 않는다(2차 리뷰 12번).** 시제품은 글자만 보고 세어서, 문자열 속의 닫는 괄호가 실제 중첩을 상쇄했다. TypeScript 에서 `(")" + ` 를 되풀이하면 구문 트리는 깊어지는데 센 깊이는 1을 넘지 않았다. 언어마다 다르게 고쳤다.
 
 - **Python 은 파서와 같은 렉서로 센다.** `ruff_python_parser::lexer::lex` 가 공개돼 있다. 파서를 부르기 전에 토큰만 뽑아 여는 괄호와 닫는 괄호 토큰으로 깊이를 센다. 문자열, 주석, f-string 의 글자는 괄호 토큰이 아니고, f-string 의 식 안에 있는 괄호는 토큰이므로 센다. 파서가 보는 것과 같은 토큰이므로 어긋날 수 없다. 같은 자리에서 들여쓰기도 100단을 한도로 센다. 두 한도 모두 CPython 토크나이저의 값이다(`too many nested parentheses`, `too many levels of indentation`). 렉서는 재귀하지 않는다. 테스트 `brackets_inside_strings_and_comments_do_not_cancel_real_nesting` 이 `(')' + ` 400번, 줄마다 `( # )` 400번, f-string 의 식 안 300겹이 거절되고 문자열 속 여는 괄호 5,000개는 통과하는 것을 확인한다.
-- **TypeScript 와 JavaScript 는 직접 훑는다.** oxc 는 렉서를 공개하지 않는다(`benchmarking` 기능으로만 열리고, 정규식과 JSX 는 파서가 문맥을 알려 줘야 가른다). `js_depth.rs` 가 문자열, 템플릿 리터럴(`${}` 안은 코드로 세고 닫히면 글로 돌아간다), 한 줄 주석, 블록 주석, 정규식 리터럴을 건너뛰며 괄호를 센다. 테스트 `closers_inside_strings_comments_templates_and_regexes_do_not_cancel_nesting` 이 리뷰의 입력과 그 변형 일곱 가지가 거절되는 것을 확인한다.
-
-TypeScript 쪽에는 남는 한계가 둘 있고 숨기지 않는다. 둘 다 훑기가 실제보다 얕게 셀 수 있는 자리다.
-
-- `/` 가 나눗셈인지 정규식인지는 앞 토큰으로 추정한다. 식이 올 자리(연산자, 여는 괄호, `return` 같은 낱말 뒤)면 정규식, 값 뒤면 나눗셈이다. `)` 와 `}` 뒤는 나눗셈으로 본다. `if (x) /"/.test(y)` 처럼 그 뒤에 정규식이 오고 그 안에 따옴표가 있으면 그 줄의 끝까지 문자열 판정이 뒤집힌다(문자열은 줄을 넘지 못하므로 다음 줄에서 돌아온다).
-- JSX 의 글(`<p>:)</p>`)에 적힌 괄호와 따옴표는 코드로 센다. JSX 인지는 구문을 해석해야 안다.
-
-이 두 자리를 일부러 써서 한도를 피한 파일은 그대로 oxc 에 간다. 그때 일어나는 일은 위 표가 말한다. 스택 1 GiB 에서는 괄호 200,000겹에도 죽지 않고 시간이 걸린다(100,000겹에 6초). 훅은 Claude Code 의 훅 제한 시간에 걸리고 CI 는 작업 제한 시간에 걸린다. 통과로 끝나지는 않는다. 덧붙여, 괄호 글자(여는 것)가 통틀어 N개인 파일은 어떻게 읽어도 N겹보다 깊을 수 없다. 여는 괄호 글자가 20,000개보다 적은 파일은 한도를 어떻게 피해도 해석이 0.3초 안에 끝난다(위 표의 20,000겹 0.26초에서). 완전히 막으려면 oxc 가 깊이 한도를 받거나 구문 해석을 자식 프로세스로 떼어 시간을 재야 한다. 뒤쪽은 열린 결정 4다.
+- **TypeScript 와 JavaScript 는 세지 않는다.** 앞 판은 `js_depth.rs` 로 직접 훑어 1,000겹에서 거절했다. 2026-12-22 에 지웠다. 위 표의 TypeScript 줄은 oxc 로 읽던 때의 기록이다.
 
 **개발 빌드에서도 의존 crate 는 최적화한다.** `[profile.dev.package."*"] opt-level = 3`. 최적화하지 않은 파서는 스택을 훨씬 많이 써서 1 GiB 에서도 `not` 백만 겹에 죽는다(실측. 이 설정 전에 테스트가 SIGABRT 로 끝났다). 테스트가 배포판의 동작을 말하게 하려는 설정이다.
 
@@ -867,9 +735,8 @@ TypeScript 쪽에는 남는 한계가 둘 있고 숨기지 않는다. 둘 다 �
 | 입력 | 결과 |
 |---|---|
 | Python `(((…)))` 200,000겹과 위반이 있는 다른 파일 | 종료 코드 1. `deep.py:1` 에 A12 "괄호가 200겹 넘게". 다른 파일의 A08 도 보고되고 "위반 2건" |
-| TypeScript `(((…)))` 200,000겹 | 종료 코드 1. `deep.ts:1` 에 A12 "괄호가 1000겹 넘게" |
+| TypeScript `(((…)))` 200,000겹과 위반이 있는 다른 파일들 | 종료 코드 1. "일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: …RangeError…". 다른 파일의 위반 다섯 건도 보고된다. Python 판의 출력과 같다(`cli:file-that-crashes-the-compiler`) |
 | Python `not` 백만 겹 | 종료 코드 0. 죽지 않는다 |
-| TypeScript `!` 백만 겹 | 종료 코드 0. 죽지 않는다 |
 
 guard 훅은 소스를 해석하지 않는다. 경로와 명령 문자열만 본다. 이 절의 위험은 `post-edit`, `post-bash`, `check` 에만 있다.
 
@@ -890,10 +757,12 @@ guard 훅은 소스를 해석하지 않는다. 경로와 명령 문자열만 본
 
 구조 검사를 옮긴 뒤의 `bcode`(`check` 만 있다. `toml`, `regex`, 유니코드 정규화, `lexopt` 가 더해졌다)는 같은 프로필, 같은 장비에서 4,392,560 바이트다(실측. `cargo build --release -p bcode`, 의존을 미리 빌드한 상태에서 17초). 시제품의 권고 조합보다 1.5 MB 크다. guard, scaffold, 훅을 더하면 `serde_json` 만큼 더 커진다(재지 않았다).
 
+세 컨텍스트를 모두 넣고 oxc 를 뺀 지금의 `bcode` 는 3,833,024바이트다(실측. 2026-12-22. oxc 가 있던 커밋 `217105e` 는 4,781,776바이트). 위 표의 ts-oxc 줄은 지금 쓰지 않는 조합의 기록이다.
+
 ### 7.7 권고
 
 - Python 은 `ruff_python_parser`(crates.io, 버전 고정). 세 후보 중 유일하게 대상 버전을 지정할 수 있고 표준 라이브러리 2,051개 중 2,050개가 기준과 같았다.
-- TypeScript 는 `oxc_parser` 와 직접 쓴 JSDoc 파서. fixture 29개가 전부 같다.
+- TypeScript 와 JavaScript 는 파서 crate 를 쓰지 않는다. `node` 와 `typescript` 패키지로 읽는다(7.3절. 2026-12-22 의 사용자 결정). 앞의 권고는 `oxc_parser` 와 직접 쓴 JSDoc 파서였다.
 - `Cargo.toml` 은 `toml` crate, Swift 와 Kotlin 은 지금의 줄 기반 판정을 `regex` 로 그대로 옮겼다. 23개 fixture 에서 두 판의 `check` 출력을 통째로 비교하면 20개가 글자까지 같고, 나머지 3개(`python_edge`, `python_old`, `typescript_edge`)는 A12 상세의 꼬리(파서가 붙인 영어 문장)만 다르다(실측). 9.2절이 정한 정규화 대상이다.
 - `toml` crate 1.2 는 TOML 1.1 을 읽는다. Python 의 `tomllib` 은 1.0 이다. 1.1 에서만 되는 문법(줄을 넘는 인라인 표, 인라인 표의 끝 쉼표, `\e`, `\xHH`)을 쓴 `archcheck.toml` 이나 `Cargo.toml` 은 Python 판에서 오류이고 Rust 판에서 읽힌다(문서 확인. 실행해 보지 않았다). 9.3절의 `toml-newer` 다.
 
@@ -1052,7 +921,7 @@ Windows 에서 더 할 일이다.
 | 서비스 레포의 CI | 배포 태그를 checkout 한 트리의 바이너리 | `.blueprint/bin/bcode check`. 지금도 `harness_ref` 태그를 `.blueprint` 에 checkout 한다. 그 트리에 `bin/` 이 있으므로 내려받는 단계가 없다 |
 | 사람이 터미널에서 | Release 의 바이너리를 받아 PATH 에 둔 것 | `bcode check`. 설치 문서에 대상별 받는 명령과 `gh attestation verify` 를 적는다 |
 
-`templates/arch.yml` 에서 `setup-python`, `setup-node`, `npm ci` 가 없어진다. CI 는 checkout 한 바이너리에 `gh attestation verify` 를 한 번 돌린 뒤 실행한다.
+`templates/arch.yml` 에서 `setup-python` 이 없어진다. `setup-node` 와 `npm ci`(TypeScript, JavaScript 파일이 있는 서비스에서만 돈다)는 남는다. Rust 판도 그 서비스에서는 node 와 `typescript` 패키지를 쓴다(7.3절). CI 는 checkout 한 바이너리에 `gh attestation verify` 를 한 번 돌린 뒤 실행한다.
 
 `bin/` 을 두면 claude.ai 와 Cowork 는 이 플러그인을 설치하지 않는다(문서 확인). 훅과 바이너리로 동작하는 플러그인이라 그 두 곳에서는 어차피 지금 방식으로도 돌지 않을 것으로 본다(추정). 폴더 이름을 `bin/` 이 아닌 것으로 바꾸면 설치는 되지만 Bash 도구의 PATH 에서 빠진다. 열린 결정이다(12절).
 
@@ -1062,9 +931,9 @@ Windows 에서 더 할 일이다.
 
 | 층 | 무엇을 비교하나 | 도구 | 상태 |
 |---|---|---|---|
-| 1. 파서 | 파일별 import 목록, 오류 줄, 빈 catch | `parity/compare.py` 와 `parity/stdlib_expected.toml`. JSDoc 의 의존은 `parity/fuzz_jsdoc.py` 가 무작위 주석으로 더 본다(7.4절) | 있음. 새 구현을 부른다 |
+| 1. 파서 | Python 파일별 import 목록, 오류 줄. TypeScript 는 두 판이 같은 컴파일러를 돌리므로 여기서 보지 않는다(7.3절) | `parity/compare.py` 와 `parity/stdlib_expected.toml` | 있음. 새 구현을 부른다 |
 | 2. fixture 기대값 | `tests/fixtures/*/expect.toml` 의 (규칙, 파일, 줄) 집합과 A11 문구 | `cargo test` 가 같은 `expect.toml` 을 읽음(`structure-infrastructure` 의 `tests/fixtures.rs`) | 있음. 23개 통과 |
-| 3. CLI 와 훅의 출력 | 종료 코드, stdout, stderr | `parity/diff_cli.py` 와 `parity/expected_diffs.toml` | 있음. macOS 에서 259개 시나리오에 예외 밖의 차이 0건(미승인 예외로 설명되는 것 8개) |
+| 3. CLI 와 훅의 출력 | 종료 코드, stdout, stderr | `parity/diff_cli.py` 와 `parity/expected_diffs.toml` | 있음. macOS 에서 281개 시나리오에 예외 밖의 차이 0건(미승인 예외로 설명되는 것 6개) |
 | 4. 실제 서비스 레포 | 3층과 같은 비교를 팀 레포에서 | `parity/diff_cli.py <레포>` | 도구는 있다. 팀 레포에서는 돌리지 않았다 |
 
 `expect.toml` 은 하나만 둔다. 두 판이 같은 파일을 읽는다. `badjsdoc.jsx` 의 A12 를 지우지 않으므로(사용자 결정 3) 기대값을 고치지 않고 Python 테스트가 그대로 통과한다. 초판은 그 줄을 지우라고 권하면서 Python 테스트의 무변경 통과도 요구해 서로 맞지 않았다(지적 18).
@@ -1076,7 +945,7 @@ Windows 에서 더 할 일이다.
 - stderr 는 기록으로 쪼갠다. 위반 하나가 기록 하나다(규칙, 파일, 줄, 상세). 맺음 줄("위반 N건", "일부 파일을 검사하지 못했다", 훅의 안내 줄)도 기록이다. 비교는 기록의 집합끼리 한다.
 - 비교기에 넣는 정규화는 셋뿐이고 셋 다 규칙으로 고정한다. 파일마다 예외를 두지 않는다.
   - 훅의 위반 순서. 두 판 모두 훅에서는 찾은 순서로 낸다. 레포 전체를 훑을 때의 파일 순서가 다를 수 있어(Python 판은 `rglob` 순서, Rust 판은 경로 순) 훅 시나리오는 순서를 보지 않는다. CLI 는 두 판 다 정렬하므로 순서까지 본다.
-  - 다른 도구가 지은 문장이 붙는 꼬리. `tomllib`, `ast`, tsc, 운영체제의 오류 문장 대신 `toml`, ruff, oxc, Rust 표준 라이브러리의 문장이 붙는다. 앞부분의 한국어 문구까지만 비교한다. 대상은 `diff_cli.py` 의 `VIOLATION_TAILS`(A11, A12 의 "구문을 해석하지 못했다: ", "파일을 읽을 수 없다: ", "Cargo.toml 을 읽을 수 없다: ", "archcheck.toml 를 읽을 수 없다: ")와 `LINE_TAILS`(`new_service` 의 파일 오류 문구 셋)에 적은 것이 전부다. "일부 파일을 검사하지 못했다" 줄은 자르지 않는다(4차 리뷰 14번). 그 뒤에는 어느 파일을 왜 검사하지 못했는지와 사용자에게 알리라는 말이 있고, 둘 다 bcode 가 지은 문장이다. 지금의 시나리오에는 이 줄이 나오는 것이 없다.
+  - 다른 도구가 지은 문장이 붙는 꼬리. `tomllib`, `ast`, 운영체제의 오류 문장 대신 `toml`, ruff, Rust 표준 라이브러리의 문장이 붙는다. 앞부분의 한국어 문구까지만 비교한다. TypeScript, JavaScript 파일의 "구문을 해석하지 못했다"는 자르지 않는다. 두 판이 같은 컴파일러의 문장을 옮기므로 글자까지 같아야 한다. 대상은 `diff_cli.py` 의 `VIOLATION_TAILS`(A11, A12 의 "구문을 해석하지 못했다: ", "파일을 읽을 수 없다: ", "Cargo.toml 을 읽을 수 없다: ", "archcheck.toml 를 읽을 수 없다: ")와 `LINE_TAILS`(`new_service` 의 파일 오류 문구 셋)에 적은 것이 전부다. "일부 파일을 검사하지 못했다" 줄은 자르지 않는다(4차 리뷰 14번). 그 뒤에는 어느 파일을 왜 검사하지 못했는지와 사용자에게 알리라는 말이 있고, 둘 다 bcode 가 지은 문장이다. 지금의 시나리오에는 이 줄이 나오는 것이 없다.
   - `new-service` 의 임시 폴더 경로. 이 명령은 파일을 만들므로 판마다 다른 폴더에서 돌리고, 출력에 든 그 경로를 `<DIR>` 로 바꾼다. 만든 파일은 경로와 sha256 을, 폴더와 링크는 경로와 종류를 기록으로 더한다(폴더를 빼면 되돌리기가 남긴 빈 폴더의 차이가 가려진다). 결과를 훑다 읽지 못한 폴더나 파일이 있으면 비교하지 않고 2 로 끝난다(4차 리뷰 16번). 명령을 두 번 돌리는 시나리오는 마지막 실행의 종료 코드만 `Result` 에 남으므로, 그 앞 실행의 종료 코드를 기록으로 남겨 견준다(4차 리뷰 15번).
 - 비교할 시나리오가 하나도 없거나 폴더를 읽지 못하면 실패다(종료 코드 2). 시나리오 수의 하한을 CI 에 적는다(`--min-scenarios 240`. macOS 에서 267개(10차 리뷰 뒤 실측), Linux 에서는 대소문자와 정규화를 구분하지 않는 볼륨의 두 시나리오가 빠져 265개로 본다. Linux 의 수는 추정이고 CI 가 확인한다). 1층 비교기에서 고친 것과 같은 규칙이다.
 - 위반의 둘째, 셋째 줄(규칙, 고치는 법)은 열쇠에 넣지 않고 따로 견준다. 같은 열쇠의 기록에서 이 두 줄이 다르면 예외로 받을 수 없는 차이다.
@@ -1084,7 +953,7 @@ Windows 에서 더 할 일이다.
 - 비교기의 판정은 `tests/test_diff_cli.py` 가 두 판을 돌리지 않고 확인한다(승인 형식, 미승인 집계, 자르지 않는 줄, 단계별 종료 코드, 읽지 못한 폴더).
 - 손으로 고른 시나리오 밖은 `parity/fuzz_guard.py` 가 본다. 보호 경로, 연산자, 따옴표, `#`, 경로 조각을 무작위로 이어 붙인 Bash 명령을 두 판의 guard 에 넣고, Python 판이 막는데 Rust 판이 놓친 명령이 하나라도 있으면 실패한다. 씨앗 셋에 2000개씩 6000개에서 놓침 0건이다(실측). Rust 만 막는 명령(582개)은 실패가 아니다. 5차 리뷰 뒤에 낱말 목록에 빈 따옴표, U+001C, U+001F, U+00A0, heredoc 을 더했다. 리뷰가 찾은 두 명령은 그 글자들이 목록에 없어 이 스크립트가 보지 못한 것이었다.
 
-`tests/test_hooks.py` 와 `CliTest` 를 실행 명령만 바꿔 Rust 판에 돌린다는 초판의 계획은 버린다(지적 19). `CliTest` 에는 Node 가 없을 때 "검사하지 못했다"가 나와야 한다는 단언이 있다. Rust 판은 Node 없이 검사하는 것이 목표다. 그 테스트는 Python 전용으로 두고, Rust 판에는 "Node 가 없는 PATH 에서 TypeScript 의 import 위반을 잡는다"는 테스트를 새로 쓴다.
+`tests/test_hooks.py` 와 `CliTest` 를 실행 명령만 바꿔 Rust 판에 돌린다는 초판의 계획은 버린다(지적 19). 대응하는 Rust 테스트를 따로 둔다(`design/test-mapping.md`). `CliTest` 의 "Node 가 없으면 검사하지 못했다가 나온다"는 단언은 2026-12-22 뒤로 Rust 판에도 그대로 맞는다(`without_node_placement_is_still_checked_and_the_gap_is_reported`).
 
 ### 9.3 예외 형식
 
@@ -1133,29 +1002,18 @@ because = ["py-version-strict"]             # 이 시나리오의 [[diff]] 분�
 | `python-crash-to-a12` | Python 판이 예외로 죽던 입력이 A12 나 A11 이 된다(해석 중의 `ValueError`, `path` 없는 루트, 문자열이 아닌 `contexts`) | 종료 코드와 기록이 다름 | 6절, 4.3절 |
 | `py-version-range` | `python` 이 3.7~3.15 밖이면 A11. Python 판은 받는다 | Rust 만 A11 | 7.2절 |
 | `toml-newer` | TOML 1.1 문법을 쓴 설정이나 `Cargo.toml` 을 Rust 판만 읽는다. Python 3.11~3.14 의 `tomllib` 은 TOML 1.0 이고 3.15 는 1.1 을 읽는다(실측. 3.15.0 이 인라인 표의 끝 쉼표를 받는다). 동등성 비교는 3.15.0 을 고정하므로 이 분류는 비교에 나오지 않는다. 3.14 이하에서는 Python 판이 그런 설정을 깨진 것으로 보고 guard 가 모든 편집을 A09 로 막았다. Rust 판은 설정을 읽으므로 `generated` 에 걸리는 파일만 막는다(4차 리뷰 4번, 기각. 부록 E) | Python 만 A11, A12, A09 | 7.7절 |
-| `depth-limit` | 괄호 한도를 넘는 파일의 A12. Python 은 CPython 과 같은 한도(200겹, 들여쓰기 100단)라 줄이 같고 문구만 다르다. TypeScript 는 Python 판이 Node 의 스택 넘침으로 "검사하지 못했다"를 내던 입력이다 | 바뀜 | 7.5절 |
-| `jsdoc-wider` | 선언에 붙지 않은 `/**` 주석에서도 Rust 만 의존이나 문법 오류를 본다 | Rust 만 위반 | 7.4절 |
-| `jsdoc-superset` | JSDoc 의 의존은 주석에서 낱말 `import`, `export`, `require` 가 처음 나온 뒤의 문자열 리터럴 전부다. 설명 글, `@example`, 내보내는 이름, 템플릿 타입을 닫는 백틱 뒤의 글도 의존이다. `@example` 의 `catch (e) {}` 도 L01 이다 | Rust 만 위반 | 7.4절, 열린 결정 18 |
-| `jsdoc-catch` | JSDoc 안의 빈 catch 는 `catch [(...)] {}` 꼴만 읽는다. tsc 가 본문을 빈 것으로 읽는 깨진 catch(`{` 가 빠진 것, 본문이 문장으로 시작하지 않는 것)는 놓친다. fixture 와 시나리오에는 없고 `fuzz_jsdoc.py` 가 수를 센다 | Python 만 L01 | 7.4절, 열린 결정 18 |
-| `jsdoc-once` | JSDoc 하나의 의존은 한 번 읽는다. tsc 는 같은 주석을 같은 자리에서 시작하는 노드마다 붙이고(`x => 0;` 앞의 주석은 문장, 화살표 함수, 매개변수의 셋) Python 판은 붙은 수만큼 같은 위반을 되풀이해 냈다. 막는 파일과 줄은 같고 건수만 다르다 | Python 만 같은 위반을 더 | 부록 J 9번 |
-| `surrogate-refused` | 모듈 이름일 수 있는 문자열에 짝 없는 서로게이트가 있으면 다른 글자로 바꿔 읽지 않고 그 파일을 A12 로 알린다. Python 판은 그 값으로 규칙을 판정했다 | Python 만 A08 등, Rust 만 A12 | 7.4절 |
-| `escaped-name-refused` | 코드 본문에서 이름을 이스케이프로 적은 파일은 읽지 않고 A12 로 알린다. Python 판은 tsc 가 읽은 대로 일부를 막고 일부를 통과시켰다 | Rust 만 A12, Python 만 그 파일의 다른 위반 | 7.3절 |
-| `jsdoc-too-long` | JavaScript 파일의 JSDoc 주석 하나가 32 KiB 를 넘고 태그가 있으면 타입 식의 문법을 읽지 않고 A12 로 알린다 | Rust 만 A12 | 7.4절 |
-| `text-superset` | 코드의 의존과 빈 catch 는 구문 트리에서 읽은 것에 파일 원문에서 찾은 것을 더한다. 원문에서는 모듈 이름 앞의 글만 보므로 줄 처음이 아닌 주석과 문자열 안에 적힌 import, require, 빈 catch 도 읽는다 | Rust 만 위반 | 7.3절, 열린 결정 18 |
-| `jsdoc-semantic` | tsc 의 JSDoc 의미 진단을 내지 않는다. 문법 검사가 최선 노력이라 tsc 가 거절하는 깨진 타입을 받는 경우도 여기에 든다 | Python 만 A12 | 7.4절 |
-| `oxc-stricter` | `.js` 안의 TypeScript 문법, 최상위 `return` 등 | Rust 만 A12 | 7.3절 |
-| `oxc-looser` | `.js` 의 `08`, `import source`. 12차 뒤로 tsc 만 문법 오류로 읽는 `/` 도 든다(`if (x) let⏎y⏎/ 2`. tsc 는 정규식의 시작으로, oxc 는 나눗셈으로 읽는다. 시나리오 `cli:syntax-error-only-tsc-reports`) | Python 만 A12 | 7.3절 |
+| `depth-limit` | 괄호 한도를 넘는 파일의 A12. Python 은 CPython 과 같은 한도(200겹, 들여쓰기 100단)라 줄이 같고 문구만 다르다. TypeScript 에는 이 차이가 없다. 두 판 모두 node 가 죽어 "검사하지 못했다"를 낸다 | 바뀜 | 7.5절 |
+| `surrogate-refused` | TypeScript 의 모듈 이름에 짝 없는 서로게이트가 있으면 Rust 판은 그 파일의 결과를 옮기지 못해 A12 로 알린다. Rust 의 문자열이 그 값을 담지 못한다. Python 판은 그 값으로 규칙을 판정했다 | Python 만 A08 등, Rust 만 A12 | 7.3절 |
 | `stdlib-table` | 표준 라이브러리 표가 바이너리에 고정된다 | 바뀜 | 4.3절 |
-| `no-node-needed` | Node 나 `typescript` 가 없어도 TypeScript 를 검사한다 | Python 만 "검사하지 못했다" | 목표 1 |
 | `shell-comment` | guard 가 셸 명령의 `#` 를 낱말 처음에서만 주석으로 본다. shlex 가 `#` 뒤를 버려 놓치던 낱말을 본다 | Rust 만 A10 | 4.5절 |
 | `shell-operator` | guard 가 셸 낱말을 따옴표 밖의 연산자에서 끝낸다. `true;cat<.claude/settings.json` 의 경로가 낱말로 드러난다 | Rust 만 A10 | 4.5절 |
 | `guard-path-spelling` | guard 가 셸 낱말의 경로 표기를 정리한 꼴로도 판정한다(`.claude/./settings.json`) | Rust 만 A10 | 4.5절 |
 | `guard-case-fold` | guard 의 패턴 일치가 어느 운영체제에서나 대소문자를 접은 것과 구분자를 한쪽으로 모은 것(`\` 를 `/` 로, `/` 를 `\` 로)도 본다 | Rust 만 A10, A09 | 4.5절, 열린 결정 11 |
 | `git-names-exact` | post-bash 가 git 의 변경 목록을 `-z` 로 읽고 설정 폴더 기준으로 붙인다 | Rust 만 위반 | 5절 |
 
-"Python 만 A12" 인 분류(`jsdoc-semantic`, `oxc-looser`, `toml-newer`, 그리고 7.2절의 CPython 전용 거절)는 Rust 판이 느슨해지는 쪽이다. 승인할 때 그 파일의 import 를 Rust 판이 읽었는지 기록으로 함께 확인한다.
+"Python 만 A12" 인 분류(`toml-newer`, 그리고 7.2절의 CPython 전용 거절)는 Rust 판이 느슨해지는 쪽이다. 승인할 때 그 파일의 import 를 Rust 판이 읽었는지 기록으로 함께 확인한다.
 
-**지금의 `expected_diffs.toml`(실측, macOS).** 11차 리뷰 뒤의 수는 이렇다. 270개 시나리오 가운데 255개는 두 판이 같고, 차이가 있는 것은 열다섯이며, `[[diff]]` 서른넷과 `[[exit]]` 여덟, 열세 분류다. 11차 뒤에 시나리오 셋(`cli:slash-read-by-context`, `cli:html-comment`, `cli:name-letter-tsc-does-not-know`)과 `[[diff]]` 넷이 늘었다. 앞의 두 시나리오에서 Python 만 내는 A08 하나와 Rust 만 내는 A12 하나씩이다(부록 L). 셋째 시나리오는 두 판이 같다. 아래는 10차 리뷰 뒤에 적은 것이다. 267개 시나리오 가운데 254개는 두 판이 같다. fixture 의 check 전체와 파일별 실행에는 차이가 없다(꼬리 정규화 뒤). 차이가 있는 것은 열셋이고 전부 일부러 다르게 한 자리를 보이려고 넣은 시나리오다. `cli:jsdoc-import-outside-a-type` 과 `cli:jsdoc-string-that-is-not-a-module`(`jsdoc-superset`), `cli:jsdoc-empty-catch`(`jsdoc-catch` 와 `jsdoc-superset`), `hook:guard:bash-hash-inside-word`(`shell-comment`), `hook:guard:bash-upper-case-name`(`guard-case-fold`), `hook:guard:bash-operator-glued-to-path`(`shell-operator`), `hook:guard:bash-dot-segment-in-path`(`guard-path-spelling`), `hook:post-bash:untracked-name-git-would-quote`(`git-names-exact`), `cli:unpaired-surrogate-in-a-module-name`(`surrogate-refused`), `cli:jsdoc-on-several-nodes`(`jsdoc-once`), `cli:require-written-with-escapes` 와 `cli:name-written-with-escapes`(`escaped-name-refused`), `cli:jsdoc-comment-past-the-limit`(`jsdoc-too-long`). `[[diff]]` 서른과 `[[exit]]` 여덟이다. 10차 리뷰 뒤에 `[[diff]]` 가 여섯, `[[exit]]` 가 둘 늘었다. 이스케이프로 적은 이름의 넷(Python 만 내는 A08 하나, Rust 만 내는 A12 둘과 "위반 1건" 줄)과 주석 길이 한도의 둘(Rust 만 내는 A12 와 "위반 1건" 줄)이다(부록 K). 9차 리뷰 뒤에 `[[diff]]` 가 넷 늘었다. 전부 `cli:jsdoc-on-several-nodes` 의 것이다. Python 판이 같은 A08 을 세 번 내고 Rust 판이 한 번 내서, Python 만 내는 A08 둘과 "위반 3건", "위반 1건" 줄이다(부록 J 9번). 같은 때 넣은 `cli:require-written-with-escapes` 는 그때는 두 판이 같았고 10차 뒤에 달라졌다. 8차 리뷰 뒤에 `[[diff]]` 가 넷 늘었다. 모듈 이름에 `\u` 를 적은 두 줄의 닫는 따옴표 뒤 글이 Rust 만 A08 이 된 것 둘(`jsdoc-superset`. fixture 에서 시나리오로 옮겼다)과 짝 없는 서로게이트의 둘(`surrogate-refused`)이다. 7차 리뷰 뒤에 `[[diff]]` 가 일곱 늘었다. JSDoc 의 의존을 자리와 상관없이 읽으면서 내보내는 이름(`a-b`)과 템플릿 타입을 닫는 백틱 뒤의 글(`} `)이 Rust 판에서만 A08 이 되었고, 그 입력을 두 판이 같아야 하는 fixture 에서 빼 새 시나리오로 옮겼다(A08 셋과 "위반 N건" 줄 둘). 빈 catch 는 Python 판만 막는 깨진 catch 하나(`jsdoc-catch`. Rust 판이 덜 막는 유일한 예외다)와 Rust 판만 막는 `@example` 의 빈 catch 하나를 시나리오로 두었다. 열한 분류는 이 절의 처음 목록에 없던 것이고 사용자가 승인하지 않았다. `approved` 가 전부 `false` 이고 승인할 수 있는 사람을 적은 CODEOWNERS 도 기준 브랜치에 아직 없다. `diff_cli.py --unapproved` 는 24건을 세고 1 로 끝난다(실측). 처음 목록의 열세 분류는 fixture 와 훅 시나리오에서 하나도 나오지 않았다. 그 분류들이 실제로 나오는지는 4층 비교가 본다. 3차와 5차 리뷰에서 고친 입력(JSDoc 다섯 모양, 다음 줄의 타입, 기본값 있는 매개변수, CR 만 쓰는 Kotlin 과 Swift, 들여쓰기 100단, 중첩 템플릿과 U+2028 뒤의 줄 머리 별표, 마지막 점, 이름 다음 줄의 타입)은 fixture 로 넣어 두 판이 같은 위반을 내는지 이 비교가 본다.
+**지금의 `expected_diffs.toml`(실측, macOS. 2026-12-22).** 281개 시나리오 가운데 275개는 두 판이 같다. fixture 의 check 전체와 파일별 실행에는 차이가 없다. 차이가 있는 것은 여섯이고 전부 일부러 다르게 한 자리다. `hook:guard:bash-hash-inside-word`(`shell-comment`), `hook:guard:bash-upper-case-name`(`guard-case-fold`), `hook:guard:bash-operator-glued-to-path`(`shell-operator`), `hook:guard:bash-dot-segment-in-path`(`guard-path-spelling`), `hook:post-bash:untracked-name-git-would-quote`(`git-names-exact`), `cli:unpaired-surrogate-in-a-module-name`(`surrogate-refused`). `[[diff]]` 여덟과 `[[exit]]` 다섯, 여섯 분류다. `approved` 가 전부 `false` 이고 `diff_cli.py --unapproved` 는 8건을 세고 1 로 끝난다. TypeScript 를 컴파일러로 읽기 전(12차 리뷰 뒤)에는 `[[diff]]` 서른다섯, `[[exit]]` 열, 열세 분류였다. 그때 TypeScript 읽기를 보려고 넣은 시나리오 열여덟은 지우지 않았다. 짝 없는 서로게이트 하나를 빼고는 두 판이 같아야 하는 시나리오로 남아 회귀를 막는다. node 가 없는 장비의 셋(`cli:typescript-without-node`, `cli:typescript-file-without-node`, `hook:post-edit:typescript-without-node`)과 컴파일러가 죽는 파일(`cli:file-that-crashes-the-compiler`)을 더했다. 이 절 처음 목록의 나머지 분류는 fixture 와 훅 시나리오에서 하나도 나오지 않았다. 그 분류들이 실제로 나오는지는 4층 비교가 본다.
 
 ## 10. 그대로 옮길 계약
 
@@ -1208,7 +1066,7 @@ because = ["py-version-strict"]             # 이 시나리오의 [[diff]] 분�
 - 완료 조건.
   - `cargo test` 가 23개 fixture 의 `expect.toml` 을 읽어 전부 통과한다. 예외 항목이 없다.
   - `tests/test_hooks.py` 와 `tests/test_new_service.py` 의 시나리오마다 대응하는 Rust 테스트가 있고 통과한다. 대응표를 PR 에 싣는다.
-  - Node 가 없는 PATH 에서 TypeScript fixture 의 위반을 잡는 테스트가 통과한다.
+  - Node 가 없는 PATH 에서 TypeScript fixture 의 자리 위반을 잡고 의존을 검사하지 못했다고 알리는 테스트가 통과한다(2026-12-22 에 바꿨다. 그 전의 조건은 Node 없이 다섯 위반을 전부 잡는 것이었다).
   - 6절의 lint 가 deny 로 켜진 채 경고가 없다.
   - 레포 최상위에서 `bcode check` 와 `python3 archcheck/archcheck.py` 가 둘 다 위반 0건이다.
   - 7.5절의 두 가지를 따로 확인한다. 괄호 200,000겹 파일에 `bcode check` 가 A12 를 내고 1 로 끝난다(정상 거절). `not` 백만 겹 파일에 죽지 않는다.
@@ -1219,7 +1077,7 @@ because = ["py-version-strict"]             # 이 시나리오의 [[diff]] 분�
 | 완료 조건 | 결과 |
 |---|---|
 | 23개 fixture 의 `expect.toml` | `structure-infrastructure` 의 `each_fixture_reports_exactly_the_expected_violations` 가 23개를 전부 맞춘다. `expect.toml` 은 고치지 않았다. 기대값은 전부 구조 검사의 것이다(guard 의 A09, A10 은 `expect.toml` 에 없다) |
-| Node 없는 PATH | `typescript_imports_are_checked_without_node_on_the_path` 가 환경 변수를 비우고 PATH 를 빈 폴더로 두어 `typescript` fixture 의 다섯 위반을 전부 잡는다 |
+| Node 없는 PATH | `without_node_placement_is_still_checked_and_the_gap_is_reported` 가 환경 변수를 비우고 PATH 를 빈 폴더로 두어 `typescript` fixture 에서 A02 한 건과 "node 를 찾지 못해" 한 줄, 종료 코드 1 을 확인한다 |
 | lint | `cargo clippy --workspace --all-targets -- -D warnings` 가 clippy 경고 0건으로 끝난다. `cargo fmt --check` 통과. cargo 가 내는 "쓰지 않는 의존" 경고가 guard, scaffold 의 빈 crate 와 `app` 에서 16건 남는다. 그 crate 에 코드가 들어가면 없어진다 |
 | 자기 검사 | `bcode check` 와 `python3 archcheck/archcheck.py` 둘 다 "위반 없음", 종료 코드 0 |
 | 깊은 입력 | 7.5절 끝의 표 |
@@ -1243,9 +1101,9 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 
 - 할 일. `parity/diff_cli.py` 와 `parity/expected_diffs.toml` 을 9절대로 만든다(만들었다). 1층 비교기(`parity/compare.py`)는 이미 `parity/` 에 있고 새 구현을 부른다. CI 에서 macOS 와 Linux 로 돌린다(`test.yml` 의 `parity` 작업. 결과는 미확인). 팀 서비스 레포에서 4층 비교를 한다(하지 않았다).
 - 완료 조건.
-  - fixture 와 훅 시나리오에서 `expected_diffs.toml` 밖의 차이가 0건이고 쓰이지 않은 예외도 0건이다. macOS 와 Linux 둘 다에서다. macOS 에서는 통과한다(실측. 259개 시나리오, 쓰인 예외 22). Linux 는 CI 가 본다.
+  - fixture 와 훅 시나리오에서 `expected_diffs.toml` 밖의 차이가 0건이고 쓰이지 않은 예외도 0건이다. macOS 와 Linux 둘 다에서다. macOS 에서는 통과한다(실측. 281개 시나리오, 쓰인 예외 13). Linux 는 CI 가 본다.
   - 비교한 시나리오 수가 CI 에 적은 하한 이상이다.
-  - `expected_diffs.toml` 의 모든 항목이 9.3절의 분류 중 하나이고 사용자가 승인했다. **승인은 아직 없다.** 서른여덟 항목(`[[diff]]` 서른, `[[exit]]` 여덟) 전부 미승인이다. 이 조건이 채워지기 전까지 CI 의 "미승인 예외 수" 단계가 실패한다(9.3절).
+  - `expected_diffs.toml` 의 모든 항목이 9.3절의 분류 중 하나이고 사용자가 승인했다. **승인은 아직 없다.** 열세 항목(`[[diff]]` 여덟, `[[exit]]` 다섯) 전부 미승인이다. 이 조건이 채워지기 전까지 CI 의 "미승인 예외 수" 단계가 실패한다(9.3절).
   - 팀 서비스 레포(백엔드, ML, 웹, iOS, Android 각 하나 이상)에서 두 판의 기록이 같거나, 다른 기록이 전부 승인된 예외다.
   - 표준 라이브러리 말뭉치에서 `compare.py --skip-dir site-packages --min-files 1900 --expect parity/stdlib_expected.toml` 이 네 묶음(버전 지정 없음, 3.9, 3.11, 3.13) 모두 0 으로 끝난다. 표가 7.2절의 수치다. 지금 통과한다(실측).
 
@@ -1254,7 +1112,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 - 할 일. main 의 `marketplace.json` 이 지금의 배포 태그(`v0.2.x`)를 가리키게 먼저 바꾼다(8.4절. 그래야 훅을 바꾼 main 이 기본 설치로 나가지 않는다). `release.yml`, `scripts/verify_release.sh`, `scripts/dev_plugin.sh`, 선택 스크립트 `launcher/bcode.sh`, Windows 선택기를 만든다. `hooks/hooks.json` 의 다섯 명령을 exec form 으로 바꾸고 matcher 에 `PowerShell` 을 더한다. `templates/arch.yml` 과 `.github/workflows/arch.yml` 을 8.6절대로 바꾼다. `skills/new-service/SKILL.md` 가 `bcode new-service` 를 부르게 하고, `skills/arch/SKILL.md`, `templates/CLAUDE.md`, `scripts/new_service.py` 가 만드는 안내의 `python3 .../archcheck.py` 를 `bcode check` 로 바꾼다. `rules.toml` 의 A12 고치는 법("typescript 버전을 올린다")을 "bcode 를 올린다"로 바꾼다. Python 판 소스와 테스트는 남겨 2단계 비교를 CI 에서 계속 돌린다.
 - 완료 조건.
   - 시험판 `src-v0.3.0-rc.1` 에서 `release.yml` 이 일곱 대상을 빌드하고 `verify_release.sh` 가 통과한다.
-  - Python 과 Node 가 없는 macOS, Linux 장비(또는 컨테이너)에 시험판을 새로 설치하고 세션을 열면 `.env` 읽기가 A10 으로 막히고, 위반을 만드는 편집이 PostToolUse 에서 알려진다. 네트워크를 끊어도 같다.
+  - Python 이 없는 macOS, Linux 장비(또는 컨테이너)에 시험판을 새로 설치하고 세션을 열면 `.env` 읽기가 A10 으로 막히고, 위반을 만드는 편집이 PostToolUse 에서 알려진다. 네트워크를 끊어도 같다. Node 도 없는 장비에서는 Python, Rust, Kotlin, Swift 서비스가 그대로 돌고, TypeScript 서비스의 편집은 "node 를 찾지 못해" 로 알려진다.
   - Windows 장비 둘(Git for Windows 있음, 없음)에서 같은 확인을 한다. ARM64 장비(Windows 10 과 11)에서도 한다. 장비가 없으면 그 대상은 "빌드만 했고 실행은 확인하지 못했다"고 릴리스 노트에 적는다. exec form 이 `bcode.exe` 를 실행하는지 여기서 정해지고, 안 되면 8.3절의 둘째 방식으로 바꿔 다시 확인한다.
   - `bin/` 의 바이너리 하나를 다른 파일로 바꾸면 `verify_release.sh` 가 실패한다. 선택 스크립트 `bin/bcode` 를 한 글자 바꿔도 실패하고, `bin/` 에 파일을 하나 더해도 실패한다.
   - ref 없이 `/plugin install bcode --marketplace ghingtae/blueprint` 로 새로 설치한 장비에서 guard 가 실행 파일을 찾는다.
@@ -1270,7 +1128,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
   - 2단계의 비교가 삭제 직전 커밋에서 통과했다.
   - `grep -rn "archcheck.py\|new_service.py\|npm ci" .` 가 `book/`, `docs/` 의 과거 서술과 이 문서 밖에서 0건이다.
   - `tests/test_sync_book.py` 가 `archcheck.py` 를 예시 파일로 쓰는 세 곳을 다른 파일로 바꾼 뒤 통과한다.
-  - 설치 문서의 준비물에 Python 과 Node 가 없다.
+  - 설치 문서의 준비물에 Python 이 없다. Node 와 `typescript` 패키지는 TypeScript, JavaScript 서비스의 준비물로 남는다.
 
 ### 5단계. v0.3.0
 
@@ -1288,7 +1146,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 2. **바이너리를 배포 태그의 git 트리에 넣을 것인가, `archive` 소스로 낼 것인가(8.4절).** 권고는 배포 태그다. 서비스 CI 가 checkout 만으로 바이너리를 얻고, 지금의 설치 명령과 태그 이름이 그대로다. 저장소가 릴리스마다 커지는 것이 비용이다.
 3. **`bin/` 이라는 이름(8.6절).** Bash 도구의 PATH 에 드는 대신 claude.ai 와 Cowork 에는 설치되지 않는다. 권고는 `bin/` 이다.
 4. **프로세스 분리(7.5절).** 구문 해석을 자식 프로세스에서 돌리면 스택 넘침과 오래 걸리는 입력을 그 파일의 A12 로 바꿀 수 있다. 권고는 하지 않는 것이다. 괄호 한도와 1 GiB 스택으로 재 본 입력은 모두 버티고, 남는 경우는 수 MB 짜리 일부러 만든 파일이며 CI 가 막는다. 2차 리뷰 뒤에 이 결정의 무게가 조금 달라졌다. TypeScript 의 괄호 한도는 JSX 의 글과 일부 정규식 자리에서 피할 수 있고(7.5절), 그 구멍을 끝까지 막는 방법은 이것뿐이다. 그래도 권고는 그대로다. 피해서 얻는 것이 "자기 레포의 검사가 느려진다"이기 때문이다.
-5. **JSDoc 전용 표기(7.4절).** `?T`, `T=` 같은 표기가 든 타입 식은 괄호 짝만 본다. 정규화해서 문법까지 볼지 정한다. 권고는 4층 비교에서 그런 파일이 실제로 나올 때 하는 것이다.
+5. **JSDoc 전용 표기.** 대체됐다(2026-12-22). JSDoc 은 TypeScript 컴파일러가 읽는다(7.3절).
 6. **Python 표준 라이브러리 표를 직접 만들 것인가, `ruff_python_stdlib` 를 쓸 것인가.** 권고는 직접 만드는 것이다. 지금 동작과 같은 표를 만들 수 있고 내부 crate 의존이 늘지 않는다.
 7. **Windows 에서 장비에 맞는 실행 파일을 고르는 방법(8.2절, 8.3절).** x64 하나로는 Windows 10 ARM64 를 덮지 못하므로 ARM64 바이너리는 더한다(2차 리뷰 8번. 앞 판의 "x64 하나로 시작한다"는 권고를 거둔다). 정할 것은 고르는 방법이다. 기본값은 32비트 x86 선택기 `bcode.exe` 가 x64 나 ARM64 실행 파일을 실행하는 것이다. 대안은 `bcode.exe` 하나를 32비트 x86 으로 빌드하는 것(파일 하나, 1 GiB 스택을 예약하지 못할 수 있다), 그리고 Windows 10 ARM64 를 지원 범위에서 빼고 문서에 밝히는 것이다. 어느 것도 빌드해 보지 않았다.
 8. **명령줄 인자 crate.** 권고는 `lexopt`(의존 없음)다. `clap` 은 도움말이 좋지만 바이너리가 커진다.
@@ -1298,27 +1156,21 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 11. **guard 의 패턴 일치에서 대소문자(4.1절, 4.5절).** guard 를 옮기며 기본값을 정했다. 어느 운영체제에서나 접는다. Python 판은 Windows 에서만 접었으므로 macOS 와 Linux 에서는 Rust 판이 더 막는다(`.ENV`, `KEY.PEM`). 대안은 Python 판처럼 Windows 에서만 접는 것이다. 그러면 macOS 의 기본 볼륨에서 `cat .ENV` 가 `.env` 를 읽는 구멍이 남는다. 대소문자를 구분하는 Linux 볼륨에서 이름이 `.ENV` 인 다른 파일을 막는 것이 비용이다. 사용자가 다르게 정하면 `guard-domain` 의 `matches` 한 함수를 바꾸면 된다.
 12. **`new-service` 의 `--org` 기본값.** `ghingtae` 로 했다(blueprint 가 공개된 조직). 다른 조직이 자기 포크를 쓰면 `--org` 를 준다. Python 판은 필수였다.
 13. **`bcode version` 은 작업 폴더가 깨끗했는지 말하지 않는다.** 빌드한 커밋만 담는다. 커밋하지 않은 변경이 있는 채로 빌드한 실행 파일도 그 커밋을 말한다. 배포는 CI 가 태그를 checkout 해 빌드하므로 문제가 없고, 개발 빌드에서만 어긋날 수 있다. `-dirty` 표시를 붙일지는 정하지 않았다.
-14. **미승인 예외 마흔다섯 항목의 승인(9.3절).** `[[diff]]` 서른다섯과 `[[exit]]` 열, 열다섯 시나리오, 열세 분류다(`shell-comment`, `shell-operator`, `guard-path-spelling`, `guard-case-fold`, `git-names-exact`, `jsdoc-superset`, `jsdoc-catch`, `jsdoc-once`, `surrogate-refused`, `escaped-name-refused`, `jsdoc-too-long`, `text-superset`, `oxc-looser`). 12차 뒤에 `slash-context-refused` 와 `html-comment-refused` 가 없어지고 `text-superset` 과 `oxc-looser` 가 들어왔다. `jsdoc-catch` 와 `oxc-looser` 는 Rust 판이 덜 막는 쪽이고(열린 결정 18), `jsdoc-once` 는 막는 것은 같고 같은 위반을 되풀이하는 수만 다르며, 나머지는 Rust 판이 더 막거나 더 검사하는 쪽이다. 승인은 `approved` 를 `{ on = 날짜, by = "GitHub 계정" }` 으로 고쳐 적는 것이다. `diff_cli.py` 는 그 형식만 보고, 적힌 계정이 승인할 자격이 있는지는 보지 않는다(10차 리뷰 뒤. 9.3절). **승인의 통제는 사용자가 GitHub 에 두어야 한다.** `.github/CODEOWNERS` 에 `/parity/ @계정` 과 `/.github/ @계정` 을 두고, main 의 브랜치 보호 규칙에서 "Require a pull request before merging" 과 "Require review from Code Owners" 를 켠다. CODEOWNERS 의 해석은 GitHub 이 한다. 지금 이 레포에는 둘 다 없고, 누가 주인인지는 사용자가 정할 일이라 이 작업에서 파일을 만들지 않았다. 둘이 없는 동안에는 main 에 쓸 수 있는 사람이면 누구나 `approved` 를 고쳐 적을 수 있다. 승인 전까지 CI 의 "미승인 예외 수" 단계가 실패하고, 그것이 정상이다. 받아들이지 않을 분류가 있으면 그 동작을 Python 판과 같게 되돌리고 시나리오의 예외를 지운다. `text-superset` 을 받아들이지 않으면 원문 읽기를 빼야 하고 11차 리뷰 1, 2번과 12차 리뷰 1, 2, 3번의 놓침이 다시 열린다. `oxc-looser` 를 받아들이지 않으면 tsc 가 `/` 를 읽는 방식을 따라 적는 길밖에 없다(7.3절). `escaped-name-refused` 를 받아들이지 않으면 판정 열다섯 줄을 지운다. 의존은 원문에서 읽으므로 놓치지 않고, tsc 만 문법 오류로 막는 이스케이프 이름이 `oxc-looser` 로 옮겨 간다. `jsdoc-too-long` 의 한도 32 KiB 는 상수 하나라 바꾸기 쉽다(7.4절에 64 KiB 의 시간을 적었다).
+14. **미승인 예외 열세 항목의 승인(9.3절).** `[[diff]]` 여덟과 `[[exit]]` 다섯, 여섯 시나리오, 여섯 분류다(`shell-comment`, `shell-operator`, `guard-path-spelling`, `guard-case-fold`, `git-names-exact`, `surrogate-refused`). 2026-12-22 에 TypeScript 를 컴파일러로 읽으면서 일곱 분류(`jsdoc-superset`, `jsdoc-catch`, `jsdoc-once`, `escaped-name-refused`, `jsdoc-too-long`, `text-superset`, `oxc-looser`)가 없어졌다. Rust 판이 덜 막는 분류는 이제 없다. `surrogate-refused` 는 Python 판이 규칙으로 판정하던 파일을 Rust 판이 A12 로 막는 쪽이다. 나머지 다섯은 Rust 판이 더 막거나 더 검사하는 쪽이다. 승인은 `approved` 를 `{ on = 날짜, by = "GitHub 계정" }` 으로 고쳐 적는 것이다. `diff_cli.py` 는 그 형식만 보고, 적힌 계정이 승인할 자격이 있는지는 보지 않는다(10차 리뷰 뒤. 9.3절). **승인의 통제는 사용자가 GitHub 에 두어야 한다.** `.github/CODEOWNERS` 에 `/parity/ @계정` 과 `/.github/ @계정` 을 두고, main 의 브랜치 보호 규칙에서 "Require a pull request before merging" 과 "Require review from Code Owners" 를 켠다. CODEOWNERS 의 해석은 GitHub 이 한다. 지금 이 레포에는 둘 다 없고, 누가 주인인지는 사용자가 정할 일이라 이 작업에서 파일을 만들지 않았다. 둘이 없는 동안에는 main 에 쓸 수 있는 사람이면 누구나 `approved` 를 고쳐 적을 수 있다. 승인 전까지 CI 의 "미승인 예외 수" 단계가 실패하고, 그것이 정상이다. 받아들이지 않을 분류가 있으면 그 동작을 Python 판과 같게 되돌리고 시나리오의 예외를 지운다. `surrogate-refused` 를 받아들이지 않으면 짝 없는 서로게이트를 담는 문자열 타입을 모듈 이름에 써야 한다.
 15. **TOML 1.1 로 적은 설정에서의 guard(9.3절 `toml-newer`, 부록 E 4번).** Python 3.11~3.14 의 Python 판은 그런 `archcheck.toml` 을 깨진 것으로 보고 설정 파일을 뺀 모든 편집을 막았다. Rust 판은 설정을 읽고 `generated` 에 걸리는 파일만 막는다. 기본값은 지금대로 두는 것이다. 막던 이유가 "설정을 읽지 못해 생성 파일인지 알 수 없다"였고 Rust 판은 알 수 있기 때문이다. 대안은 TOML 1.0 에 없는 문법을 따로 찾아 설정을 깨진 것으로 보는 것이다. `toml` crate 에는 1.0 만 받는 방식이 없어 직접 써야 한다.
 16. **`new-service` 는 링크인 중간 폴더를 거쳐 만들지 않는다(4.5절).** Python 판은 따라갔다. 기본값은 따라가지 않는 것이다. `.github` 나 소스 루트를 레포 안의 다른 폴더로 링크해 둔 레포에서는 `new-service` 가 실패하고 이유를 말한다. 그런 레포를 받아야 하면 "링크의 대상이 만들 폴더 안에 있을 때만 따라간다"로 바꿀 수 있다.
-17. **JSDoc 의 문법 오류를 모든 `/**` 주석에서 본다(7.4절).** tsc 가 읽지 않는 자리의 주석(문장 뒤에 붙은 주석)에 깨진 타입이 있으면 Rust 만 A12 를 낸다. 기본값은 지금대로다. tsc 가 읽는 주석을 놓치는 것(3차 리뷰 1번)보다 읽지 않는 주석의 깨진 타입을 막는 쪽이 싸다. 대안은 그런 주석에서는 의존만 읽고 문법 오류는 내지 않는 것이다. 그러면 괄호 식 앞의 깨진 타입(tsc 가 A12 로 막던 것)을 놓친다.
+17. **JSDoc 의 문법 오류를 모든 `/**` 주석에서 본다.** 대체됐다(2026-12-22). tsc 가 읽는 주석만 읽는다(7.3절).
 
-18. **의존은 tsc 가 읽는 것보다 넓게 읽는다(7.3절, 7.4절, `jsdoc-superset`, `text-superset`, `jsdoc-catch`, `oxc-looser`).** 기본값은 지금대로다. JSDoc 일 수 있는 글에서는 낱말 `import`, `export`, `require` 가 처음 나온 뒤의 문자열 리터럴이 모두 의존 후보다. 그 밖에서는 앞의 글이 모듈 이름의 자리인 문자열이 후보다(12차 뒤). tsc 가 읽는 것을 놓치지 않는 대신 맞는 코드가 막힌다. 설명 글이나 `@example` 에 `import` 를 적고 그 뒤에 문자열을 적은 주석, 문장 뒤의 주석이나 문자열 값에 적은 `require("pg")` 가 domain 계층의 파일에 있으면 A08 이고, 그 문자열이 금지된 계층을 가리키는 상대 경로면 A03 이다. `//` 나 `/*` 로 시작하는 줄에 막아 둔 import 는 위반이 아니다.
-    - **실측(7.3절의 표).** fixture 에서는 위반이 늘지 않는다. `typescript/lib` 119개 파일에서는 5개 파일 196건, JS 라이브러리 말뭉치 12,039개 파일에서는 554개 파일 19,064건(4.60%. 12차 전에는 421개 16,617건, 6차 뒤에는 39개 98건), TSX 말뭉치 7,800개 파일에서는 296개 파일 6,529건(3.79%)을 tsc 보다 더 읽는다. JSDoc 밖에서 더 읽는 파일은 각각 2개, 132개(1.10%), 111개(1.42%)다. 대표 예는 `* const clicks = fromEvent(document, 'click');`(rxjs 의 예제. `click`), `* import { opendir } from 'node:fs/promises';`(`@types/node` 의 예제), `equal.code = 'require("ajv/dist/runtime/equal").default'`(문자열에 적은 코드), `// via `import("./firebaseSDK")` so it's not part of the main bundle`(글 가운데의 주석)다. 팀 레포에서는 재지 않았다. 팀 레포의 domain 계층에 그런 글이 몇 개 있는지가 이 결정의 실제 비용이다.
-    - **부모가 정한 것과 이 작업이 좁힌 것.** 정해진 것은 "코드의 의존은 구문 트리와 원문의 합집합"이다. 파일 전체를 JSDoc 처럼 넓게 읽는 판은 JS 라이브러리 말뭉치의 54% 파일에서 55만 건을 더 읽는 판이라 쓸 수 없었다. 그래서 JSDoc 밖에서는 문자열 앞의 글이 모듈 이름의 자리인지를 본다(7.3절의 2, 3). 이것은 문법 자리에 대한 가정이고 7.4절에서 네 번 무너진 것과 종류가 같다. tsc 가 JSDoc 밖의 깨진 코드는 진단 없이 읽지 않는다는 데 기댄다. 받아들이지 않으면 고를 수 있는 것은 셋이다. (가) 좁히지 않고 파일 전체를 넓게 읽는다. 놓침의 근거가 7.4절과 같아지고 domain 계층의 문자열이 거의 모두 A08 이 된다. (나) 원문 읽기를 빼고 11차 뒤의 판으로 돌아간다. 12차 리뷰 1, 2, 3번이 열려 있다. (다) `from` 앞의 절, `import` 의 문장 처음, `//` 나 `/*` 로 시작하는 줄 건너뛰기를 뺀다. JS 라이브러리 말뭉치에서 더 읽는 파일이 554개에서 732개(6.08%)가 되고, fixture `typescript_edge` 의 주석으로 막아 둔 import 가 위반이 된다.
-    - **빈 catch 는 좁게 읽는다.** `catch [(...)] {}` 꼴만 L01 이다. tsc 가 빈 것으로 읽는 깨진 catch 는 놓친다(`jsdoc-catch`. 무작위 주석 27,000개 파일에서 77건). 타입 식 안의 함수 본문에 깨진 catch 를 적은 `.ts` 주석에서만 나온다. 받아들이지 않으면 자리를 가리는 코드(함수 본문 안인가)를 다시 넣어야 하고, 그 코드가 7차 리뷰의 2, 3, 4, 14번을 낸 코드다. 12차 뒤로 코드의 빈 catch 도 원문에서 찾는다. 두 파서가 다르게 읽는 코드에서 매개변수를 구조 분해한 빈 catch 는 놓친다(7.3절).
-    - **tsc 만 문법 오류로 막는 파일을 Rust 판은 통과시킨다(`oxc-looser`, 12차 리뷰 5번).** 두 파서가 `/` 를 다르게 읽는 자리에서 나온다. Python 판이 A12 로 막던 것을 Rust 판이 막지 않는 쪽이다. 무작위 코드 63,000개 파일에서 7,997개였다. 세 말뭉치에서 tsc 만 진단을 낸 파일은 JS 라이브러리의 21개뿐이다(Identifier expected 17, `'returns' tag already specified` 3, Expression expected 1. 실측). Rust 판이 오류로 막는 파일 수가 12차 전과 같은 53개이고 12차 전의 `/` 판정이 말뭉치에서 막은 파일이 0개였으므로 새로 생긴 것은 아니다. 막으려면 tsc 의 문법을 따라 적어야 한다.
-    - **좁히는 대안(하지 않았다. 사용자가 고른다).** (가) 상대 경로도 별칭도 아닌 후보 가운데 모듈 이름 꼴(`@범위/이름`, `이름/경로`, `node:이름`)이 아닌 것은 버린다. 12차 전의 말뭉치에서 10,631건(384개 파일)이 사라졌다. 대신 `import(") x")` 처럼 이름 꼴이 아닌 외부 의존을 Python 판은 A08 로 막는데 Rust 판은 놓친다. 실제 패키지를 가리키지 못하는 이름이라 숨길 수 있는 의존은 없다. (나) JSDoc 에서 낱말과 같은 줄의 문자열만 읽는다. 여러 줄에 걸친 `@import { … } from "m"` 과 줄을 바꾼 `import(\n "m")` 을 놓친다. (다) `@example` 태그 뒤는 읽지 않는다. tsc 가 `@example` 뒤의 글을 타입으로 읽는 경우가 없다는 것을 먼저 보여야 한다. (라) 6차 뒤의 판(자리를 가리는 판)으로 돌아간다. 리뷰 네 번(3, 5, 6, 7차)이 그 길에서 의존을 놓쳤다. (마) `require(` 와 `import(` 뒤의 문자열 다음 토큰이 `)` 나 `,` 일 때만 읽는다(`require('u' + 'rl')` 을 거른다). 하지 않았다. 말뭉치에서 건수가 적다.
-    - 승인 전까지 `jsdoc-superset`, `text-superset`, `oxc-looser` 는 미승인이다.
+18. **의존은 tsc 가 읽는 것보다 넓게 읽는다.** 사용자가 정했다(2026-12-22). 넓게 읽지 않는다. TypeScript, JavaScript 는 Rust 판도 `node` 와 `typescript` 패키지로 읽고 tsc 가 읽은 것만 의존이다(7.3절). 넓게 읽던 판의 실측과 대안은 커밋 `217105e` 의 이 항목에 있다.
 
 초판의 열린 결정 가운데 사용자가 정한 것(JSDoc A12, `python` 엄격, `new-service`, Windows)과 이 문서가 정한 것(깨진 상위 `Cargo.toml` 은 A12, 파일시스템 오류 변화는 1단계부터 넣음)은 목록에서 뺐다.
 
 ### 위험
 
 - **ruff 는 내부 crate 다.** API 가 예고 없이 바뀐다. 버전을 고정하고, 올리는 주기는 새 Python 문법이 필요할 때로 한정한다.
-- **oxc 는 0.x 다.** 파서 타입을 outbound 밖으로 내보내지 않는다.
+- **TypeScript 서비스의 검사는 node 와 `typescript` 패키지에 달려 있다(7.3절).** 없으면 의존을 검사하지 못하고 실패로 끝난다. 통과가 되지는 않는다. 서비스에 깔린 `typescript` 의 판이 다르면 같은 파일의 판정이 달라질 수 있다. Python 판도 같았다. 편집 뒤 훅은 파일 하나에 100 ms 쯤 든다(node 를 띄우고 패키지를 읽는 시간. 실측).
+- **Windows 에서 node 를 부르는 길은 돌려 보지 않았다(7.3절).** 명령줄 길이, 인자의 따옴표, `node.exe` 찾기는 문서 지식으로 적었다. CI 의 windows-latest 가 처음 확인한다. `node.cmd` 같은 셸 래퍼만 있는 설치에서는 node 를 찾지 못한다(Python 판도 같다).
 - **CPython 만 거절하는 입력(7.2절).** 둘을 찾아 맞췄지만 범위를 모른다.
-- **TypeScript 차이는 임시 사례 56개로 찾았다.** 실제 코드에서 더 나올 수 있다. 4층 비교가 본다.
 - **경로 풀기를 직접 쓴다(4.2절).** 지난 리뷰의 결함이 몰린 곳이고 Windows 가 더해졌다. 테스트를 먼저 옮기고 세 운영체제 러너에서 돌린다.
 - **파일시스템 오류가 실패가 된다(6절).** 정상 환경에서 새 실패가 나올 수 있다. 2단계에서 팀 장비로 확인한다.
 - **Windows 는 한 번도 실행하지 않았다.** 이 문서의 Windows 내용은 문서 인용과 추정이다. 훅 실행, 경로, PowerShell 명령의 보호 판정이 모두 3단계의 시험에 걸려 있다.
@@ -1327,26 +1179,13 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 - **PowerShell 명령의 낱말 가르기는 근사다(4.5절).** 따옴표와 백틱, 연산자 글자만 안다. Windows 에서 돌려 보지 않았다.
 - **훅 시나리오 가운데 쓰는 도중의 실패는 실행 파일 수준에서 확인하지 못했다.** `new-service` 가 파일을 연 뒤 `write` 가 실패하는 경우다. 폴더를 만들지 못하는 실패로 같은 되돌리기 경로를 확인했다(`design/test-mapping.md`).
 - **`release.yml` 은 초안이고 한 번도 돌리지 않았다.** 3단계에 만들 파일 셋(선택 스크립트, 선택기 crate, `verify_release.sh`)이 없으면 첫 작업에서 실패하게 했다.
-- **TypeScript 의 괄호 한도는 피할 수 있다(7.5절).** JSX 의 글 안의 괄호, `)` 나 `}` 뒤의 정규식에서 훑기가 어긋난다. 피한 파일은 느리게 해석되거나 제한 시간에 걸린다. 통과로 끝나지는 않는다.
 - **`toml` crate 는 TOML 1.1 을 읽는다.** Python 3.14 이하의 Python 판보다 느슨하다(7.7절, 열린 결정 15). Python 3.15.0 의 `tomllib` 도 1.1 을 읽는다(실측).
 - **guard 가 Python 판을 품는다는 것은 무작위 명령 6000개, 문자 범위가 든 무작위 패턴 6000개와 손으로 고른 시나리오로 본 것이다.** 증명이 아니다. 패턴 일치는 CPython 의 `fnmatch.translate` 를 따라 적은 것이라 CPython 이 그 변환을 바꾸면 어긋난다(잰 버전은 3.15.0. 부록 I 10번). 명령을 만드는 낱말 목록(`parity/fuzz_guard.py` 의 `ATOMS`)에 없는 글자 조합은 보지 못했다.
 - **`new-service` 의 확인과 만들기 사이에는 틈이 있다.** 중간 폴더가 링크인지 본 뒤에 다른 프로세스가 그 폴더를 링크로 바꾸면 따라간다. 되돌리기의 "같은 파일인가" 확인과 지우기 사이도 같다. 5차 리뷰 뒤에 되돌리기는 그 자리의 것을 열지 않고 묻는다(unix 는 `lstat` 의 장치 번호와 inode 번호). Windows 에서는 일반 파일인지 물은 뒤에 열어서 묻는다. 그 사이에 링크로 바뀌면 따라간다(돌려 보지 않았다). 틈을 없애려면 폴더 핸들을 기준으로 여는 방식(`openat`)이 필요하고 표준 라이브러리에 없다.
 - **`build.rs` 는 git 의 reftable 저장 방식을 모른다.** 브랜치 파일도 그 위 폴더도 없으면 git 폴더 전체를 지켜본다. 다시 도는 횟수가 늘 뿐 낡은 커밋을 말하지는 않는다(추정. reftable 저장소에서 돌려 보지 않았다).
-- **JSDoc 의 의존을 놓치지 않는다는 것은 tsc 의 소스를 읽어 세운 규칙과 무작위 주석, 리뷰의 반례로 본 것이다(7.4절).** 증명이 아니다. 8차 뒤의 규칙이 기대는 사실은 셋이다. 의존은 `import`, `export`, `require` 낱말(또는 `\u` 가 든 이름) 뒤의 문자열 리터럴이다. tsc 는 토큰을 스캐너가 내놓는 정해진 함수로만 얻는다(`scan`, `reScan*`, `scanJsx*`, `scanJsDocToken`, `scanJSDocCommentTextToken`. 6.0.3 의 스캐너가 내놓는 함수 목록을 읽었다). 그 함수들이 따옴표를 문자열의 시작으로 읽지 않는 것은 7.4절의 4에 적은 글자와 조건에서만 시작한다. 셋째는 `scan` 의 글자별 분기 전부와, 타입과 식을 읽는 파서가 JSDoc 스캐너를 부르는 자리(`parseJSDocType` 의 `module` 이름 경로 하나)를 읽어 세웠다. 7차 뒤의 판은 셋째를 "따옴표를 품는 토큰의 목록"으로 적었고 스캐너가 읽는 방식을 바꾸는 길을 빠뜨렸다. 지금은 기본값이 "모든 따옴표가 문자열을 연다"라서 모르는 ASCII 글자는 놓치는 쪽이 아니라 더 읽는 쪽으로 간다. 남는 구멍은 짝을 지킨다고 적은 글자나 그 글자들로만 된 낱말에서 tsc 가 따옴표를 달리 읽는 길이 더 있는 경우다. `module` 이 그런 낱말이었다. 파서가 토큰의 글을 보고 스캐너를 바꾸는 자리가 더 있는지는 `nextTokenJSDoc` 을 부르는 자리를 훑어 확인했지만 TypeScript 의 버전이 바뀌면 다시 봐야 한다(잰 버전은 6.0.3). 문법 자리에 대한 가정(식은 괄호 안에만, 문장은 본문에만)은 없다. `fuzz_jsdoc.py` 의 조각 표와 틀에 없는 꼴은 보지 못했다. 템플릿의 8진 이스케이프처럼 tsc 가 버전에 따라 값을 달리 읽는 자리가 더 있을 수 있다.
-- **JSDoc 안의 빈 catch 는 일부러 놓치는 꼴이 있다(7.4절, `jsdoc-catch`).** Python 판이 L01 로 막던 것 가운데 Rust 판이 막지 않는 유일한 알려진 부류다. 타입 식 안의 함수 본문에 `{` 가 빠졌거나 본문이 문장으로 시작하지 않는 catch 를 적은 `.ts` 주석이다. 사용자의 승인이 필요하다(열린 결정 18).
-- **짝 없는 서로게이트가 든 문자열은 파일을 막는다(7.4절, `surrogate-refused`).** 낱말 뒤의 JSDoc 문자열과 코드의 모듈 이름에 `\uD800` 같은 이스케이프가 짝 없이 있으면 A12 다. JSDoc 은 넓게 읽으므로 설명이나 예제에 그런 문자열을 적은 파일도 막힌다. JS 라이브러리 말뭉치 12,039개 파일에서는 0건이었다(실측).
-- **JSDoc 의 의존을 넓게 읽어 맞는 코드가 막힌다(7.4절, 열린 결정 18).** JS 라이브러리 말뭉치에서 세 낱말이 든 JSDoc 이 있는 파일의 31% 가 tsc 보다 더 읽힌다. 팀 레포의 domain 계층에서 몇 건이 위반이 되는지는 재지 않았다.
-- **이름을 이스케이프로 적은 코드는 막힌다(7.3절, `escaped-name-refused`).** tsc 가 받는 파일도 막는다. JS 라이브러리 말뭉치 12,113개 파일과 `typescript/lib` 에서는 0건이었다(실측). 팀 레포에서는 재지 않았다. oxc 의 토큰 종류로 문자열, 템플릿, 정규식, JSX 글을 가리므로 oxc 를 올릴 때 토큰을 내는 방식이 바뀌었는지 본다(`code_that_spells_a_name_with_an_escape_is_not_read` 가 네 종류의 `\` 를 이름으로 보지 않는지 확인한다).
-- **코드의 의존을 놓치지 않는다는 것은 문법 자리에 대한 가정 넷에 기댄다(7.3절).** 증명이 아니다. Python 판이 읽는 구문이 다섯뿐이고, tsc 가 진단 없이 읽은 코드에서 모듈 이름 앞에는 `import`, `from`, `(` 만 오며, 토큰 사이에는 공백과 주석만 오고, 여러 줄에 걸치는 토큰은 적어 둔 다섯뿐이라는 것이다. TypeScript 6.0.3 의 파서를 읽고 세웠고 무작위 문장 36,000개 파일과 두 파서가 다르게 읽는 코드 63,000개 파일에서 놓친 의존은 0건이었다(실측). TypeScript 가 새 import 구문이나 새 여러 줄 토큰을 받으면 다시 봐야 한다. `fuzz_jsdoc.py` 의 문장 표(`STATEMENTS`)에 없는 구문은 보지 못했다.
-- **두 파서가 다르게 읽는 코드에서 A12 와 일부 L01 은 맞추지 못한다(7.3절, `oxc-looser`).** tsc 만 문법 오류로 읽는 파일을 Rust 판은 통과시킨다. 매개변수를 구조 분해한 빈 catch 가 oxc 의 구문 트리에 없으면 놓친다. 둘 다 일부러 만든 코드에서만 나온다(추정). 세 말뭉치 20,038개 파일에서 Rust 판이 오류로 막는 파일 수는 12차 전과 같다(실측).
-- **문장 뒤의 주석과 문자열 값에 적은 import, require, 빈 catch 는 위반이 된다(7.3절, `text-superset`).** JS 라이브러리 말뭉치에서 JSDoc 밖에서 더 읽는 파일은 1.10%, TSX 말뭉치에서 1.42% 다(실측). 팀 레포에서는 재지 않았다.
-- **빈 catch 를 찾는 표는 파일 길이의 열여섯 배 메모리를 쓴다(7.4절).** `catch` 낱말이 든 파일에서만 만든다. 12차 전에는 주석 하나의 길이였고 지금은 파일 전체다. 9.1 MB 인 `typescript.js` 하나를 읽는 프로세스의 최대 메모리는 233 MB, 시간은 0.74초다(실측. 릴리스 빌드의 비교용 실행 파일. 12차 전의 값은 재지 않았다).
-- **이름의 글자 표는 blueprint 가 고정한 typescript 로 만든다(7.3절).** 서비스의 typescript 가 다른 유니코드 표를 쓰면 Python 판과 Rust 판이 막는 글자가 달라진다. oxc 나 typescript 를 올리면 `scripts/gen_identifier_gap.py` 를 다시 돌린다. CI 의 `--check` 가 잊지 않게 한다.
-- **긴 JSDoc 주석이 있는 JavaScript 파일은 막힌다(7.4절, `jsdoc-too-long`).** 한도는 32 KiB 이고 말뭉치의 가장 긴 주석이 22.3 KiB 라 여유가 1.5배다. 한도 안의 가장 느린 시간(0.1초 안팎)은 고른 조각과 무작위 조각으로 잰 것이고 증명이 아니다. 10차 뒤의 판은 그렇게 재고도 세제곱 꼴을 놓쳤다(11차 리뷰 3번). 지금의 탐색은 그 꼴의 모양(앞 조각, 닫는 글자, 꼬리 조각)까지 만든다.
+- **짝 없는 서로게이트가 든 모듈 이름은 파일을 막는다(7.3절, `surrogate-refused`).** tsc 가 읽은 모듈 이름에 `\uD800` 같은 값이 짝 없이 있으면 Rust 판은 그 파일을 A12 로 알린다. tsc 가 의존으로 읽는 자리의 문자열만 해당한다. 설명 글이나 예제의 문자열은 걸리지 않는다. JS 라이브러리 말뭉치 12,113개 파일에서 두 판의 출력이 같았으므로 0건이다(실측).
 - **승인 기록은 형식만 검사한다(9.3절, 열린 결정 14).** 브랜치 보호와 CODEOWNERS 가 없는 동안에는 `approved` 를 누가 고쳐 적었는지 아무것도 확인하지 않는다.
-- **JSDoc 의 문법 검사는 최선 노력이다(7.4절).** tsc 가 A12 로 막던 깨진 타입 가운데 Rust 판이 받는 것이 있다. 그 파일의 의존은 읽는다. 범위는 재지 않았다.
 - **`new-service` 의 되돌리기에는 틈이 둘 남는다(부록 G 6번, 부록 H 7번).** 하나는 신원을 확인한 뒤 지우기까지다. 그 사이에 다른 작업자가 경로를 바꾸면 바뀐 것을 지울 수 있다. 다른 하나는 폴더를 만든 뒤 열어 쥐기까지다. 그 사이에 다른 작업자가 폴더를 옮기고 같은 자리에 폴더를 만들면 그 폴더를 이번 실행의 것으로 쥔다. 지우는 것은 빈 폴더와 이번 실행이 만든 파일과 번호가 같은 파일뿐이라 피해는 작다. 틈을 없애려면 부모 폴더를 열어 두고 그 핸들을 기준으로 만들고 지워야 한다(`mkdirat`, `unlinkat`). 표준 라이브러리에는 없고 `unsafe` 를 금지하고 있어 하지 않았다. 만든 폴더는 되돌릴 때까지 열어 쥐므로 번호가 다시 쓰이지는 않는다(부록 H 8번). 지워진 것과 옮겨진 것은 열어 둔 핸들의 링크 수로 가린다. macOS 는 지워진 폴더의 링크 수도 2 로 알려(실측) 지워진 폴더도 남았을 수 있다고 알린다. Linux 가 0 으로 알리는지는 재지 않았다(추정. 0 이 아니면 macOS 와 같게 알린다). Windows 에서는 자리가 빈 파일과 폴더가 지워진 것인지 옮겨진 것인지 가리지 못해 남았다고 알린다. 남이 건 하드 링크로 남은 파일은 이름을 지운 뒤의 링크 수로 알린다(부록 I 8번). 링크 수가 0 이라고 확인된 파일만 지워진 것이고, 읽지 못했으면 남았을 수 있다고 알린다(부록 J 4번). Windows 는 열린 파일이 든 폴더를 지우지 못해 지우기 전에 닫아야 하므로, 닫기 전에 링크 수를 묻고(`winapi-util`. 표준 라이브러리의 안정된 API 에는 없다) 이름이 하나뿐이라고 확인된 파일만 지워졌다고 본다. 묻기와 지우기 사이에 걸린 링크는 가리지 못한다. 끝에 구분자를 붙인 경로(`repo/`)는 운영체제가 마지막 조각의 링크를 따라가므로 만든 폴더는 구분자를 뗀 표기로 적고 쥔다(부록 I 7번). Windows 쪽 코드는 `x86_64-pc-windows-msvc` 대상으로 clippy 경고가 없는 것까지만 확인했고 돌려 보지 않았다.
-- **중괄호 없는 타입의 끝은 근사로 정한다(7.4절).** 맞는 주석을 A12 로 막는 경우가 있을 수 있다. 3차 리뷰 뒤에 여섯 태그와 다음 줄까지 넓혔으므로 그 가능성도 늘었다. tsc 와 조각 74개를 견줘 남은 차이는 전부 Rust 가 더 엄격한 쪽이거나 7.4절에 적은 둘(`@extends {import(...)}`, `@see {...}`)이다(실측). 4층 비교가 본다.
 - **CI 는 이 장비에서 돌려 보지 못했다.** `test.yml` 에 세 운영체제 러너의 fmt, clippy, test, 자기 검사와 동등성 비교를 넣었지만 결과를 보지 못했다. 동등성 비교는 Python 3.15.0 을 고정해 쓴다. 러너에 그 버전이 없으면 그 작업은 시작하지 못한다(미확인). Linux 러너에서 권한 000 테스트는 root 로 돌면 건너뛴다(테스트가 스스로 확인한다).
 
 ## 부록 A. 1차 독립 리뷰 지적 23건 처리
@@ -1398,8 +1237,6 @@ python3 parity/compare.py
 STD=$(python3 -c "import sysconfig;print(sysconfig.get_paths()['stdlib'])")
 python3 parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-files 1900 --expect parity/stdlib_expected.toml
 python3 parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-files 1900 --python 3.9 --python 3.11 --python 3.13 --expect parity/stdlib_expected.toml
-python3 parity/compare.py --ts-corpus node_modules/typescript/lib --min-files 100
-python3 parity/fuzz_jsdoc.py                         # tsc 가 JSDoc 과 코드에서 읽는 의존을 Rust 판도 모두 읽는가. 빈 catch 는 놓친 수만 센다
 python3 parity/compare.py --py-corpus 없는폴더          # 종료 코드 2
 
 # 두 판의 check 출력을 fixture 마다 통째로 비교(3층의 맛보기. 2단계의 diff_cli.py 가 대신한다)
@@ -1407,8 +1244,6 @@ for fx in tests/fixtures/*/; do (cd "$fx" && python3 ../../../archcheck/archchec
 
 # Python 표준 라이브러리 표가 이 Python 의 것과 같은가
 python3 scripts/gen_python_stdlib.py --check
-python3 scripts/gen_identifier_gap.py --check        # oxc 만 이름의 글자로 받는 코드 포인트의 표가 지금의 oxc, typescript 와 맞는가
-cargo test --release -p structure-outbound slow_shapes -- --ignored --nocapture   # 한도 길이의 느린 JSDoc 꼴 탐색(4분쯤)
 
 # 3층. 종료 코드 0 은 예외 밖의 차이와 쓰이지 않은 예외가 없다는 뜻이다. 미승인 예외는 --unapproved 가 따로 센다(있으면 1)
 cargo build -p bcode
@@ -1419,7 +1254,7 @@ python3 parity/fuzz_guard.py                         # Python guard 가 막는 B
 
 깊은 입력(괄호 200,000겹, 사슬 백만 겹)은 `crates/app/tests/check.rs` 와 outbound 의 단위 테스트가 만들어 돌린다. 스택과 한도를 바꿔 가며 재던 시제품의 `--stack-mb`, `--max-depth` 는 없어졌다. 값이 코드에 고정됐다(스택 1 GiB, 한도 200 과 1,000).
 
-시제품 때의 임시 사례(TypeScript 56개, Python 5개)는 작업용 임시 폴더에 있었고 커밋하지 않았다. 그 가운데 리뷰가 문제 삼은 모양은 outbound 의 단위 테스트로 다시 적었다(`jsdoc.rs`, `script.rs`, `python.rs`). 56개 전부를 다시 만들지는 않았다.
+시제품 때의 임시 사례(TypeScript 56개, Python 5개)는 작업용 임시 폴더에 있었고 커밋하지 않았다. 그 가운데 리뷰가 문제 삼은 모양은 outbound 의 단위 테스트로 다시 적었다(`python.rs`. TypeScript 의 것은 2026-12-22 에 `jsdoc.rs`, `script.rs` 와 함께 지웠다. 그 모양들은 `parity/diff_cli.py` 의 시나리오와 fixture `typescript_edge` 에 남아 두 판이 같은지 본다). 56개 전부를 다시 만들지는 않았다.
 
 ## 부록 C. 2차 독립 리뷰 지적 18건 처리
 
@@ -1502,6 +1337,8 @@ python3 parity/fuzz_guard.py                         # Python guard 가 막는 B
 
 ## 부록 F. 5차 독립 리뷰 지적 13건 처리
 
+> **대체됨(2026-12-22).** 이 부록의 TypeScript, JavaScript 읽기 항목(oxc, JSDoc, 원문 읽기, 이름 글자 표, 괄호 세기)은 그때의 구현에 대한 기록이다. 그 구현은 지웠고 지금은 `node` 와 `typescript` 패키지로 읽는다(7.3절). 가리키는 파일(`script.rs`, `jsdoc.rs`, `raw_scan.rs`, `js_depth.rs`, `identifier_gap.rs`, `fuzz_jsdoc.py`)과 분류(`jsdoc-*`, `text-superset`, `oxc-looser`, `escaped-name-refused`)는 더 없다. guard, 파일시스템, new-service, 비교기에 대한 항목은 그대로 유효하다.
+
 대상은 4차까지 고친 것 전체다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 열셋을 모두 고쳤다. 기각한 것은 없다. JSDoc 의 의존을 놓친 둘(4, 5번)은 하나씩 고치지 않고 전제를 바꿔 없앴다(7.4절). 고친 것마다 리뷰가 든 입력을 테스트로 먼저 만들어 실패를 확인했다. 10번은 고칠 타입의 모양이 먼저 있어야 테스트가 컴파일돼 실패를 실행으로 보지 못했다.
 
 | # | 지적 | 처리 | 재현 테스트 |
@@ -1523,6 +1360,8 @@ python3 parity/fuzz_guard.py                         # Python guard 가 막는 B
 5차 리뷰와 함께 CI 의 실패 둘도 고쳤다. Windows 의 clippy 는 `#[cfg(unix)]` 테스트만 쓰는 import 가 파일 머리에 있어 실패했다(`GapKind`, `LinkEnd`, `Unresolved`). macOS 에서 `cfg(unix)` 를 거짓으로 바꿔 clippy 를 돌려 찾았고 그 상태에서 경고 0건이다. Windows 에서 테스트가 통과하는지는 여전히 미확인이다. 1층의 표준 라이브러리 비교는 표의 형식을 바꿨다(7.1절).
 
 ## 부록 G. 6차 독립 리뷰 지적 17건 처리
+
+> **대체됨(2026-12-22).** 이 부록의 TypeScript, JavaScript 읽기 항목(oxc, JSDoc, 원문 읽기, 이름 글자 표, 괄호 세기)은 그때의 구현에 대한 기록이다. 그 구현은 지웠고 지금은 `node` 와 `typescript` 패키지로 읽는다(7.3절). 가리키는 파일(`script.rs`, `jsdoc.rs`, `raw_scan.rs`, `js_depth.rs`, `identifier_gap.rs`, `fuzz_jsdoc.py`)과 분류(`jsdoc-*`, `text-superset`, `oxc-looser`, `escaped-name-refused`)는 더 없다. guard, 파일시스템, new-service, 비교기에 대한 항목은 그대로 유효하다.
 
 대상은 5차까지 고친 것 전체다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 열일곱을 모두 재현했고 모두 고쳤다. 기각한 것은 없다. JSDoc 의 의존을 놓친 일곱(1, 2, 3, 5, 10, 11, 12번)과 13, 17번은 하나씩 고치지 않았다. 세 번의 리뷰가 같은 전제 위의 수정을 무너뜨렸으므로 전제를 글로 적고 시험한 뒤 읽기를 바꿨다(7.4절). 나머지는 리뷰가 든 입력을 테스트로 먼저 만들어 실패를 확인하고 고쳤다. JSDoc 쪽은 넓힌 `fuzz_jsdoc.py` 를 앞 판의 실행 파일에 돌려 실패(18,000개 가운데 601개)를 먼저 봤다.
 
@@ -1549,6 +1388,8 @@ python3 parity/fuzz_guard.py                         # Python guard 가 막는 B
 전제 시험에서 리뷰에 없던 놓침을 찾았다. 주석 안의 `export … from`, import 선언, `import = require`, 중괄호 없는 화살표 함수 본문의 문장이다(7.4절). 미승인 예외의 수는 그대로다(`[[diff]]` 아홉, `[[exit]]` 여섯). `jsdoc-superset` 의 범위가 넓어졌으므로 열린 결정 18의 글을 고쳤다.
 
 ## 부록 H. 7차 독립 리뷰 지적 19건 처리
+
+> **대체됨(2026-12-22).** 이 부록의 TypeScript, JavaScript 읽기 항목(oxc, JSDoc, 원문 읽기, 이름 글자 표, 괄호 세기)은 그때의 구현에 대한 기록이다. 그 구현은 지웠고 지금은 `node` 와 `typescript` 패키지로 읽는다(7.3절). 가리키는 파일(`script.rs`, `jsdoc.rs`, `raw_scan.rs`, `js_depth.rs`, `identifier_gap.rs`, `fuzz_jsdoc.py`)과 분류(`jsdoc-*`, `text-superset`, `oxc-looser`, `escaped-name-refused`)는 더 없다. guard, 파일시스템, new-service, 비교기에 대한 항목은 그대로 유효하다.
 
 대상은 6차까지 고친 것 전체다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 열아홉을 모두 재현했다. 기각한 것은 없다. 열여섯을 고쳤고, 하나(7번)는 틈을 좁히고 남은 구간을 적었고, 둘(11, 13번)은 고치지 않기로 정하고 차이를 예외와 알려진 놓침으로 올렸다.
 
@@ -1580,6 +1421,8 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 
 ## 부록 I. 8차 독립 리뷰 지적 11건 처리
 
+> **대체됨(2026-12-22).** 이 부록의 TypeScript, JavaScript 읽기 항목(oxc, JSDoc, 원문 읽기, 이름 글자 표, 괄호 세기)은 그때의 구현에 대한 기록이다. 그 구현은 지웠고 지금은 `node` 와 `typescript` 패키지로 읽는다(7.3절). 가리키는 파일(`script.rs`, `jsdoc.rs`, `raw_scan.rs`, `js_depth.rs`, `identifier_gap.rs`, `fuzz_jsdoc.py`)과 분류(`jsdoc-*`, `text-superset`, `oxc-looser`, `escaped-name-refused`)는 더 없다. guard, 파일시스템, new-service, 비교기에 대한 항목은 그대로 유효하다.
+
 대상은 7차까지 고친 것 전체다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 열하나를 모두 재현했다. 기각한 것은 없다. 열하나를 모두 고쳤다. 재현은 리뷰의 입력을 tsc 6.0.3 과 앞 판의 실행 파일에 나란히 넣어 확인했고(1, 2, 3, 5, 6, 11번), 나머지는 테스트를 먼저 만들어 실패를 본 뒤 고쳤다.
 
 1번은 7차 뒤에 남긴 가정("따옴표를 삼키는 토큰이 시작할 수 있는 글자를 안다")의 반례였다. 삼키는 토큰이 아니라 스캐너가 읽는 방식이 바뀌는 길이었고, 목록에 낱말 하나를 더하는 것으로도 닫힌다. 그렇게 하지 않고 기본값을 뒤집었다. 따옴표가 짝을 이룬다는 것을 예외로 두고, 예외가 서는 글자를 tsc 의 `scan` 을 읽어 정해 두었다(7.4절의 3, 4). 9번도 같은 꼴이었다. 글의 뜻을 따지는 코드를 `approved` 에서 `approvers` 로 옮겨 두었던 것을 지웠다.
@@ -1601,6 +1444,8 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 미승인 예외는 `[[diff]]` 열여섯에서 스물로 늘었다(`[[exit]]` 는 여섯 그대로). 늘어난 넷은 `cli:jsdoc-string-that-is-not-a-module` 의 둘(모듈 이름에 `\u` 를 적은 두 줄. 닫는 따옴표 뒤의 글이 Rust 만 A08 이다. 두 판이 같아야 하는 fixture 에 있던 줄을 시나리오로 옮겼다)과 `cli:unpaired-surrogate-in-a-module-name` 의 둘이다. 넷 모두 Rust 판이 더 막는 쪽이다.
 
 ## 부록 J. 9차 독립 리뷰 지적 10건 처리
+
+> **대체됨(2026-12-22).** 이 부록의 TypeScript, JavaScript 읽기 항목(oxc, JSDoc, 원문 읽기, 이름 글자 표, 괄호 세기)은 그때의 구현에 대한 기록이다. 그 구현은 지웠고 지금은 `node` 와 `typescript` 패키지로 읽는다(7.3절). 가리키는 파일(`script.rs`, `jsdoc.rs`, `raw_scan.rs`, `js_depth.rs`, `identifier_gap.rs`, `fuzz_jsdoc.py`)과 분류(`jsdoc-*`, `text-superset`, `oxc-looser`, `escaped-name-refused`)는 더 없다. guard, 파일시스템, new-service, 비교기에 대한 항목은 그대로 유효하다.
 
 대상은 8차까지 고친 것 전체다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 열을 모두 재현했다. 아홉을 고쳤고 하나(9번)는 고치지 않고 미승인 예외로 두었다. 재현은 리뷰의 입력을 tsc 6.0.3, CPython 3.15.0, 앞 판의 실행 파일에 넣어 확인했고, 고칠 때는 테스트를 먼저 만들어 실패를 본 뒤 고쳤다.
 
@@ -1624,6 +1469,8 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 미승인 예외는 `[[diff]]` 스물에서 스물넷으로 늘었다(`[[exit]]` 는 여섯 그대로). 늘어난 넷은 전부 9번의 `cli:jsdoc-on-several-nodes` 다. Python 만 내는 A08 둘과 "위반 3건", "위반 1건" 줄이다. 사용자가 맞추기로 정하면 이 넷과 시나리오를 지우고 붙는 노드 수를 세는 코드를 넣는다.
 
 ## 부록 K. 10차 독립 리뷰 지적 15건 처리
+
+> **대체됨(2026-12-22).** 이 부록의 TypeScript, JavaScript 읽기 항목(oxc, JSDoc, 원문 읽기, 이름 글자 표, 괄호 세기)은 그때의 구현에 대한 기록이다. 그 구현은 지웠고 지금은 `node` 와 `typescript` 패키지로 읽는다(7.3절). 가리키는 파일(`script.rs`, `jsdoc.rs`, `raw_scan.rs`, `js_depth.rs`, `identifier_gap.rs`, `fuzz_jsdoc.py`)과 분류(`jsdoc-*`, `text-superset`, `oxc-looser`, `escaped-name-refused`)는 더 없다. guard, 파일시스템, new-service, 비교기에 대한 항목은 그대로 유효하다.
 
 대상은 9차까지 고친 것 전체다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 열다섯 가운데 열둘이 9차에서 넣은 두 가지 흉내에서 나왔다. 이스케이프로 적은 이름을 tsc 처럼 다시 읽는 코드(1, 2, 3, 4, 11번)와 GitHub 의 CODEOWNERS 규칙을 따라 적은 코드(5, 6, 7, 12, 13, 14번)다. 둘 다 앞 차례의 지적을 고치며 넣었고, 넣은 자리에서 새 지적이 나왔다. 같은 전제("남의 규칙을 충분히 따라 적을 수 있다")의 수정이 두 차례 같은 문을 통과하지 못했으므로 전제를 버렸다. 흉내를 지우고, 가릴 수 없는 입력은 막거나(이름) 검사하지 않는다고 적었다(승인자). 8번도 같은 꼴이다. 느린 입력을 꼴마다 고치지 않고 길이를 막았다. 이 세 결정은 사용자를 대신해 일을 맡긴 쪽이 정했고, 새 분류 둘은 미승인 예외로 올렸다.
 
@@ -1653,6 +1500,8 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 
 ## 부록 L. 11차 독립 리뷰 지적 6건 처리
 
+> **대체됨(2026-12-22).** 이 부록의 TypeScript, JavaScript 읽기 항목(oxc, JSDoc, 원문 읽기, 이름 글자 표, 괄호 세기)은 그때의 구현에 대한 기록이다. 그 구현은 지웠고 지금은 `node` 와 `typescript` 패키지로 읽는다(7.3절). 가리키는 파일(`script.rs`, `jsdoc.rs`, `raw_scan.rs`, `js_depth.rs`, `identifier_gap.rs`, `fuzz_jsdoc.py`)과 분류(`jsdoc-*`, `text-superset`, `oxc-looser`, `escaped-name-refused`)는 더 없다. guard, 파일시스템, new-service, 비교기에 대한 항목은 그대로 유효하다.
+
 대상은 10차까지 고친 것 전체다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 여섯을 모두 재현했고 모두 고쳤다. 기각한 것은 없다. 1, 2, 4번은 같은 꼴이다. oxc 와 tsc 가 같은 글을 다르게 읽는 자리에서 Python 판이 막던 것을 Rust 판이 통과시켰다. 10차의 원칙을 그대로 따랐다. tsc 의 읽기를 따라 적지 않고, 두 파서가 다르게 읽을 수 있는 꼴을 만나면 그 파일을 A12 로 막는다. 이 원칙은 사용자를 대신해 일을 맡긴 쪽이 정했고, 새 분류 둘은 미승인 예외로 올렸다.
 
 | # | 지적 | 처리 | 확인 |
@@ -1673,6 +1522,8 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 **리뷰가 낸 여섯 밖에서 본 것.** `.js`, `.mjs`, `.cjs` 파일을 tsc 는 JSX 를 읽는 문법으로, oxc 는 JSX 없이 읽는다. JSX 의 글 안에 따옴표를 넣어 뒤의 `require` 를 숨기는 꼴 둘을 만들어 보았고 oxc 가 둘 다 문법 오류로 막았다(실측). 통과로 끝나는 꼴은 찾지 못했다. 찾지 못한 것이지 없다는 근거는 아니다(12절).
 
 ## 부록 M. 12차 독립 리뷰 지적 7건 처리
+
+> **대체됨(2026-12-22).** 이 부록의 TypeScript, JavaScript 읽기 항목(oxc, JSDoc, 원문 읽기, 이름 글자 표, 괄호 세기)은 그때의 구현에 대한 기록이다. 그 구현은 지웠고 지금은 `node` 와 `typescript` 패키지로 읽는다(7.3절). 가리키는 파일(`script.rs`, `jsdoc.rs`, `raw_scan.rs`, `js_depth.rs`, `identifier_gap.rs`, `fuzz_jsdoc.py`)과 분류(`jsdoc-*`, `text-superset`, `oxc-looser`, `escaped-name-refused`)는 더 없다. guard, 파일시스템, new-service, 비교기에 대한 항목은 그대로 유효하다.
 
 대상은 11차까지 고친 것 전체다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 일곱을 모두 재현했다. 1, 2, 3번은 11차에 넣은 `/` 문맥 판정이 놓친 자리이고 하나씩 막지 않았다. 일을 맡긴 쪽이 전제를 바꾸기로 정했다. "두 파서가 같은 토큰 열을 만든다고 확인할 수 있다"를 버리고, 코드의 의존을 구문 트리와 파일 원문의 합집합으로 읽는다(7.3절). 파일 전체를 JSDoc 처럼 넓게 읽으면 domain 계층에서 쓸 수 없어(JS 라이브러리 말뭉치의 54% 파일에서 55만 건을 더 읽는 판이) 이 작업에서 JSDoc 밖의 읽기를 문자열 앞의 글로 좁혔다. 그 좁히기는 사용자의 승인이 필요하다(열린 결정 18).
 

@@ -8,6 +8,8 @@ Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅
 
 확인한 것(macOS, 2026-12-21, 3·4차 리뷰를 처리한 뒤). `cargo test --workspace --locked` 가 212개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 77개를 돌려 전부 통과한다. `python3 parity/diff_cli.py --min-scenarios 240` 이 246개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다(종료 코드 0). 그 가운데 5개 시나리오는 미승인 예외로만 설명되고, `python3 parity/diff_cli.py --unapproved` 는 미승인 예외 6건을 세고 1 로 끝난다. 사용자가 승인하기 전까지 그것이 정상이다. `python3 parity/fuzz_guard.py` 는 무작위 Bash 명령 6000개에서 Python 판이 막고 Rust 판이 놓친 것 0건으로 끝난다. Linux 와 Windows 에서는 CI 가 돌린다. 이 문서를 쓰는 시점에는 그 결과를 보지 못했다.
 
+확인한 것(macOS, 2026-12-22, TypeScript 를 node 와 `typescript` 패키지로 읽게 바꾼 뒤). `cargo test --workspace --locked` 가 217개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 89개를 돌려 전부 통과한다. `python3 parity/diff_cli.py --min-scenarios 240` 이 281개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다. 그 가운데 6개 시나리오는 미승인 예외로만 설명되고 `--unapproved` 는 8건을 센다.
+
 ## tests/test_hooks.py
 
 테스트 함수 25개(하위 사례까지 세면 32개) 전부에 대응하는 Rust 테스트가 있다. 빠진 것은 없다.
@@ -30,7 +32,7 @@ Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅
 | `PostEditTest.test_reports_violation_back_to_claude` | `post_edit_reports_a_violation_back_to_claude` | `hook:post-edit:python-violation` |
 | `PostEditTest.test_reports_violation_when_the_path_is_typed_in_other_case` | `post_edit_reports_a_violation_when_the_path_is_typed_in_another_case` | `hook:post-edit:path-in-other-case` |
 | `PostEditTest.test_unicode_normalization_of_the_path_does_not_crash` | `post_edit_survives_another_unicode_normalization_of_the_path` | `hook:post-edit:path-in-other-normalization` |
-| `PostEditTest.test_reports_typescript_violation_through_the_compiler` | `post_edit_reports_a_typescript_violation_without_node` | `hook:post-edit:typescript-violation` |
+| `PostEditTest.test_reports_typescript_violation_through_the_compiler` | `post_edit_reports_a_typescript_violation_through_the_compiler`. node 가 없을 때는 `post_edit_reports_that_a_typescript_file_went_unchecked_without_node` | `hook:post-edit:typescript-violation`, `hook:post-edit:typescript-without-node` |
 | `PostEditTest.test_clean_file_passes_silently` | `post_edit_passes_a_clean_file_silently` | `hook:post-edit:clean-file` |
 | `PostEditTest.test_file_outside_any_service_is_ignored` | `post_edit_ignores_a_file_outside_any_service` | `hook:post-edit:outside-any-service` |
 | `PostEditTest.test_file_outside_every_root_of_a_service_is_ignored` | `post_edit_ignores_a_file_outside_every_root_of_a_service` | `hook:post-edit:outside-every-root` |
@@ -42,7 +44,7 @@ Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅
 
 달라진 점이 있는 대응이다.
 
-- `test_reports_typescript_violation_through_the_compiler` 는 Node 의 TypeScript 컴파일러가 있어야 통과한다. Rust 테스트는 PATH 를 빈 폴더로 두고 같은 위반(A08, A03)을 잡는다. 이전의 목적이 그것이다.
+- `test_reports_typescript_violation_through_the_compiler` 는 Node 의 TypeScript 컴파일러가 있어야 통과한다. Rust 테스트도 같다(2026-12-22. Rust 판도 node 와 `typescript` 패키지로 읽는다. `design/bcode-rust.md` 7.3절). node 가 없는 PATH 에서는 두 판 모두 "node 를 찾지 못해" 를 알리고 2 로 끝난다.
 - `test_reports_violation_when_the_path_is_typed_in_other_case` 와 `test_unicode_normalization_of_the_path_does_not_crash` 는 두 판 모두 대소문자나 유니코드 정규화를 구분하지 않는 볼륨에서만 단언한다. 구분하는 볼륨(Linux 러너)에서는 단언 없이 끝난다.
 - `test_file_outside_any_service_is_ignored` 는 두 판 모두 임시 폴더 위에 `archcheck.toml` 이 있으면 단언 없이 끝난다.
 - `session_start_gives_guidance_only_inside_a_service` 는 Python 테스트보다 하나를 더 본다. 안내의 "규칙 원천" 경로가 레포의 `rules/rules.toml` 이다(unix 에서만 글자까지 견준다).
@@ -121,9 +123,7 @@ Python 판에 대응하는 테스트가 없는 것들이다. 리뷰가 든 입�
 
 | 무엇을 보나 | 테스트 | 두 판을 견주는 자리 |
 |---|---|---|
-| JSDoc 의 의존(앞 토큰과 같은 줄의 주석, 템플릿 리터럴 타입과 그 중첩, 조건부 타입, `\u{...}`, U+00A0, CR 과 U+2028 뒤의 줄 머리 별표, 괄호 없는 `import "x"`, 깨진 `@import` 절) | `crates/structure/adapter/outbound/src/raw_scan.rs` 의 단위 테스트, `script.rs` `every_jsdoc_dependency_the_reviews_found_missing_is_read` | fixture `typescript_edge` 의 `jsdocEdge.js`, `jsdocNested.ts`. `parity/fuzz_jsdoc.py` 가 무작위 주석에서 tsc 가 읽은 의존을 Rust 판이 모두 읽는지 본다 |
-| JSDoc 타입 식의 문법 오류(다음 줄의 타입, 기본값 있는 매개변수, 기본값의 비교 연산자, 마지막 점, 이름 다음 줄의 타입, 괄호 한도) | `crates/structure/adapter/outbound/src/jsdoc.rs` 의 단위 테스트 | fixture `typescript_edge` 의 `badjsdocNextLine.js`, `badjsdocDefault.js`, `badjsdocDot.js`, `badjsdocParamNextLine.js`. `expect.toml` 을 Python 테스트, Rust 테스트, `compare.py`, `diff_cli.py` 가 읽는다 |
-| U+2028, U+2029 가 한 줄 주석을 끝낸다 | `js_depth.rs` `a_unicode_line_separator_ends_a_line_comment` | |
+| TypeScript, JavaScript 의 의존, 빈 catch, 문법 오류(JSDoc 포함) | 컴파일러의 결과를 옮기는 일은 `crates/structure/adapter/outbound/src/tsc.rs` 의 단위 테스트. 루트마다 한 번 부르고, 없는 컴파일러는 다시 묻지 않고, 실패한 실행은 파일마다 다시 묻는 흐름은 `crates/structure/application/tests/check.rs`. 실제 node 로는 `crates/app/tests/check.rs` 의 `a_typescript_syntax_error_is_a12_and_an_empty_catch_is_l01`, `the_typescript_package_is_found_in_the_service_or_reported_missing`, `a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged` | fixture `typescript`, `typescript_edge` 와 `parity/diff_cli.py` 의 `cli:` TypeScript 시나리오. 앞 판의 JSDoc, 원문 읽기 테스트(`raw_scan.rs`, `jsdoc.rs`, `script.rs`, `js_depth.rs`, `fuzz_jsdoc.py`)는 2026-12-22 에 그 코드와 함께 지웠다 |
 | CR 만 쓰는 Kotlin, Swift | `line_based.rs` `a_lone_carriage_return_ends_a_line` | fixture `kotlin_edge` 의 `CrOnly.kt`, `swift_edge` 의 `CrOnly.swift` |
 | Python 들여쓰기 100단 | `python.rs` `indentation_past_cpython_s_limit_is_refused` | fixture `python_edge` 의 `indent100.py` |
 | 읽는 사이에 사라진 상위 `Cargo.toml` | `cargo.rs` `a_manifest_above_that_vanishes_between_the_check_and_the_read_is_a_failure` | |
