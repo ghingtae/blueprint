@@ -3,8 +3,10 @@
 # 아직 없는 것: launcher/bcode.sh(선택 스크립트), launcher/windows-selector(32비트 x86 선택기 crate), scripts/verify_release.sh.
 # 셋 다 3단계에서 만든다. 없으면 아래 "3단계 준비물" 단계가 이유를 쓰고 실패한다. 반쯤 된 배포를 내지 않는다.
 #
-# 공개하는 순서(설계 8.4절). 배포 트리를 러너 안에서 커밋으로 만든다 → verify_release.sh --local 이 그 커밋과 bin/ 을 소스 태그와 대조한다
-# → 통과한 뒤에만 배포 태그를 밀고 Release 를 만든다 → 공개된 것을 verify_release.sh 로 한 번 더 본다.
+# 공개하는 순서(설계 8.4절). 받은 실행 파일을 빌드 작업이 남긴 해시와 대조한다 → 출처 증명을 만든다 → 배포 트리를 러너 안에서 커밋으로 만든다
+# → verify_release.sh --local 이 그 커밋과 bin/ 을 소스 태그와 대조한다 → 통과한 뒤에만 배포 태그를 밀고 Release 를 초안으로 만들어 채운 뒤 공개한다
+# → 공개된 것을 verify_release.sh 로 한 번 더 본다.
+# 태그를 민 뒤에 실패하면 publish 작업만 다시 돌린다(Re-run failed jobs). 같은 산출물로 같은 커밋을 만들므로 태그가 부딪히지 않고, 멈춘 자리부터 잇는다.
 # verify_release.sh 가 받는 인자: `--local <버전>` 은 이 작업 폴더의 태그 <버전> 과 bin/ 을 보고, `<버전>` 만 주면 원격의 태그와 Release 를 본다.
 name: release
 
@@ -44,7 +46,7 @@ jobs:
           git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null || status=$?
           case "$status" in
             0)
-              echo "배포 태그 $version 이 이미 있다. 같은 버전을 다시 내지 않는다. 새 소스 태그로 새 버전을 낸다" >&2
+              echo "배포 태그 $version 이 이미 있다. 같은 버전을 다시 빌드하지 않는다. Release 가 끝나지 않았으면 그 실행의 publish 작업만 다시 돌린다(Re-run failed jobs). 아니면 새 소스 태그로 새 버전을 낸다" >&2
               exit 1
               ;;
             2) ;;
@@ -67,6 +69,15 @@ jobs:
           - { target: x86_64-pc-windows-msvc, os: windows-latest, name: bcode-Windows-x64.exe }
           - { target: aarch64-pc-windows-msvc, os: windows-latest, name: bcode-Windows-arm64.exe }
     runs-on: ${{ matrix.os }}
+    # 빌드한 파일의 SHA-256. 대상마다 그 대상의 작업만 자기 값을 채운다. publish 와 reproduce 가 받은 파일을 이 값과 대조한다.
+    # 산출물 저장소를 거치지 않는 값이다. download-artifact 는 받은 것이 올린 것과 달라도 경고만 낸다.
+    outputs:
+      aarch64-apple-darwin: ${{ steps.sha256.outputs.aarch64-apple-darwin }}
+      x86_64-apple-darwin: ${{ steps.sha256.outputs.x86_64-apple-darwin }}
+      x86_64-unknown-linux-musl: ${{ steps.sha256.outputs.x86_64-unknown-linux-musl }}
+      aarch64-unknown-linux-musl: ${{ steps.sha256.outputs.aarch64-unknown-linux-musl }}
+      x86_64-pc-windows-msvc: ${{ steps.sha256.outputs.x86_64-pc-windows-msvc }}
+      aarch64-pc-windows-msvc: ${{ steps.sha256.outputs.aarch64-pc-windows-msvc }}
     steps:
       - uses: actions/checkout@v4
       - name: Rust 도구와 대상
@@ -84,6 +95,13 @@ jobs:
           built="target/${{ matrix.target }}/release/bcode"
           [ -f "$built.exe" ] && built="$built.exe"
           cp "$built" "out/${{ matrix.name }}"
+      - name: 빌드한 파일의 해시를 작업 출력으로 남긴다
+        id: sha256
+        shell: bash
+        run: |
+          # macOS 러너에 sha256sum 이 없을 수 있다. 둘 다 "해시 이름" 꼴로 낸다.
+          sum="$(sha256sum "out/${{ matrix.name }}" || shasum -a 256 "out/${{ matrix.name }}")"
+          echo "${{ matrix.target }}=${sum%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
@@ -94,6 +112,8 @@ jobs:
   selector:
     needs: preflight
     runs-on: windows-latest
+    outputs:
+      sha256: ${{ steps.sha256.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
       - name: Rust 도구와 대상
@@ -103,6 +123,12 @@ jobs:
       - run: cargo build --release --locked --manifest-path launcher/windows-selector/Cargo.toml --target i686-pc-windows-msvc
       - shell: bash
         run: mkdir -p out && cp launcher/windows-selector/target/i686-pc-windows-msvc/release/bcode.exe out/bcode.exe
+      - name: 빌드한 파일의 해시를 작업 출력으로 남긴다
+        id: sha256
+        shell: bash
+        run: |
+          sum="$(sha256sum out/bcode.exe)"
+          echo "sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: bcode.exe
@@ -125,11 +151,13 @@ jobs:
           rustup target add ${{ matrix.target }}
           sudo apt-get update && sudo apt-get install --yes musl-tools
       - run: cargo build --release --locked -p bcode --target ${{ matrix.target }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: ${{ matrix.name }}
-          path: first
-      - run: cmp "first/${{ matrix.name }}" "target/${{ matrix.target }}/release/bcode"
+      # 처음 빌드한 파일을 내려받아 견주지 않는다. publish 가 받은 파일을 대조하는 바로 그 해시와 견준다.
+      - name: 다시 빌드한 파일이 처음 빌드한 파일과 같은가
+        env:
+          FIRST: ${{ needs.build.outputs[matrix.target] }}
+        run: |
+          [ -n "$FIRST" ]
+          echo "$FIRST  target/${{ matrix.target }}/release/bcode" | sha256sum --check --strict
 
   publish:
     needs: [build, selector, reproduce]
@@ -145,6 +173,24 @@ jobs:
         with:
           path: bin
           merge-multiple: true
+      # 이 단계가 실패하면 그 뒤의 증명, 커밋, 공개는 돌지 않는다. 뒤의 단계에 always() 나 continue-on-error 를 두지 않는다.
+      - name: 받은 파일이 빌드한 파일인가(빌드 작업이 남긴 해시와 대조한다)
+        env:
+          EXPECTED: |
+            ${{ needs.build.outputs.aarch64-apple-darwin }}  bcode-Darwin-arm64
+            ${{ needs.build.outputs.x86_64-apple-darwin }}  bcode-Darwin-x86_64
+            ${{ needs.build.outputs.x86_64-unknown-linux-musl }}  bcode-Linux-x86_64
+            ${{ needs.build.outputs.aarch64-unknown-linux-musl }}  bcode-Linux-aarch64
+            ${{ needs.build.outputs.x86_64-pc-windows-msvc }}  bcode-Windows-x64.exe
+            ${{ needs.build.outputs.aarch64-pc-windows-msvc }}  bcode-Windows-arm64.exe
+            ${{ needs.selector.outputs.sha256 }}  bcode.exe
+        run: |
+          printf '%s' "$EXPECTED" > "$RUNNER_TEMP/built.sha256"
+          # 해시를 남기지 않은 작업이 있으면 그 줄은 해시 없이 이름만 남는다. 대조할 줄이 일곱이 아니면 멈춘다.
+          [ "$(grep --count --extended-regexp '^[0-9a-f]{64}  [A-Za-z0-9._-]+$' "$RUNNER_TEMP/built.sha256")" -eq 7 ]
+          cd bin
+          sha256sum --check --strict "$RUNNER_TEMP/built.sha256"
+          [ "$(ls | wc -l)" -eq 7 ]
       - name: 선택 스크립트는 리뷰한 원본을 그대로 복사한다
         run: |
           cp launcher/bcode.sh bin/bcode
@@ -171,6 +217,9 @@ jobs:
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # 커밋의 날짜는 소스 커밋의 것으로 고정한다. publish 를 다시 돌려도 같은 산출물에서 같은 커밋이 나와, 이미 민 태그와 부딪히지 않는다.
+          when="$(git show --no-patch --format=%cI "$GITHUB_SHA")"
+          export GIT_AUTHOR_DATE="$when" GIT_COMMITTER_DATE="$when"
           git checkout --orphan "release-$version"
           git add --force bin
           git add --all
@@ -185,8 +234,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#src-}"
+          # 다시 돌린 실행에서는 태그가 이미 같은 커밋을 가리킨다. 다른 커밋이면 git 이 거절한다.
           git push origin "refs/tags/$version"
-          gh release create "$version" bin/* "$RUNNER_TEMP/SHA256SUMS" --title "bcode $version" --notes "소스 태그 $GITHUB_REF_NAME ($GITHUB_SHA) 에서 빌드했다."
+          # Release 는 초안으로 만들어 파일을 다 올린 뒤에 공개한다. 중간에 실패하면 초안이 남고, 다시 돌리면 거기서 잇는다.
+          # 조회가 실패해도 없는 것으로 보고 만들기를 시도한다. 이미 있으면 만들기가 실패해 멈춘다.
+          draft="$(gh release view "$version" --json isDraft --jq .isDraft)" || draft=absent
+          if [ "$draft" = false ]; then
+            echo "Release $version 은 이미 공개돼 있다. 파일을 바꾸지 않고 아래 단계의 검증만 한다"
+            exit 0
+          fi
+          if [ "$draft" = absent ]; then
+            gh release create "$version" --draft --verify-tag --title "bcode $version" --notes "소스 태그 $GITHUB_REF_NAME ($GITHUB_SHA) 에서 빌드했다."
+          fi
+          gh release upload "$version" bin/* "$RUNNER_TEMP/SHA256SUMS" --clobber
+          gh release edit "$version" --draft=false
       - name: 공개된 태그와 Release 를 받아 한 번 더 확인한다
         env:
           GH_TOKEN: ${{ github.token }}
