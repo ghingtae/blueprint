@@ -73,9 +73,11 @@ jobs:
           python3 parity/compare.py --py-corpus "$STD" --min-files 1900 --python 3.9 --python 3.11 --python 3.13 --expect parity/stdlib_expected.toml
       - name: 1층. 구문 읽기(typescript/lib)
         run: python3 parity/compare.py --ts-corpus node_modules/typescript/lib --min-files 100
+      - name: 1층. 무작위 JSDoc 주석에서 tsc 가 읽는 의존을 Rust 판도 모두 읽는가
+        run: python3 parity/fuzz_jsdoc.py
       - name: Python 표준 라이브러리 이름 표가 이 Python 의 것과 같은가
         run: python3 scripts/gen_python_stdlib.py --check
-      # 시나리오는 macOS 에서 246개, Linux 에서 244개다(대소문자와 정규화를 구분하지 않는 볼륨의 둘은 macOS 에서만 생긴다).
+      # 시나리오는 macOS 에서 247개, Linux 에서 245개다(대소문자와 정규화를 구분하지 않는 볼륨의 둘은 macOS 에서만 생긴다).
       # 예외 밖의 차이나 쓰이지 않은 예외가 있으면 실패한다. 미승인 예외로 설명되는 차이는 여기서 실패시키지 않고 아래 단계가 따로 센다.
       - name: 3층. CLI 와 훅의 종료 코드, stdout, stderr
         run: python3 parity/diff_cli.py --min-scenarios 240

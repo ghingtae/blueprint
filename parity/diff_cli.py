@@ -54,7 +54,7 @@ RULES = {r["id"]: r for r in tomllib.loads((HARNESS / "rules" / "rules.toml").re
 # 의도된 차이의 분류(설계 9.3절). 여기 없는 분류는 예외로 받지 않는다.
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
-    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
+    "toml-newer", "depth-limit", "jsdoc-wider", "jsdoc-superset", "jsdoc-semantic", "oxc-stricter", "oxc-looser", "stdlib-table",
     "no-node-needed", "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact",
 }
 
@@ -344,6 +344,10 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     svc = copy(sandbox, "python", "cli-link")
     (svc / "src/ordering/domain/notes.txt").symlink_to("order.py")
     out.append(check_scenario(sides, "cli:file-and-its-link-once", svc, ["src/ordering/domain/order.py", "src/ordering/domain/notes.txt"]))
+    # JSDoc 의 의존은 주석 원문에서 찾는다(설계 7.4절). tsc 가 읽지 않는 산문과 @example 속의 import("x") 도 의존이다.
+    svc = copy(sandbox, "typescript", "cli-jsdoc-prose")
+    (svc / "src/ordering/domain/prose.ts").write_text('/**\n * 저장은 import("../infrastructure/db") 가 맡는다.\n * @example\n * const pg = await import("pg");\n */\nexport const a = 1;\n', encoding="utf-8")
+    out.append(check_scenario(sides, "cli:jsdoc-import-outside-a-type", svc, ["src/ordering/domain/prose.ts"]))
     out.append(check_scenario(sides, "cli:config-from-another-folder", HARNESS / "tests", ["--config", str(FX / "python" / "archcheck.toml")]))
     out.append(check_scenario(sides, "cli:no-config", sandbox / "lone", []))
     out.append(check_scenario(sides, "cli:self-check", HARNESS, []))

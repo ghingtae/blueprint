@@ -11,7 +11,7 @@ use oxc_span::SourceType;
 use structure_domain::{RawImport, ScriptExt, SourceFacts, Unparseable};
 
 use crate::text::{LineIndex, Newlines};
-use crate::{js_depth, jsdoc};
+use crate::{js_depth, jsdoc, jsdoc_deps};
 
 /// 이보다 깊은 괄호 중첩은 해석하지 않는다. 정상 코드는 여기에 가지 않는다.
 const MAX_BRACKET_DEPTH: usize = 1000;
@@ -49,12 +49,23 @@ pub(crate) fn facts(source: &str, ext: ScriptExt, declaration: bool) -> Result<S
         let Some(content) = source.get(start..end).filter(|content| content.starts_with('*')) else {
             continue;
         };
-        let doc = jsdoc::read(content, start);
-        collector
-            .specifiers
-            .extend(doc.imports.into_iter().map(|(offset, module)| (lines.line_of(offset), module)));
+        // 의존은 주석 원문에서 찾고(놓치지 않는 쪽), 타입 식의 문법 오류는 따로 읽는다(최선 노력).
+        let found = jsdoc_deps::dependencies(content);
+        collector.specifiers.extend(
+            found
+                .modules
+                .into_iter()
+                .map(|(offset, module)| (lines.line_of(start + offset), module)),
+        );
+        if let Some(offset) = found.refused {
+            let message = format!(
+                "JSDoc 안의 문자열이 {}바이트를 넘어 의존을 해석하지 않는다",
+                jsdoc_deps::MAX_LITERAL
+            );
+            errors.push((start + offset, message));
+        }
         if report_jsdoc_errors {
-            errors.extend(doc.errors);
+            errors.extend(jsdoc::read(content, start).errors);
         }
     }
     if let Some((offset, message)) = errors.into_iter().min_by_key(|(offset, _)| *offset) {
@@ -213,6 +224,83 @@ mod tests {
             Ok(Vec::new()),
             specifiers("a(); /**/ /* @type {import('./no').T} */\n", ScriptExt::Js)
         );
+    }
+
+    /// 독립 리뷰 3차와 5차가 낸 JSDoc 의존 반례 전부. 주석 원문에서 찾으므로 주석의 구조를 읽지 못해도 놓치지 않는다.
+    #[test]
+    fn every_jsdoc_dependency_the_reviews_found_missing_is_read() {
+        let db = "../infrastructure/db";
+        let cases: [(&str, ScriptExt, u32, &str); 12] = [
+            (
+                "/** @type {import(\r * '../infrastructure/db').T} */\nlet x;\n",
+                ScriptExt::Js,
+                2,
+                db,
+            ),
+            (
+                "/** @type {import(\u{2028} * '../infrastructure/db').T} */\nlet x;\n",
+                ScriptExt::Js,
+                2,
+                db,
+            ),
+            (
+                "/** @type {`${`}` | import('../infrastructure/db').T}`} */\nlet x;\n",
+                ScriptExt::Ts,
+                1,
+                db,
+            ),
+            (
+                "const x = /** @type {import(\"../infrastructure/db\").T} */\n(value);\n",
+                ScriptExt::Js,
+                1,
+                db,
+            ),
+            (
+                "/** @type {`id-${import(\"@team/pkg\").ID}`} */\nlet x;\n",
+                ScriptExt::Js,
+                1,
+                "@team/pkg",
+            ),
+            (
+                "/** @type string extends string ? import(\"@team/pkg\").T : never */\nlet x;\n",
+                ScriptExt::Js,
+                1,
+                "@team/pkg",
+            ),
+            (
+                "/** @import {DB} from \"../infra\\u{0000073}tructure/db\" */\nlet x;\n",
+                ScriptExt::Js,
+                1,
+                db,
+            ),
+            (
+                "/** @import { X } from\u{a0}\"@team/pkg\" */\nlet x;\n",
+                ScriptExt::Js,
+                1,
+                "@team/pkg",
+            ),
+            ("/** @type {import(\"@team/pkg\").T} */\nlet x;\n", ScriptExt::Js, 1, "@team/pkg"),
+            ("/** @import { X } from \"@team/pkg\" */\nlet x;\n", ScriptExt::Js, 1, "@team/pkg"),
+            (
+                "/** @import { X } from \"../infra\\u0073tructure/db\" */\nlet x;\n",
+                ScriptExt::Js,
+                1,
+                db,
+            ),
+            (
+                "/** @type {import('../infra\\x73tructure/db').X} */\nlet x;\n",
+                ScriptExt::Js,
+                1,
+                db,
+            ),
+        ];
+        for (source, ext, line, module) in cases {
+            let found = specifiers(source, ext);
+            assert!(
+                found.as_ref().is_ok_and(|rows| rows.contains(&row(line, module))),
+                "{source:?}: {found:?}"
+            );
+        }
     }
 
     #[test]

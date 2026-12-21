@@ -6,6 +6,7 @@ mod config;
 mod git;
 mod js_depth;
 mod jsdoc;
+mod jsdoc_deps;
 mod line_based;
 mod python;
 mod script;
