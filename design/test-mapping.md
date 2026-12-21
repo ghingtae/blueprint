@@ -115,13 +115,14 @@ Python 판에 없고 Rust 판에만 있는 `new-service` 테스트다.
 | `scaffold-outbound` | `src/lib.rs`, `tests/files.rs` | 6 | 템플릿 채우기, 실제 폴더에 만들기와 되돌리기 |
 | `bcode` | `tests/hooks.rs`, `tests/new_service.rs`, `tests/version.rs`, `tests/check.rs` | 69 | 실행 파일의 종료 코드와 출력 |
 
-## 3·4차 독립 리뷰 뒤에 더한 테스트
+## 3·4·5차 독립 리뷰 뒤에 더한 테스트
 
-Python 판에 대응하는 테스트가 없는 것들이다. 리뷰가 든 입력을 재현하려고 새로 썼다. 지적과 테스트의 대응은 `design/bcode-rust.md` 의 부록 D 와 부록 E 에 있다. 세 번째 열은 두 판을 직접 견주는 자리다. 비어 있으면 Rust 테스트만 있다.
+Python 판에 대응하는 테스트가 없는 것들이다. 리뷰가 든 입력을 재현하려고 새로 썼다. 지적과 테스트의 대응은 `design/bcode-rust.md` 의 부록 D, E, F 에 있다. 세 번째 열은 두 판을 직접 견주는 자리다. 비어 있으면 Rust 테스트만 있다.
 
 | 무엇을 보나 | 테스트 | 두 판을 견주는 자리 |
 |---|---|---|
-| JSDoc 의 의존과 문법 오류(앞 토큰과 같은 줄의 주석, 템플릿 리터럴 타입, 조건부 타입, `\u{...}`, U+00A0, 다음 줄의 타입, 기본값 있는 매개변수, 괄호 한도) | `crates/structure/adapter/outbound/src/jsdoc.rs`, `script.rs` 의 단위 테스트 | fixture `typescript_edge` 의 `jsdocEdge.js`, `badjsdocNextLine.js`, `badjsdocDefault.js`. `expect.toml` 을 Python 테스트, Rust 테스트, `compare.py`, `diff_cli.py` 가 읽는다 |
+| JSDoc 의 의존(앞 토큰과 같은 줄의 주석, 템플릿 리터럴 타입과 그 중첩, 조건부 타입, `\u{...}`, U+00A0, CR 과 U+2028 뒤의 줄 머리 별표, 괄호 없는 `import "x"`, 깨진 `@import` 절) | `crates/structure/adapter/outbound/src/jsdoc_deps.rs` 의 단위 테스트, `script.rs` `every_jsdoc_dependency_the_reviews_found_missing_is_read` | fixture `typescript_edge` 의 `jsdocEdge.js`, `jsdocNested.ts`. `parity/fuzz_jsdoc.py` 가 무작위 주석에서 tsc 가 읽은 의존을 Rust 판이 모두 읽는지 본다 |
+| JSDoc 타입 식의 문법 오류(다음 줄의 타입, 기본값 있는 매개변수, 기본값의 비교 연산자, 마지막 점, 이름 다음 줄의 타입, 괄호 한도) | `crates/structure/adapter/outbound/src/jsdoc.rs` 의 단위 테스트 | fixture `typescript_edge` 의 `badjsdocNextLine.js`, `badjsdocDefault.js`, `badjsdocDot.js`, `badjsdocParamNextLine.js`. `expect.toml` 을 Python 테스트, Rust 테스트, `compare.py`, `diff_cli.py` 가 읽는다 |
 | U+2028, U+2029 가 한 줄 주석을 끝낸다 | `js_depth.rs` `a_unicode_line_separator_ends_a_line_comment` | |
 | CR 만 쓰는 Kotlin, Swift | `line_based.rs` `a_lone_carriage_return_ends_a_line` | fixture `kotlin_edge` 의 `CrOnly.kt`, `swift_edge` 의 `CrOnly.swift` |
 | Python 들여쓰기 100단 | `python.rs` `indentation_past_cpython_s_limit_is_refused` | fixture `python_edge` 의 `indent100.py` |
@@ -134,4 +135,5 @@ Python 판에 대응하는 테스트가 없는 것들이다. 리뷰가 든 입�
 | `new-service` 의 특수 파일, 링크, 되돌리기 | `crates/scaffold/adapter/outbound/tests/files.rs` 의 `on_unix`, `src/files.rs` 의 단위 테스트 | |
 | `build.rs` 가 다시 도는 조건 | `crates/app/tests/build_watch.rs` | |
 | 동등성 비교기의 판정 | `tests/test_diff_cli.py`(Python) | |
+| 1층 비교기의 승인된 표 판정 | `tests/test_compare.py`(Python) | |
 | 배포 워크플로의 순서 | `tests/test_release_workflow.py`(Python. 워크플로를 돌리지 않고 글의 순서만 본다) | |

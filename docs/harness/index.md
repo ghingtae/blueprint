@@ -46,6 +46,7 @@ python3 -m unittest discover -s tests -v
 - Python 은 `ast`, TypeScript 는 TypeScript 컴파일러의 구문 트리, Rust 는 각 crate 의 `Cargo.toml` 의존 목록, Kotlin·Swift 는 줄 처음의 `import` 문으로 의존을 읽는다. 동적 import 와 문자열 경로는 잡지 못한다. `fix-violation` 스킬이 이런 우회를 금지한다.
 - Kotlin, Swift 의 import 는 줄 처음에서 시작할 때만 인정한다. 줄 중간에서 시작한 블록 주석 안에 import 줄이 있으면 실제 import 로 보고 막는다. `import /* 주석 */ X` 처럼 import 문 안에 주석을 넣으면 읽지 못한다.
 - TypeScript 검사에는 Node.js 와 `typescript` 패키지가 필요하다. blueprint 의 것(`npm ci`)을 먼저 쓰고, 없으면 서비스 레포의 `node_modules` 를 쓴다. 그래서 새 문법을 읽으려면 blueprint 의 `typescript` 버전을 올린다. 둘 다 없으면 검사가 실패를 알린다.
+- JSDoc 주석은 두 가지로 읽는다. 의존(`import("x")`, `@import`)은 주석의 첫 `@` 뒤 원문에서 그 꼴을 모두 찾는다. 타입 식의 문법 오류(A12)는 태그와 타입의 구조를 읽어 찾고, 이쪽은 최선 노력이다. TypeScript 컴파일러가 거절하는 깨진 JSDoc 타입을 전부 잡지는 못한다. 문법 오류를 놓쳐도 그 주석의 의존은 따로 읽으므로 숨지 않는다. 반대로 태그의 설명 글이나 `@example` 에 적은 `import("x")` 도 그 파일의 의존으로 판정한다. Rust 실행 파일(전환 중)의 동작이고, 지금 배포된 Python 검사기는 TypeScript 컴파일러가 읽는 자리만 읽는다.
 - A06(outbound 는 포트만 import)은 이름 단위 import 에서만 판정한다. Rust crate 의존과 Swift 모듈 import 는 application 전체를 가져오므로 판정하지 않는다.
 - inbound 의 파일이 포트를 구현하는 오용(1편 3.3절)은 아직 검사하지 않는다.
 - TypeScript 에서 `core/platform.ts` 파일과 `core/platform/` 폴더가 함께 있으면 `core/platform` import 를 폴더(공통 절차)로 본다. 둘을 함께 두지 않는다.
