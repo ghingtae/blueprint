@@ -17,6 +17,12 @@ on:
 permissions:
   contents: read
 
+# shell 을 적지 않으면 Linux 와 macOS 는 `bash -e {0}` 로 돌아 파이프 앞쪽의 실패를 마지막 명령의 성공이 가린다. Windows 는 pwsh 로 돈다.
+# bash 라고 적으면 어느 러너에서나 `bash --noprofile --norc -eo pipefail {0}` 로 돈다. 단계마다 따로 적지 않는다.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   preflight:
     runs-on: ubuntu-latest
@@ -89,7 +95,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes musl-tools
       - run: cargo build --release --locked -p bcode --target ${{ matrix.target }}
       - name: 배포 이름으로 옮긴다
-        shell: bash
         run: |
           mkdir -p out
           built="target/${{ matrix.target }}/release/bcode"
@@ -97,7 +102,6 @@ jobs:
           cp "$built" "out/${{ matrix.name }}"
       - name: 빌드한 파일의 해시를 작업 출력으로 남긴다
         id: sha256
-        shell: bash
         run: |
           # macOS 러너에 sha256sum 이 없을 수 있다. 둘 다 "해시 이름" 꼴로 낸다.
           sum="$(sha256sum "out/${{ matrix.name }}" || shasum -a 256 "out/${{ matrix.name }}")"
@@ -121,11 +125,9 @@ jobs:
           rustup toolchain install
           rustup target add i686-pc-windows-msvc
       - run: cargo build --release --locked --manifest-path launcher/windows-selector/Cargo.toml --target i686-pc-windows-msvc
-      - shell: bash
-        run: mkdir -p out && cp launcher/windows-selector/target/i686-pc-windows-msvc/release/bcode.exe out/bcode.exe
+      - run: mkdir -p out && cp launcher/windows-selector/target/i686-pc-windows-msvc/release/bcode.exe out/bcode.exe
       - name: 빌드한 파일의 해시를 작업 출력으로 남긴다
         id: sha256
-        shell: bash
         run: |
           sum="$(sha256sum out/bcode.exe)"
           echo "sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
@@ -187,20 +189,24 @@ jobs:
         run: |
           printf '%s' "$EXPECTED" > "$RUNNER_TEMP/built.sha256"
           # 해시를 남기지 않은 작업이 있으면 그 줄은 해시 없이 이름만 남는다. 대조할 줄이 일곱이 아니면 멈춘다.
-          [ "$(grep --count --extended-regexp '^[0-9a-f]{64}  [A-Za-z0-9._-]+$' "$RUNNER_TEMP/built.sha256")" -eq 7 ]
+          # 명령 치환은 대입문으로 따로 받는다. `[ ... "$(명령)" ]` 안에서는 명령이 실패해도 대괄호의 결과만 남는다.
+          hashed="$(grep --count --extended-regexp '^[0-9a-f]{64}  [A-Za-z0-9._-]+$' "$RUNNER_TEMP/built.sha256")"
+          [ "$hashed" -eq 7 ]
           cd bin
           # 받은 것의 이름이 기대한 일곱과 정확히 같은가를 먼저 본다. 숨김 파일과 하위 폴더까지 센다(ls 와 * 는 숨김 파일을 빼지만 증명과 git add 는 넣는다).
           cut -c67- "$RUNNER_TEMP/built.sha256" | LC_ALL=C sort > "$RUNNER_TEMP/expected.names"
           find . -mindepth 1 | cut -c3- | LC_ALL=C sort > "$RUNNER_TEMP/received.names"
           diff "$RUNNER_TEMP/expected.names" "$RUNNER_TEMP/received.names"
-          [ -z "$(find . -mindepth 1 ! -type f)" ]
+          not_files="$(find . -mindepth 1 ! -type f)"
+          [ -z "$not_files" ]
           sha256sum --check --strict "$RUNNER_TEMP/built.sha256"
       - name: 선택 스크립트는 리뷰한 원본을 그대로 복사한다
         run: |
           cp launcher/bcode.sh bin/bcode
           chmod +x bin/bcode bin/bcode-Darwin-* bin/bcode-Linux-*
           ls -lA bin
-          [ "$(find bin -mindepth 1 | wc -l)" -eq 8 ]
+          count="$(find bin -mindepth 1 | wc -l)"
+          [ "$count" -eq 8 ]
       - name: bin/ 의 모든 파일에 빌드 출처 증명을 만든다
         uses: actions/attest-build-provenance@v2
         with:
@@ -243,24 +249,39 @@ jobs:
           # Release 는 초안으로 만들어 파일을 다 올린 뒤에 공개한다. 중간에 실패하면 초안이 남고, 다시 돌리면 거기서 잇는다.
           # 없다는 것은 목록 조회가 성공하고 그 안에 이 태그가 없을 때만 안다. 조회가 실패하면(통신, 인증) 여기서 멈춘다.
           # 태그 하나를 묻는 조회는 없는 것과 실패를 같은 종료 코드로 알려 쓰지 않는다. 초안은 태그로 찾는 API 에 나오지 않아 목록에서 고른다.
-          found="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$version\") | .draft")"
+          # 태그는 jq 식에 끼워 넣지 않고 --arg 로 넘긴다. 태그에는 큰따옴표도 들 수 있다.
+          api="repos/$GITHUB_REPOSITORY/releases"
+          found="$(gh api --paginate "$api?per_page=100" | jq --raw-output --arg tag "$version" '.[] | select(.tag_name == $tag) | "\(.id) \(.draft)"')"
+          # 초안은 id 로 붙든다. 태그로 다시 찾으면 그 사이에 같은 태그로 바꿔 놓은 다른 초안을 공개할 수 있다.
           case "$found" in
-            "") gh release create "$version" --draft --verify-tag --title "bcode $version" --notes "소스 태그 $GITHUB_REF_NAME ($GITHUB_SHA) 에서 빌드했다." ;;
-            true) ;;
-            false)
+            "")
+              git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null
+              id="$(gh api --method POST "$api" -f "tag_name=$version" -F draft=true -f "name=bcode $version" -f "body=소스 태그 $GITHUB_REF_NAME ($GITHUB_SHA) 에서 빌드했다." | jq --raw-output '.id')" ;;
+            *$'\n'*)
+              echo "태그 $version 의 Release 가 하나가 아니다. 공개하지 않는다: $found" >&2
+              exit 1 ;;
+            *" true") id="${found% true}" ;;
+            *" false")
               echo "Release $version 은 이미 공개돼 있다. 파일을 바꾸지 않고 아래 단계의 검증만 한다"
               exit 0 ;;
             *)
-              echo "태그 $version 의 Release 가 하나가 아니다. 공개하지 않는다: $found" >&2
+              echo "Release 목록을 읽지 못했다: $found" >&2
+              exit 1 ;;
+          esac
+          case "$id" in
+            "" | *[!0-9]*)
+              echo "Release 의 id 를 얻지 못했다: $id" >&2
               exit 1 ;;
           esac
           gh release upload "$version" bin/* "$RUNNER_TEMP/SHA256SUMS" --clobber
-          # 초안에 든 것이 방금 올린 아홉 파일과 정확히 같을 때만 공개한다. 이전 작업이 남긴 다른 첨부가 있으면 무엇인지 모르므로
-          # 지우지 않고 멈춘다. 사람이 초안을 보고 지운 뒤 publish 를 다시 돌린다.
+          # 붙든 초안이 아직 이 태그의 초안이고, 그 안에 든 것이 방금 올린 아홉 파일과 정확히 같을 때만 공개한다.
+          # 이전 작업이 남긴 다른 첨부가 있으면 무엇인지 모르므로 지우지 않고 멈춘다. 사람이 초안을 보고 지운 뒤 publish 를 다시 돌린다.
+          held="$(gh api "$api/$id" | jq --raw-output '"\(.draft) \(.tag_name)"')"
+          [ "$held" = "true $version" ]
           { find bin -mindepth 1 | cut -c5-; echo SHA256SUMS; } | LC_ALL=C sort > "$RUNNER_TEMP/expected.assets"
-          gh release view "$version" --json assets --jq '.assets[].name' | LC_ALL=C sort > "$RUNNER_TEMP/draft.assets"
+          gh api --paginate "$api/$id/assets?per_page=100" | jq --raw-output '.[].name' | LC_ALL=C sort > "$RUNNER_TEMP/draft.assets"
           diff "$RUNNER_TEMP/expected.assets" "$RUNNER_TEMP/draft.assets"
-          gh release edit "$version" --draft=false
+          gh api --method PATCH "$api/$id" -F draft=false > /dev/null
       - name: 공개된 태그와 Release 를 받아 한 번 더 확인한다
         env:
           GH_TOKEN: ${{ github.token }}

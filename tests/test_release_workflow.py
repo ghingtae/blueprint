@@ -33,7 +33,7 @@ class ReleaseOrder(unittest.TestCase):
         """4차 리뷰 18번. 태그와 Release 를 올린 뒤에 검증하면 검증이 실패해도 사용자는 이미 받을 수 있다."""
         verified = self.position("scripts/verify_release.sh --local")
         self.assertLess(verified, self.position("git push origin"))
-        self.assertLess(verified, self.position("gh release create"))
+        self.assertLess(verified, self.position("gh api --method POST"))
 
     def test_the_checksum_file_is_not_written_into_the_tree_that_gets_committed(self):
         """4차 리뷰 17번. 배포 트리에서 bin/ 밖의 차이는 marketplace.json 하나여야 한다(설계 8.4절)."""
@@ -59,14 +59,19 @@ class ReleaseOrder(unittest.TestCase):
                 fake.write_text(f"#!/bin/sh\nexit {git_exit}\n", encoding="utf-8")
                 fake.chmod(0o755)
                 env = {**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}", "GITHUB_REF_NAME": "src-v9.9.9"}
-                # GitHub Actions 가 run 단계를 돌리는 방식이다.
-                r = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], env=env, capture_output=True, text=True)
+                r = run_step(script, env)
             self.assertEqual(expected, r.returncode, f"git ls-remote 종료 코드 {git_exit}: {r.stderr}")
 
 
 def run_step(script: str, env: dict, cwd: str | None = None) -> subprocess.CompletedProcess:
-    """GitHub Actions 가 run 단계를 돌리는 방식으로 돌린다."""
-    return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], env=env, cwd=cwd, capture_output=True, text=True)
+    """GitHub Actions 가 `shell: bash` 인 run 단계를 돌리는 방식으로 돌린다. 워크플로가 그렇게 도는지는 Shell 이 본다."""
+    return subprocess.run(["bash", "--noprofile", "--norc", *shell_options(), "-c", script], env=env, cwd=cwd, capture_output=True, text=True)
+
+
+def shell_options() -> list[str]:
+    """shell 을 적지 않은 단계는 `bash -e` 로, bash 라고 적은 단계는 `bash --noprofile --norc -eo pipefail` 로 돈다."""
+    named = "\ndefaults:\n  run:\n    shell: bash\n" in WORKFLOW.read_text(encoding="utf-8")
+    return ["-eo", "pipefail"] if named else ["-e"]
 
 
 def script_of(step: str) -> str:
@@ -78,6 +83,22 @@ def job(name: str) -> str:
     start = text.index(f"\n  {name}:\n")
     following = re.search(r"\n  [a-z]+:\n", text[start + 1:])
     return text[start:start + 1 + following.start()] if following else text[start:]
+
+
+class Shell(unittest.TestCase):
+    """25차 리뷰 5, 6번. shell 을 적지 않은 단계는 `bash -e` 로 돌아 파이프 앞쪽의 실패가 가려진다."""
+
+    def test_every_run_step_gets_bash_with_pipefail(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("\ndefaults:\n  run:\n    shell: bash\n", text)
+        self.assertEqual(1, len(re.findall(r"^\s*shell:", text, re.MULTILINE)), "단계가 다른 셸을 고르지 않는다")
+
+    def test_no_command_substitution_sits_inside_a_test(self):
+        """`[ ... "$(명령)" ]` 은 명령이 실패해도 대괄호의 결과로 끝난다. 대입문으로 받아야 실패가 실패다."""
+        for line in WORKFLOW.read_text(encoding="utf-8").splitlines():
+            code = line.split(" # ")[0].strip()
+            if not code.startswith("#"):
+                self.assertIsNone(re.search(r"\[\s[^\]]*\$\(", code), line)
 
 
 class Integrity(unittest.TestCase):
@@ -116,14 +137,22 @@ class Integrity(unittest.TestCase):
         self.assertIn("needs.build.outputs[matrix.target]", reproduce)
         self.assertIn("sha256sum --check", reproduce)
 
-    def run_check(self, files: dict[str, bytes], expected: dict[str, str]) -> subprocess.CompletedProcess:
+    def run_check(self, files: dict[str, bytes], expected: dict[str, str], broken_find: str = "") -> subprocess.CompletedProcess:
+        """broken_find 는 그 인자가 든 find 호출을 아무것도 내지 않고 실패하게 한다."""
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "bin").mkdir()
+            (Path(tmp) / "tools").mkdir()
+            real = shutil.which("find")
+            fake = Path(tmp) / "tools" / "find"
+            fake.write_text(f'#!/bin/sh\ncase " $* " in *" {broken_find} "*) exit 1 ;; esac\nexec {real} "$@"\n', encoding="utf-8")
+            fake.chmod(0o755)
             for name, data in files.items():
                 (Path(tmp) / "bin" / name).parent.mkdir(exist_ok=True)
                 (Path(tmp) / "bin" / name).write_bytes(data)
             lines = "".join(f"{expected.get(name, hashlib.sha256(name.encode()).hexdigest())}  {name}\n" for name in self.NAMES)
             env = {**os.environ, "EXPECTED": lines, "RUNNER_TEMP": tmp}
+            if broken_find:
+                env["PATH"] = f"{tmp}/tools{os.pathsep}{os.environ['PATH']}"
             return run_step(script_of(self.check_step()), env, tmp)
 
     def test_the_check_passes_only_when_every_file_is_the_one_that_was_built(self):
@@ -146,6 +175,13 @@ class Integrity(unittest.TestCase):
             r = self.run_check(built | {stray: b"x"}, {})
             self.assertNotEqual(0, r.returncode, stray)
             self.assertIn(stray.split("/")[0], r.stdout, "무엇이 섞였는지 알린다")
+
+    def test_a_find_that_fails_stops_the_check(self):
+        """25차 리뷰 5번. 일반 파일이 아닌 것을 찾는 find 가 실패하면 아무것도 내지 않아 "없다"로 읽혔다."""
+        built = {name: name.encode() for name in self.NAMES}
+        self.assertEqual(0, self.run_check(built, {}, broken_find="가짜가 끼어도 통과한다").returncode)
+        self.assertNotEqual(0, self.run_check(built, {}, broken_find="-type").returncode, "파일 종류를 묻는 find 가 실패했다")
+        self.assertNotEqual(0, self.run_check(built, {}, broken_find="-mindepth").returncode, "이름을 모으는 find 가 실패했다")
 
     def test_no_later_step_counts_files_in_a_way_that_skips_hidden_ones(self):
         for _, body in publish_steps():
@@ -186,47 +222,89 @@ class Retry(unittest.TestCase):
         steps = [body for _, body in publish_steps() if "gh release" in body and "verify_release" not in body]
         self.assertEqual(1, len(steps))
         body = steps[0]
-        order = [body.index(needle) for needle in ("git push origin", "gh release create", "--draft", "gh release upload", "--clobber", "gh release view", "gh release edit")]
+        order = [body.index(needle) for needle in ("git push origin", "gh api --method POST", "draft=true", "gh release upload", "--clobber", "/assets", "gh api --method PATCH")]
         self.assertEqual(sorted(order), order)
-        self.assertIn("--draft=false", body)
+        self.assertIn("draft=false", body)
 
     FAKE_GH = textwrap.dedent("""\
         #!/usr/bin/env python3
-        # 가짜 gh. 부른 명령을 적고, 조회에는 state.json 의 답을 --jq 필터(진짜 jq)에 통과시켜 돌려준다.
-        import json, os, pathlib, subprocess, sys
+        # 가짜 gh. 부른 명령을 적고 state.json 의 Release 들로 답한다. 조회의 답은 JSON 그대로 낸다(걸러 내는 것은 워크플로의 jq 다).
+        import json, os, pathlib, re, sys
         here = pathlib.Path(__file__).parent
         state = json.loads((here / "state.json").read_text())
         args = sys.argv[1:]
-        with open(here / "log", "a") as log:
-            log.write("gh " + " ".join(args[:2] if args[0] == "release" else args[:1]) + "\\n")
-        def answer(pages):
-            if state.get("fail"):
-                sys.exit(state["fail"])
-            for page in pages:
-                r = subprocess.run(["jq", "-r", args[args.index("--jq") + 1]], input=json.dumps(page), text=True, capture_output=True)
-                sys.stdout.write(r.stdout)
-                if r.returncode:
-                    sys.exit(r.stderr)
-        if args[0] == "api":
-            assert "--paginate" in args and args[2].startswith("repos/owner/repo/releases"), args
-            answer(state["pages"])
-        elif args[:2] == ["release", "view"]:
-            answer([{"assets": [{"name": name} for name in state["assets"]]}])
-        elif args[:2] == ["release", "upload"]:
-            names = [os.path.basename(arg) for arg in args[3:] if not arg.startswith("--")]
-            state["assets"] = sorted(set(state["assets"]) | set(names))
+        def save():
             (here / "state.json").write_text(json.dumps(state))
+        def said(what):
+            with open(here / "log", "a") as log:
+                log.write(what + "\\n")
+        def fail(what):
+            if state["fail"].get(what):
+                sys.exit(state["fail"][what])
+        def release(number):
+            found = [r for r in state["releases"] if r["id"] == int(number)]
+            if not found:
+                sys.exit("HTTP 404")
+            return found[0]
+        if args[:2] == ["release", "upload"]:
+            said("gh release upload")
+            # 진짜 gh 처럼 태그로 초안을 찾는다. swap 은 올리기 직전에 다른 작업자가 초안을 바꿔 놓은 것이다.
+            if state.get("swap"):
+                state["releases"] = [r for r in state["releases"] if r["tag_name"] != args[2]] + [state.pop("swap")]
+            target = [r for r in state["releases"] if r["tag_name"] == args[2]][0]
+            names = [os.path.basename(arg) for arg in args[3:] if not arg.startswith("--")]
+            target["assets"] = sorted(set(target["assets"]) | set(names))
+            save()
+            sys.exit(0)
+        assert args[0] == "api" and "--jq" not in args, args
+        method = args[args.index("--method") + 1] if "--method" in args else "GET"
+        path = [arg for arg in args[1:] if arg.startswith("repos/")][0]
+        assert path.startswith("repos/owner/repo/releases"), path
+        rest = path[len("repos/owner/repo/releases"):]
+        if method == "GET" and rest.startswith("?"):
+            said("gh api list")
+            assert "--paginate" in args, args
+            fail("list")
+            # 다른 버전의 Release 로 첫 쪽을 채운다. 찾는 것은 둘째 쪽에 있다.
+            print(json.dumps([{"id": 1, "tag_name": "v1.0.0", "draft": False}, {"id": 2, "tag_name": "v9.9.9-rc1", "draft": True}]))
+            print(json.dumps(state["releases"]))
+        elif method == "POST" and rest == "":
+            said("gh api create")
+            fields = dict(arg.split("=", 1) for arg in args if "=" in arg and not arg.startswith("repos/"))
+            assert fields["draft"] == "true", fields
+            state["releases"].append({"id": 7, "tag_name": fields["tag_name"], "draft": True, "assets": []})
+            save()
+            print(json.dumps({"id": 7}))
+        elif method == "GET" and re.fullmatch(r"/[0-9]+", rest):
+            said("gh api view " + rest[1:])
+            print(json.dumps(release(rest[1:])))
+        elif method == "GET" and re.fullmatch(r"/[0-9]+/assets\\?per_page=100", rest):
+            number = rest[1:].split("/")[0]
+            said("gh api assets " + number)
+            assert "--paginate" in args, args
+            print(json.dumps([{"name": name} for name in release(number)["assets"]]))
+            fail("assets")
+        elif method == "PATCH" and re.fullmatch(r"/[0-9]+", rest):
+            said("gh api publish " + rest[1:])
+            assert "draft=false" in args, args
+            release(rest[1:])["draft"] = False
+            save()
+        else:
+            sys.exit(f"가짜 gh 가 모르는 호출: {args}")
         """)
 
-    def release_step(self, releases: list[dict], leftover: tuple[str, ...] = (), fail: int = 0) -> tuple[int, list[str]]:
-        """releases 가 원격에 있을 때 공개 단계의 종료 코드와 부른 명령. leftover 는 초안에 남아 있던 첨부, fail 은 조회의 종료 코드."""
-        body = [body for _, body in publish_steps() if "gh release create" in body][0]
-        self.assertIsNotNone(shutil.which("jq"), "가짜 gh 가 --jq 필터를 jq 로 돌린다")
+    def release_step(self, releases: list[dict], leftover: tuple[str, ...] = (), fail: dict | None = None, swap: dict | None = None, tag: str = "v9.9.9") -> tuple[int, list[str], list[dict]]:
+        """releases 가 원격에 있을 때 공개 단계의 종료 코드, 부른 명령, 끝난 뒤의 Release 들.
+        leftover 는 초안에 남아 있던 첨부, fail 은 실패시킬 조회와 그 종료 코드, swap 은 올리기 직전에 같은 태그로 바뀌어 들어온 초안."""
+        body = [body for _, body in publish_steps() if "gh release upload" in body][0]
+        self.assertIsNotNone(shutil.which("jq"), "워크플로가 gh 의 답을 jq 로 거른다")
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "log"
-            # 다른 버전의 Release 로 첫 쪽을 채운다. 찾는 것은 둘째 쪽에 있다.
-            pages = [[{"tag_name": "v1.0.0", "draft": False}, {"tag_name": "v9.9.9-rc1", "draft": True}], releases]
-            (Path(tmp) / "state.json").write_text(json.dumps({"pages": pages, "assets": list(leftover), "fail": fail}), encoding="utf-8")
+            held = [{**release, "tag_name": tag, "assets": list(leftover)} for release in releases]
+            state = {"releases": held, "fail": fail or {}}
+            if swap:
+                state["swap"] = {**swap, "tag_name": tag}
+            (Path(tmp) / "state.json").write_text(json.dumps(state), encoding="utf-8")
             (Path(tmp) / "gh").write_text(self.FAKE_GH, encoding="utf-8")
             (Path(tmp) / "git").write_text(f'#!/bin/sh\necho "git $1" >> "{log}"\n', encoding="utf-8")
             for name in ("gh", "git"):
@@ -235,37 +313,67 @@ class Retry(unittest.TestCase):
             for name in (*Integrity.NAMES, "bcode"):
                 (Path(tmp) / "bin" / name).write_bytes(b"")
             (Path(tmp) / "SHA256SUMS").write_bytes(b"")
-            env = {**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}", "GITHUB_REF_NAME": "src-v9.9.9", "GITHUB_SHA": "abc", "RUNNER_TEMP": tmp}
+            env = {**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}", "GITHUB_REF_NAME": f"src-{tag}", "GITHUB_SHA": "abc", "RUNNER_TEMP": tmp}
             env["GITHUB_REPOSITORY"] = "owner/repo"
             r = run_step(script_of(body), env, tmp)
-            return r.returncode, log.read_text(encoding="utf-8").split("\n")[:-1]
+            after = json.loads((Path(tmp) / "state.json").read_text(encoding="utf-8"))["releases"]
+            return r.returncode, log.read_text(encoding="utf-8").split("\n")[:-1], after
 
-    DRAFT, PUBLISHED = {"tag_name": "v9.9.9", "draft": True}, {"tag_name": "v9.9.9", "draft": False}
-    FILL = ["gh release upload", "gh release view", "gh release edit"]
+    DRAFT, PUBLISHED = {"id": 5, "draft": True}, {"id": 5, "draft": False}
+    NINE = sorted([*Integrity.NAMES, "bcode", "SHA256SUMS"])
+
+    @staticmethod
+    def fill(number: int) -> list[str]:
+        return ["gh release upload", f"gh api view {number}", f"gh api assets {number}", f"gh api publish {number}"]
 
     def test_a_rerun_picks_up_where_the_release_stopped(self):
-        self.assertEqual((0, ["git push", "gh api", "gh release create", *self.FILL]), self.release_step([]))
-        self.assertEqual((0, ["git push", "gh api", *self.FILL]), self.release_step([self.DRAFT]))
-        self.assertEqual((0, ["git push", "gh api", *self.FILL]), self.release_step([self.DRAFT], leftover=("bcode", "SHA256SUMS")), "올리다 만 초안")
-        self.assertEqual((0, ["git push", "gh api"]), self.release_step([self.PUBLISHED]), "공개된 Release 의 파일은 바꾸지 않는다")
+        status, calls, after = self.release_step([])
+        self.assertEqual((0, ["git push", "gh api list", "git ls-remote", "gh api create", *self.fill(7)]), (status, calls))
+        self.assertEqual([{"id": 7, "tag_name": "v9.9.9", "draft": False, "assets": self.NINE}], after)
+        self.assertEqual((0, ["git push", "gh api list", *self.fill(5)]), self.release_step([self.DRAFT])[:2])
+        self.assertEqual((0, ["git push", "gh api list", *self.fill(5)]), self.release_step([self.DRAFT], leftover=("bcode", "SHA256SUMS"))[:2], "올리다 만 초안")
+        self.assertEqual((0, ["git push", "gh api list"]), self.release_step([self.PUBLISHED])[:2], "공개된 Release 의 파일은 바꾸지 않는다")
 
     def test_a_failed_lookup_of_the_release_is_not_read_as_no_release(self):
         """24차 리뷰 7번. 조회가 통신이나 인증 오류로 실패해도 Release 가 없다고 보고 새 초안을 만들어 공개했다."""
         for code in (1, 2, 4):
-            status, calls = self.release_step([self.PUBLISHED], fail=code)
+            status, calls, _ = self.release_step([self.PUBLISHED], fail={"list": code})
             self.assertNotEqual(0, status, code)
-            self.assertEqual(["git push", "gh api"], calls, code)
+            self.assertEqual(["git push", "gh api list"], calls, code)
 
     def test_two_releases_for_one_tag_are_not_published(self):
-        status, calls = self.release_step([self.DRAFT, self.DRAFT])
+        status, calls, _ = self.release_step([self.DRAFT, {"id": 6, "draft": True}])
         self.assertNotEqual(0, status)
-        self.assertEqual(["git push", "gh api"], calls)
+        self.assertEqual(["git push", "gh api list"], calls)
 
     def test_a_draft_that_holds_a_file_this_run_did_not_upload_is_not_published(self):
         """24차 리뷰 8번. 올릴 파일과 이름이 같은 첨부만 바뀐다. 이전 작업이 초안에 남긴 다른 파일까지 공개했다."""
-        status, calls = self.release_step([self.DRAFT], leftover=("payload.bin",))
+        status, calls, after = self.release_step([self.DRAFT], leftover=("payload.bin",))
         self.assertNotEqual(0, status)
-        self.assertNotIn("gh release edit", calls)
+        self.assertEqual(["git push", "gh api list", *self.fill(5)[:3]], calls)
+        self.assertTrue(after[0]["draft"])
+
+    def test_an_asset_listing_that_fails_after_printing_every_name_is_not_published(self):
+        """25차 리뷰 6번. 첨부 이름을 다 낸 뒤 실패한 조회를 뒤따르는 sort 의 성공이 가렸다."""
+        status, calls, after = self.release_step([self.DRAFT], fail={"assets": 1})
+        self.assertNotEqual(0, status)
+        self.assertEqual(["git push", "gh api list", *self.fill(5)[:3]], calls)
+        self.assertEqual(self.NINE, after[0]["assets"], "이름은 다 맞았다. 멈춘 까닭은 조회의 실패다")
+        self.assertTrue(after[0]["draft"])
+
+    def test_a_draft_swapped_for_another_under_the_same_tag_is_not_published(self):
+        """25차 리뷰 7번. 검증한 초안과 공개하는 초안을 각각 태그로 찾았다. 그 사이에 바뀐 초안이 공개됐다."""
+        status, calls, after = self.release_step([self.DRAFT], swap={"id": 8, "draft": True, "assets": ["payload.bin"]})
+        self.assertNotEqual(0, status)
+        self.assertEqual(["git push", "gh api list", "gh release upload", "gh api view 5"], calls, "붙든 초안이 사라졌다")
+        self.assertEqual([True], [release["draft"] for release in after], "바뀌어 들어온 초안도 공개하지 않는다")
+
+    def test_a_tag_with_a_double_quote_is_looked_up_as_text(self):
+        """25차 리뷰 8번. 태그를 jq 식에 끼워 넣어, 큰따옴표가 든 태그에서 조회가 구문 오류로 끝났다."""
+        tag = 'v1"rc'
+        status, calls, after = self.release_step([self.DRAFT], tag=tag)
+        self.assertEqual((0, ["git push", "gh api list", *self.fill(5)]), (status, calls))
+        self.assertEqual([(tag, False)], [(release["tag_name"], release["draft"]) for release in after])
 
     def test_the_preflight_says_how_to_resume_when_the_tag_is_already_there(self):
         self.assertIn("Re-run failed jobs", job("preflight"))
