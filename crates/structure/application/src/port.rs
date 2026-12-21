@@ -1,0 +1,24 @@
+//! structure 의 포트. outbound 가 구현하고 infrastructure 가 꽂는다. outbound 는 application 에서 이 모듈만 쓴다(A06).
+//!
+//! 경로를 다루는 일(디스크 표기, 있는지 묻기, 폴더 훑기, 글 읽기)은 포트가 아니다. core-platform 의 타입이
+//! 디스크를 만져야만 만들어지므로 가짜로 바꿀 수 없고, 그 절차는 여러 컨텍스트가 그대로 함께 쓴다.
+
+use core_platform::{DiskDir, DiskFile};
+use structure_domain::{RawConfig, RawImport, SourceFacts, SourceKind, Unparseable};
+
+/// archcheck.toml 의 글을 타입만 맞춘 값으로 읽는다. 뜻의 검증은 domain 이 한다.
+pub trait ConfigPort {
+    /// 실패하면 무엇이 틀렸는지 적은 문장을 돌려준다.
+    fn parse(&self, text: &str) -> Result<RawConfig, String>;
+}
+
+/// 소스의 글에서 import 와 그 밖의 사실을 읽는다.
+pub trait SyntaxPort {
+    fn facts(&self, kind: SourceKind, text: &str) -> Result<SourceFacts, Unparseable>;
+}
+
+/// Cargo.toml 과 workspace 상속을 읽어 의존 목록으로 바꾼다.
+pub trait ManifestPort {
+    /// `rust_roots` 는 path 의존이 어느 루트 안을 가리키는지 정하는 데 쓴다. 실패하면 이유를 적은 문장을 돌려준다.
+    fn dependencies(&self, manifest: &DiskFile, rust_roots: &[DiskDir]) -> Result<Vec<RawImport>, String>;
+}

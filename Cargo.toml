@@ -81,3 +81,8 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# 의존 crate 는 개발 빌드에서도 최적화한다. 파서의 재귀가 쓰는 스택이 release 와 같아야
+# "백만 겹에 죽지 않는다"는 테스트가 배포판의 동작을 말한다.
+[profile.dev.package."*"]
+opt-level = 3

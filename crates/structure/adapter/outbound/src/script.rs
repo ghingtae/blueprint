@@ -1,0 +1,226 @@
+//! TypeScript, JavaScript 읽기. oxc 의 파서를 쓰고 JSDoc 은 직접 읽는다. 파서 타입은 이 파일 밖으로 나가지 않는다.
+
+use oxc_allocator::Allocator;
+use oxc_ast::ast::{
+    Argument, CallExpression, CatchClause, ExportAllDeclaration, ExportFromDeclaration, Expression, ImportDeclaration, ImportExpression,
+    TSImportEqualsDeclaration, TSImportType, TSModuleReference,
+};
+use oxc_ast_visit::{Visit, walk};
+use oxc_parser::Parser;
+use oxc_span::SourceType;
+use structure_domain::{RawImport, ScriptExt, SourceFacts, Unparseable};
+
+use crate::text::{LineIndex, Newlines};
+use crate::{js_depth, jsdoc};
+
+/// 이보다 깊은 괄호 중첩은 해석하지 않는다. 정상 코드는 여기에 가지 않는다.
+const MAX_BRACKET_DEPTH: usize = 1000;
+
+pub(crate) fn facts(source: &str, ext: ScriptExt, declaration: bool) -> Result<SourceFacts, Unparseable> {
+    let lines = LineIndex::new(source, Newlines::EcmaScript);
+    let fail = |offset: usize, message: String| Unparseable {
+        line: lines.line_of(offset),
+        message,
+    };
+    // oxc 가 확장자로 정하는 것(JSX, 모듈 종류, 선언 파일)을 그대로 따르려고 파일 이름을 만들어 넘긴다.
+    let name = format!("file{}.{}", if declaration { ".d" } else { "" }, ext.as_str());
+    let Ok(source_type) = SourceType::from_path(&name) else {
+        return Err(fail(0, "알 수 없는 확장자".into()));
+    };
+    if let Some(offset) = js_depth::too_deep(source, MAX_BRACKET_DEPTH) {
+        return Err(fail(offset, format!("괄호가 {MAX_BRACKET_DEPTH}겹 넘게 중첩돼 해석하지 않는다")));
+    }
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, source_type).parse();
+    let mut errors: Vec<(usize, String)> = parsed.diagnostics.iter().map(|d| (offset_of(d), d.to_string())).collect();
+    let mut collector = Collector {
+        lines: &lines,
+        specifiers: Vec::new(),
+        empty_catches: Vec::new(),
+    };
+    collector.visit_program(&parsed.program);
+    // tsc 는 JSDoc 을 모든 파일에서 읽지만 JSDoc 진단은 JavaScript 파일에서만 낸다.
+    let report_jsdoc_errors = source_type.is_javascript();
+    for comment in parsed.program.comments.iter().filter(|c| c.is_jsdoc()) {
+        let span = comment.content_span();
+        let (start, end) = (span.start as usize, span.end as usize);
+        let Some(content) = source.get(start..end) else {
+            continue;
+        };
+        let doc = jsdoc::read(content, start);
+        collector
+            .specifiers
+            .extend(doc.imports.into_iter().map(|(offset, module)| (lines.line_of(offset), module)));
+        if report_jsdoc_errors {
+            errors.extend(doc.errors);
+        }
+    }
+    if let Some((offset, message)) = errors.into_iter().min_by_key(|(offset, _)| *offset) {
+        return Err(fail(offset, message));
+    }
+    Ok(SourceFacts {
+        imports: collector
+            .specifiers
+            .into_iter()
+            .map(|(line, text)| RawImport::Specifier { line, text })
+            .collect(),
+        empty_catches: collector.empty_catches,
+        package: None,
+    })
+}
+
+fn offset_of(diagnostic: &oxc_diagnostics::OxcDiagnostic) -> usize {
+    diagnostic.labels.iter().map(|l| l.offset() as usize).min().unwrap_or(0)
+}
+
+struct Collector<'s> {
+    lines: &'s LineIndex,
+    specifiers: Vec<(u32, String)>,
+    empty_catches: Vec<u32>,
+}
+
+impl Collector<'_> {
+    fn add(&mut self, offset: u32, specifier: impl std::fmt::Display) {
+        self.specifiers.push((self.lines.line_of(offset as usize), specifier.to_string()));
+    }
+
+    /// tsc 의 `isStringLiteralLike`: 문자열 리터럴이거나 `${}` 가 없는 템플릿 리터럴.
+    fn add_expression(&mut self, expression: &Expression) {
+        match expression {
+            Expression::StringLiteral(lit) => self.add(lit.span.start, lit.value.display()),
+            Expression::TemplateLiteral(lit) => {
+                if let Some(text) = lit.single_quasi() {
+                    self.add(lit.span.start, text.display());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl<'a> Visit<'a> for Collector<'_> {
+    fn visit_import_declaration(&mut self, it: &ImportDeclaration<'a>) {
+        self.add(it.source.span.start, it.source.value.display());
+    }
+
+    fn visit_export_from_declaration(&mut self, it: &ExportFromDeclaration<'a>) {
+        self.add(it.source.span.start, it.source.value.display());
+    }
+
+    fn visit_export_all_declaration(&mut self, it: &ExportAllDeclaration<'a>) {
+        self.add(it.source.span.start, it.source.value.display());
+    }
+
+    fn visit_ts_import_equals_declaration(&mut self, it: &TSImportEqualsDeclaration<'a>) {
+        if let TSModuleReference::ExternalModuleReference(reference) = &it.module_reference {
+            self.add(reference.expression.span.start, reference.expression.value.display());
+        }
+    }
+
+    fn visit_import_expression(&mut self, it: &ImportExpression<'a>) {
+        self.add_expression(&it.source);
+        walk::walk_import_expression(self, it);
+    }
+
+    fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
+        // tsc 의 `ts.isIdentifier(n.expression)` 과 같다. 괄호나 타입 단언으로 싼 `(require)(...)` 는 읽지 않는다.
+        if matches!(&it.callee, Expression::Identifier(id) if id.name == "require")
+            && let Some(first) = it.arguments.first().and_then(Argument::as_expression)
+        {
+            self.add_expression(first);
+        }
+        walk::walk_call_expression(self, it);
+    }
+
+    fn visit_ts_import_type(&mut self, it: &TSImportType<'a>) {
+        self.add(it.source.span.start, it.source.value.display());
+        walk::walk_ts_import_type(self, it);
+    }
+
+    fn visit_catch_clause(&mut self, it: &CatchClause<'a>) {
+        if it.body.body.is_empty() {
+            self.empty_catches.push(self.lines.line_of(it.span.start as usize));
+        }
+        walk::walk_catch_clause(self, it);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn specifiers(source: &str, ext: ScriptExt) -> Result<Vec<(u32, String)>, Unparseable> {
+        facts(source, ext, false).map(|f| {
+            f.imports
+                .into_iter()
+                .filter_map(|i| match i {
+                    RawImport::Specifier { line, text } => Some((line, text)),
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
+    fn row(line: u32, text: &str) -> (u32, String) {
+        (line, text.to_owned())
+    }
+
+    #[test]
+    fn every_way_of_naming_a_module_is_read() {
+        let source = "import a from './a';\nexport { b } from './b';\nexport * from './c';\nimport d = require('./d');\nconst e = require('./e');\nconst f = await import(`./f`);\ntype G = import('./g').G;\n(require)('./no');\nrequire(`./${x}`);\n";
+        let want = vec![
+            row(1, "./a"),
+            row(2, "./b"),
+            row(3, "./c"),
+            row(4, "./d"),
+            row(5, "./e"),
+            row(6, "./f"),
+            row(7, "./g"),
+        ];
+        assert_eq!(Ok(want), specifiers(source, ScriptExt::Ts));
+    }
+
+    #[test]
+    fn the_extension_decides_the_grammar() {
+        let jsx = "export const a = <div>1</div>;\n";
+        assert!(specifiers(jsx, ScriptExt::Tsx).is_ok());
+        assert!(specifiers(jsx, ScriptExt::Jsx).is_ok());
+        assert!(specifiers(jsx, ScriptExt::Ts).is_err(), ".ts 에는 JSX 가 없다");
+        let cast = "const a = <string>b;\n";
+        assert!(specifiers(cast, ScriptExt::Ts).is_ok());
+        assert!(specifiers(cast, ScriptExt::Tsx).is_err());
+        assert!(facts("declare const a: string;\nexport = a;\n", ScriptExt::Ts, true).is_ok());
+    }
+
+    #[test]
+    fn jsdoc_errors_are_reported_in_javascript_files_only_but_imports_are_read_everywhere() {
+        let source = "/** @type {Array<} */\nexport const a = 1;\n/** @type {import('@team/pkg').T} */\nexport const b = 1;\n";
+        assert_eq!(Some(1), specifiers(source, ScriptExt::Js).err().map(|e| e.line));
+        assert_eq!(Some(1), specifiers(source, ScriptExt::Jsx).err().map(|e| e.line));
+        assert_eq!(Ok(vec![row(3, "@team/pkg")]), specifiers(source, ScriptExt::Ts));
+    }
+
+    #[test]
+    fn an_empty_catch_is_found_without_any_import() {
+        let source = "try {\n  f();\n} catch (e) {}\ntry { f(); } catch { g(); }\n";
+        assert_eq!(Ok(vec![3]), facts(source, ScriptExt::Ts, false).map(|f| f.empty_catches));
+    }
+
+    #[test]
+    fn nesting_past_the_limit_is_refused_before_parsing() {
+        let nested = |n: usize| format!("x = {}1{};\n", "(".repeat(n), ")".repeat(n));
+        assert!(specifiers(&nested(200), ScriptExt::Ts).is_ok());
+        assert!(specifiers(&nested(200_000), ScriptExt::Ts).is_err_and(|e| e.line == 1 && e.message.contains("1000겹")));
+    }
+
+    #[test]
+    fn a_chain_a_million_deep_is_parsed_on_a_big_stack() {
+        let source = format!("x = {}y;\n", "!".repeat(1_000_000));
+        let parsed = std::thread::Builder::new()
+            .stack_size(1 << 30)
+            .spawn(move || specifiers(&source, ScriptExt::Ts).map(|found| found.len()))
+            .ok()
+            .and_then(|handle| handle.join().ok());
+        assert_eq!(Some(Ok(0)), parsed);
+    }
+}

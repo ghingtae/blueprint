@@ -1,0 +1,25 @@
+# CPython 표준 라이브러리 말뭉치에서 승인된 판정 표(설계 7.2절). compare.py --expect 가 이 표와 정확히 같은지 본다.
+# 숫자가 바뀌면 구문 읽기의 동작이 바뀐 것이다. 이유를 확인하고 설계 문서의 표와 함께 고친다.
+#
+#   STD=$(python3 -c "import sysconfig;print(sysconfig.get_paths()['stdlib'])")
+#   python3 parity/compare.py --py-corpus "$STD" --min-files 1900 --python 3.9 --python 3.11 --python 3.13 --expect parity/stdlib_expected.toml
+#   python3 parity/compare.py --py-corpus "$STD" --min-files 1900 --expect parity/stdlib_expected.toml
+cpython = "3.15.0"
+
+# 다른 한 파일은 test/test_lazy_import/data/badsyntax/lazy_future_import.py 다. 일부러 만든 잘못된 문법 자료다.
+[[group]]
+key = "python-any"
+verdicts = { "같다" = 2050, "Python 판만 오류" = 1, "둘 다 읽지 못함(비교에서 뺌)" = 3 }
+
+# 대상 버전을 주면 ruff 가 CPython 의 feature_version 보다 더 많은 문법을 거른다(분류 py-version-strict).
+[[group]]
+key = "python-3.9"
+verdicts = { "같다" = 1958, "Rust 판만 오류" = 54, "둘 다 오류, 줄 번호가 다르다" = 39, "둘 다 읽지 못함(비교에서 뺌)" = 3 }
+
+[[group]]
+key = "python-3.11"
+verdicts = { "같다" = 1988, "Rust 판만 오류" = 58, "둘 다 오류, 줄 번호가 다르다" = 5, "둘 다 읽지 못함(비교에서 뺌)" = 3 }
+
+[[group]]
+key = "python-3.13"
+verdicts = { "같다" = 1994, "Rust 판만 오류" = 54, "둘 다 오류, 줄 번호가 다르다" = 3, "둘 다 읽지 못함(비교에서 뺌)" = 3 }
