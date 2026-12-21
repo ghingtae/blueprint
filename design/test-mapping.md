@@ -10,6 +10,8 @@ Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅
 
 확인한 것(macOS, 2026-12-22, TypeScript 를 node 와 `typescript` 패키지로 읽게 바꾼 뒤). `cargo test --workspace --locked` 가 217개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 89개를 돌려 전부 통과한다. `python3 parity/diff_cli.py --min-scenarios 240` 이 281개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다. 그 가운데 6개 시나리오는 미승인 예외로만 설명되고 `--unapproved` 는 8건을 센다.
 
+확인한 것(macOS, 20차 리뷰 뒤 `diff_cli.py` 를 바이트 비교로 바꾼 뒤). `cargo test --workspace --locked` 가 233개를 돌려 전부 통과한다. `python3 -m unittest discover -s tests` 가 108개를 돌려 전부 통과한다. `python3 parity/diff_cli.py --min-scenarios 240` 이 280개 시나리오에서 예외 밖의 차이 0건, 쓰이지 않은 예외 0건으로 끝난다. 그 가운데 11개 시나리오는 미승인 예외로만 설명되고 `--unapproved` 는 11건을 센다. 컴파일러가 죽는 파일은 diff_cli 에서 빠졌고 두 판의 `a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged`(`crates/app/tests/check.rs`, `tests/test_archcheck.py`)가 같은 계약을 본다.
+
 ## tests/test_hooks.py
 
 테스트 함수 25개(하위 사례까지 세면 32개) 전부에 대응하는 Rust 테스트가 있다. 빠진 것은 없다.

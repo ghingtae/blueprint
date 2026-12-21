@@ -686,7 +686,7 @@ ruff 가 표준 라이브러리에서 다르게 본 파일 하나는 `test_lazy_
 - oxc 판(커밋 `217105e`)은 더 빨랐지만 다른 것을 읽었다. 같은 말뭉치에서 위반이 227건, 36,176건, 21,336건이었다. tsc 보다 넓게 읽은 결과다.
 - 파일 하나를 검사하는 시간(편집 뒤 훅의 경우)은 Rust 판 108 ms, Python 판 143 ms, oxc 판 4 ms 다(열 번의 중앙값). node 를 띄우고 `typescript` 를 읽어 들이는 데만 102 ms 가 든다.
 - 바이너리는 4,781,776바이트에서 3,833,024바이트가 됐다. `Cargo.lock` 의 패키지는 163개에서 108개가 됐다.
-- 3층 비교(`diff_cli.py`)는 281개 시나리오에서 예외 밖의 차이가 0건이다. TypeScript 의 차이는 없다(17차 리뷰 뒤. 그 전에는 `surrogate-refused` 하나였다).
+- 3층 비교(`diff_cli.py`)는 280개 시나리오를 바이트로 비교해 예외 밖의 차이가 0건이다. TypeScript 의 차이는 없다(17차 리뷰 뒤. 그 전에는 `surrogate-refused` 하나였다).
 
 **지운 것.** `script.rs`(oxc 로 읽기), `jsdoc.rs`(JSDoc 문법), `raw_scan.rs`(원문에서 의존 찾기), `identifier_gap.rs`(이름 글자 표), `js_depth.rs`(괄호 세기), `scripts/gen_identifier_gap.py`, `parity/fuzz_jsdoc.py`, `compare.py` 와 `probe` 의 TypeScript 비교, CI 의 그 단계들, oxc crate 여덟 개(`oxc_allocator`, `oxc_ast`, `oxc_ast_visit`, `oxc_parser`, `oxc_span`, `oxc_str`, `oxc_syntax`, `oxc_diagnostics`). 앞 판의 설명은 이 문서의 커밋 `217105e` 에 있다.
 
@@ -739,7 +739,7 @@ Rust 는 스택 넘침을 잡지 못한다. 초판의 대책은 "런처가 비�
 | 입력 | 결과 |
 |---|---|
 | Python `(((…)))` 200,000겹과 위반이 있는 다른 파일 | 종료 코드 1. `deep.py:1` 에 A12 "괄호가 200겹 넘게". 다른 파일의 A08 도 보고되고 "위반 2건" |
-| TypeScript `(((…)))` 200,000겹과 위반이 있는 다른 파일들 | 종료 코드 1. "일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: …RangeError…". 다른 파일의 위반 다섯 건도 보고된다. Python 판의 출력과 같다(`cli:file-that-crashes-the-compiler`). 문구 뒤에 붙는 node 의 덤프는 넘친 자리가 실행 환경마다 달라 이 시나리오에서만 `diff_cli.py` 가 비교하지 않는다 |
+| TypeScript `(((…)))` 200,000겹과 위반이 있는 다른 파일들 | 종료 코드 1. "일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: …RangeError…". 다른 파일의 위반 다섯 건도 보고된다. Python 판의 출력과 같다. 문구 뒤에 붙는 node 의 덤프는 넘친 자리가 실행마다 달라 `diff_cli.py` 가 바이트로 비교하지 못한다. 20차 리뷰 뒤 그 시나리오를 빼고 같은 계약을 두 판의 테스트 `a_file_that_crashes_the_compiler_fails_the_run_and_the_rest_is_still_judged`(`crates/app/tests/check.rs`, `tests/test_archcheck.py`)가 본다. 파일을 넣기 전의 stderr 뒤에 "검사하지 못했다" 한 줄만 더해지고 종료 코드는 1 이다 |
 | Python `not` 백만 겹 | 종료 코드 0. 죽지 않는다 |
 
 guard 훅은 소스를 해석하지 않는다. 경로와 명령 문자열만 본다. 이 절의 위험은 `post-edit`, `post-bash`, `check` 에만 있다.
@@ -937,7 +937,7 @@ Windows 에서 더 할 일이다.
 |---|---|---|---|
 | 1. 파서 | Python 파일별 import 목록, 오류 줄. TypeScript 는 두 판이 같은 컴파일러를 돌리므로 여기서 보지 않는다(7.3절) | `parity/compare.py` 와 `parity/stdlib_expected.toml` | 있음. 새 구현을 부른다 |
 | 2. fixture 기대값 | `tests/fixtures/*/expect.toml` 의 (규칙, 파일, 줄) 집합과 A11 문구 | `cargo test` 가 같은 `expect.toml` 을 읽음(`structure-infrastructure` 의 `tests/fixtures.rs`) | 있음. 23개 통과 |
-| 3. CLI 와 훅의 출력 | 종료 코드, stdout, stderr | `parity/diff_cli.py` 와 `parity/expected_diffs.toml` | 있음. macOS 에서 281개 시나리오에 예외 밖의 차이 0건(미승인 예외로 설명되는 것 5개) |
+| 3. CLI 와 훅의 출력 | 종료 코드, stdout, stderr | `parity/diff_cli.py` 와 `parity/expected_diffs.toml` | 있음. macOS 에서 280개 시나리오를 바이트로 비교해 예외 밖의 차이 0건(미승인 예외로 설명되는 것 11개) |
 | 4. 실제 서비스 레포 | 3층과 같은 비교를 팀 레포에서 | `parity/diff_cli.py <레포>` | 도구는 있다. 팀 레포에서는 돌리지 않았다 |
 
 `expect.toml` 은 하나만 둔다. 두 판이 같은 파일을 읽는다. `badjsdoc.jsx` 의 A12 를 지우지 않으므로(사용자 결정 3) 기대값을 고치지 않고 Python 테스트가 그대로 통과한다. 초판은 그 줄을 지우라고 권하면서 Python 테스트의 무변경 통과도 요구해 서로 맞지 않았다(지적 18).
@@ -946,58 +946,47 @@ Windows 에서 더 할 일이다.
 
 - 실행 단위를 시나리오라고 부른다. `fixture:<이름>/check-all`, `fixture:<이름>/check-file:<경로>`, `hook:<훅>:<시나리오 이름>`, `cli:<이름>`, `new-service:<이름>` 이다. fixture 의 파일별 실행은 `expect.toml` 을 뺀 모든 파일에 한다. 훅 시나리오는 `tests/test_hooks.py` 의 것을 옮긴다. 심볼릭 링크와 git 저장소가 필요한 것은 임시 폴더에 만든다.
 - 시나리오마다 두 판을 같은 작업 폴더에서 돌려 **종료 코드, stdout, stderr** 를 받는다. stdout 을 뺀 초판은 `session-start` 가 아무것도 출력하지 않아도 통과했다(지적 20). `session-start` 의 안내와 `check` 의 "위반 없음"은 stdout 이다.
-- 출력은 바이트로 받아 UTF-8 로 풀고 줄바꿈을 바꾸지 않는다. UTF-8 이 아닌 바이트는 `surrogateescape` 로 남긴다. 텍스트 모드는 CR 과 CRLF 를 LF 로 바꿔 `lib\rpg` 와 `lib\npg` 를 같게 만들었다(19차 리뷰 6번).
-- stderr 는 예외와 맞추려고 기록으로 쪼갠다. 위반 하나가 기록 하나다(규칙, 파일, 줄, 상세, 원문). 머리 줄 뒤의 규칙 줄과 고치는 법 줄이 `rules.toml` 의 그 규칙 문구와 글자까지 같을 때만 위반 기록이다. 그 밖의 줄은 빈 줄까지 줄마다 기록 하나다. 기록은 원문을 품고 원문까지 같아야 같은 기록이다. 비교는 순서까지 한다(훅도). 그러므로 예외로 설명된 기록을 빼면 두 판의 stderr 는 글자까지 같다. 줄 번호는 `1`~`999999999` 꼴만 숫자로 읽는다. `01` 이나 4,500자리 숫자는 파일 이름의 일부로 남는다(19차 리뷰 5번).
-- 정규화는 시나리오가 정의에 선언한 것뿐이다. 출력 글에서 문구를 찾아 자르거나 순서를 무시하는 공통 정규화는 두지 않는다. 모듈 이름이 출력에 그대로 찍혀 줄바꿈, CR, 가짜 위반 문구를 담을 수 있고, 17~19차 리뷰가 공통 정규화마다 그 이름에 끌려 실제 차이를 숨기는 입력을 찾았다(부록 S). 정규화는 둘이다.
-  - 잘라 비교하는 줄 머리(`cuts`). 그 머리로 시작하는 stderr 줄은 머리까지만 비교한다. 머리는 파일과 줄 번호까지 적은 고정 글이고, 입력이 고정된 시나리오에만 적는다. 쓰는 곳은 넷이다(실측. 2026-12-22 에 281개 시나리오를 바이트로 비교해 예외 밖에서 다른 것이 이것뿐이었다).
-    - fixture `python_edge` 의 `broken.py:1`, `indent100.py:101` 과 `python_old` 의 `match.py:1` 의 A12 줄(`FIXTURE_CUTS`). "구문을 해석하지 못했다: " 뒤에 Python 판은 `ast` 의 문장을, Rust 판은 ruff 나 bcode 의 문장을 붙인다. 그 fixture 의 check 전체와 파일별 실행에 적용한다.
-    - `new-service:folder-cannot-be-made` 의 "new_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: ". 뒤에 운영체제의 오류 문장 대신 Rust 의 문장이 붙는다.
-    - `cli:file-that-crashes-the-compiler` 의 "archcheck: 일부 파일을 검사하지 못했다. TypeScript import 를 읽지 못했다: ". 컴파일러가 스택을 다 써서 죽으면 넘친 자리가 실행마다 달라 node 의 덤프가 달라진다(같은 판을 두 번 돌려도 다르다. 실측).
-    - 옛 `VIOLATION_TAILS` 의 나머지 셋("파일을 읽을 수 없다: ", "Cargo.toml 을 읽을 수 없다: ", "archcheck.toml 를 읽을 수 없다: ")과 `LINE_TAILS` 의 나머지 둘은 어느 시나리오에도 쓰이지 않아 지웠다. 그런 줄이 나오는 시나리오를 더하면 차이로 나오고, 그 시나리오의 정의에 머리를 적는다.
-  - `new-service` 의 임시 폴더 경로. 이 명령은 파일을 만들므로 판마다 다른 폴더에서 돌리고, 출력에 든 그 경로를 `<DIR>` 로 바꾼다. 만든 파일은 경로와 sha256 을, 폴더와 링크는 경로와 종류를 기록으로 더한다(폴더를 빼면 되돌리기가 남긴 빈 폴더의 차이가 가려진다). 결과를 훑다 읽지 못한 폴더나 파일이 있으면 비교하지 않고 2 로 끝난다(4차 리뷰 16번). 명령을 두 번 돌리는 시나리오는 마지막 실행의 종료 코드만 `Result` 에 남으므로, 그 앞 실행의 종료 코드를 기록으로 남겨 견준다(4차 리뷰 15번).
-- 비교할 시나리오가 하나도 없거나 폴더를 읽지 못하면 실패다(종료 코드 2). 시나리오 수의 하한을 CI 에 적는다(`--min-scenarios 240`. macOS 에서 267개(10차 리뷰 뒤 실측), Linux 에서는 대소문자와 정규화를 구분하지 않는 볼륨의 두 시나리오가 빠져 265개로 본다. Linux 의 수는 추정이고 CI 가 확인한다). 1층 비교기에서 고친 것과 같은 규칙이다.
-- 비교기가 실제로 실패하는지 확인했다(실측). 쓰이지 않는 예외를 하나 더하면 1 로 끝난다. `[[exit]]` 하나를 지우면 1 로 끝난다. Rust 판의 stdout 을 버리는 가짜 실행 파일을 주면 11개 시나리오가 다르다고 나온다. 종료 코드를 늘 0 으로 바꾸는 가짜를 주면 128개가 다르다고 나온다. 하한을 999 로 주면 2 로 끝난다.
-- 비교기의 판정은 `tests/test_diff_cli.py` 가 두 판을 돌리지 않고 확인한다(승인 형식, 미승인 집계, 자르지 않는 줄, 선언한 머리만 자르기, 모듈 이름이 숨기려는 차이, 단계별 종료 코드, 읽지 못한 폴더). CR 은 실제 프로세스의 출력으로 본다.
+- **비교는 바이트 그대로다(20차 리뷰 뒤).** 판마다 실행(단계)마다 (종료 코드, stdout 바이트, stderr 바이트)를 받아 그대로 견준다. 출력을 글로 풀지 않고, 줄로 쪼개지 않고, 위반 기록으로 해석하지 않고, 머리 뒤를 자르지 않고, 순서를 무시하지 않고, 줄바꿈을 바꾸지 않는다. 17~20차 리뷰가 매번 출력 글을 해석하는 정규화에서 실제 차이를 숨기는 입력을 찾았다(5~7건씩). 출력이 모듈 이름 같은 입력을 그대로 찍는 한 해석하는 정규화는 그 입력에 끌린다. 그래서 해석하는 자리를 없앴다(부록 T).
+- 여러 번 돌리는 `new-service` 시나리오는 단계마다 따로 견준다. 출력을 이어 붙이면 첫 실행의 안내가 둘째 실행으로 옮겨 가도 같아 보였다(20차 리뷰 3번). `new-service` 는 만든 파일의 내용, 폴더, 링크가 가리키는 곳까지 바이트로 견준다(폴더를 빼면 되돌리기가 남긴 빈 폴더의 차이가 가려진다). 이것은 예외로 설명할 수 없고 다르면 늘 실패다. 결과를 훑다 읽지 못한 폴더나 파일이 있으면 비교하지 않고 2 로 끝난다(4차 리뷰 16번).
+- **바꾸는 것은 하나다.** 그 시나리오가 실행 때 만든 임시 폴더의 정확한 경로(바이트)를 `<TMP>` 로 바꾼다. `new-service` 는 판마다 다른 폴더에 만들므로 그 판의 폴더를, 나머지는 그 실행의 임시 폴더를 바꾼다. 바꾸기 전 출력에 `<TMP>` 가 이미 있으면 그 시나리오는 실패다. 바꾼 것과 원래 있던 것을 가리지 못한다(20차 리뷰 6번).
+- 훅 이벤트는 바이트로 보낸다. UTF-8 로 쓸 수 없는 경로(Linux 의 아무 바이트 경로)는 `surrogateescape` 로 원래 바이트가 되어 두 판에 같은 바이트로 간다. 비교기가 예외로 죽지 않는다(20차 리뷰 5번).
+- **출력이 실행마다 달라지는 시나리오는 두지 않는다.** 바이트 비교가 되지 않기 때문이다. 컴파일러가 스택을 다 써서 죽는 파일(옛 `cli:file-that-crashes-the-compiler`)은 node 의 덤프가 넘친 자리에 따라 달라(같은 판을 두 번 돌려도 다르다. 실측) 빼고, 같은 계약을 두 판의 테스트로 옮겼다(7.5절 표). 그 밖의 시나리오는 같은 명령을 세 번 돌려 결과가 같았다(실측).
+- 비교할 시나리오가 하나도 없거나 폴더를 읽지 못하면 실패다(종료 코드 2). 시나리오 수의 하한을 CI 에 적는다(`--min-scenarios 240`. macOS 에서 280개(20차 리뷰 뒤 실측), Linux 에서는 대소문자와 정규화를 구분하지 않는 볼륨의 두 시나리오가 빠져 278개로 본다. Linux 의 수는 추정이고 CI 가 확인한다). 1층 비교기에서 고친 것과 같은 규칙이다.
+- 비교기가 실제로 실패하는지 확인했다(실측, 20차 리뷰 뒤). 예외의 시나리오 이름을 없는 것으로 바꾸면 그 시나리오는 예외 밖의 차이, 그 예외는 쓰이지 않은 예외로 나와 1 로 끝난다. Rust 판의 stdout 을 버리는 가짜 실행 파일을 주면 11개 시나리오가 다르다고 나온다. 종료 코드를 늘 0 으로 바꾸는 가짜를 주면 172개가 다르고 예외 11개가 쓰이지 않는다. 하한을 999 로 주면 2 로 끝난다.
+- 비교기의 판정은 `tests/test_diff_cli.py` 가 두 판 대신 정한 바이트를 쓰는 작은 프로세스를 돌려 확인한다(승인 형식, 예외 파일의 꼴, 미승인 집계, 예외 없는 바이트 차이, 적힌 바이트와 한 바이트 다른 출력, `--suggest` 의 왕복, 임시 폴더 경로와 `<TMP>`, UTF-8 이 아닌 경로의 훅 이벤트, 단계별 출력, 만든 결과, 읽지 못한 폴더). 20차 리뷰 일곱 건을 하나씩 되살리면 테스트가 실패한다(실측. 부록 T).
 - 손으로 고른 시나리오 밖은 `parity/fuzz_guard.py` 가 본다. 보호 경로, 연산자, 따옴표, `#`, 경로 조각을 무작위로 이어 붙인 Bash 명령을 두 판의 guard 에 넣고, Python 판이 막는데 Rust 판이 놓친 명령이 하나라도 있으면 실패한다. 씨앗 셋에 2000개씩 6000개에서 놓침 0건이다(실측). Rust 만 막는 명령(582개)은 실패가 아니다. 5차 리뷰 뒤에 낱말 목록에 빈 따옴표, U+001C, U+001F, U+00A0, heredoc 을 더했다. 리뷰가 찾은 두 명령은 그 글자들이 목록에 없어 이 스크립트가 보지 못한 것이었다.
 
 `tests/test_hooks.py` 와 `CliTest` 를 실행 명령만 바꿔 Rust 판에 돌린다는 초판의 계획은 버린다(지적 19). 대응하는 Rust 테스트를 따로 둔다(`design/test-mapping.md`). `CliTest` 의 "Node 가 없으면 검사하지 못했다가 나온다"는 단언은 2026-12-22 뒤로 Rust 판에도 그대로 맞는다(`without_node_placement_is_still_checked_and_the_gap_is_reported`).
 
 ### 9.3 예외 형식
 
-초판은 의도한 차이를 (파일, 이유)로 적었다. 그러면 한 파일의 A12 차이를 승인한 뒤 같은 파일에서 A03 이 빠져도 통과한다(지적 5). 예외를 기록 하나에 묶는다.
+초판은 의도한 차이를 (파일, 이유)로 적었다. 그러면 한 파일의 A12 차이를 승인한 뒤 같은 파일에서 A03 이 빠져도 통과한다(지적 5). 그 뒤의 판은 예외를 stderr 를 해석한 기록 하나(규칙, 파일, 줄, 상세)에 묶었고, 해석이 17~20차 리뷰가 찾은 숨김을 낳았다. 20차 리뷰 뒤로 예외는 시나리오 하나에 두 판의 정확한 출력을 적는다.
 
 ```toml
 # parity/expected_diffs.toml
 [[diff]]
-scenario = "fixture:python_old/check-all"   # 실행 모드까지 포함한다
-side = "rust-only"                          # rust-only, python-only, changed 중 하나
-rule = "A12"
-file = "src/ordering/domain/fstring.py"
-line = 3
-detail = "구문을 해석하지 못했다: "          # 기록의 상세. A11, A12 는 정규화한 앞부분, 그 밖은 전체
-class = "py-version-strict"                 # 아래 분류 중 하나
-approved = { on = 2026-12-28, by = "계정" }  # 승인 기록. 미승인은 approved = false. by 는 GitHub 계정 이름
-note = "회의에서 정했다"                      # 사정을 적는 글. 승인 여부는 여기서 읽지 않는다
-
-[[exit]]
-scenario = "fixture:python_old/check-all"
-python = 0
-rust = 1
-python_stdout = "archcheck: 위반 없음\n"    # 두 판의 stdout 전체. 같으면 둘 다 적지 않는다
-rust_stdout = ""
-because = ["py-version-strict"]             # 이 시나리오의 [[diff]] 분류로 설명돼야 한다
+scenario = "hook:guard:bash-hash-inside-word"     # 시나리오 하나에 [[diff]] 하나
+class = "shell-comment"                           # 아래 분류 중 하나
+approved = { on = 2026-12-28, by = "계정" }        # 승인 기록. 미승인은 approved = false. by 는 GitHub 계정 이름
+note = "회의에서 정했다"                            # 사정을 적는 글. 승인 여부는 여기서 읽지 않는다
+python = [
+  { code = 0, stdout = "", stderr = "" },
+]
+rust = [
+  { code = 2, stdout = "", stderr = "위반 [A10] …\n  규칙: …\n  고치는 법: …\n" },
+]
 ```
 
-- `[[diff]]` 하나는 기록 하나의 차이와 정확히 맞는다. 맞는 예외가 없는 차이가 하나라도 있으면 실패다.
-- **기록을 가리는 열쇠는 (시나리오, 규칙, 파일, 줄, 상세)다(2차 리뷰 14번).** 앞 판의 예외에는 상세가 없었다. `import requests, pymongo` 는 같은 파일 같은 줄에 상세만 다른 A08 두 건을 낸다. 상세 없이 "1행의 A08 하나가 빠진다"를 승인하면, 승인한 것이 `requests` 인데 나중에 `pymongo` 가 빠져도 같은 예외로 통과한다. 상세를 열쇠에 넣는다. 상세는 9.2절의 정규화를 거친 값이다(A11 과 A12 는 한국어 앞부분, 그 밖의 규칙은 전체. 그 밖의 규칙의 상세에는 import 한 이름과 양쪽 자리가 들어 있다).
-- 같은 열쇠의 기록이 여러 개면(같은 줄에서 같은 이름을 두 번 import) 개수까지 맞춘다. 예외 하나가 기록 하나를 쓴다.
+- `python`, `rust` 는 그 판의 단계별 `{ code, stdout, stderr }` 목록이다. 실제 출력이 적힌 것과 단계 수, 종료 코드, 바이트까지 같을 때만 설명된 차이다. 한 바이트라도 다르면(마지막 줄바꿈이 맨 앞으로 옮겨 가도, 한 줄만 CRLF 가 되어도, 줄 번호의 한 자리가 전각 숫자여도) 예외 밖의 차이다(20차 리뷰 1, 2, 4번).
+- 바이트는 UTF-8 글이면 한 줄 TOML 문자열로 적는다. 제어 문자는 이스케이프한다(여러 줄 문자열은 TOML 이 줄바꿈을 바꿀 수 있어 쓰지 않는다). UTF-8 이 아니면 `{ base64 = "..." }` 로 적는다. `diff_cli.py --suggest` 가 이 꼴을 그대로 내고, 붙이면 그 출력이 그대로 설명된다(20차 리뷰 7번). 손으로 적지 않는다. 사람은 `class`, `note`, `approved` 만 채운다.
+- 출력 속의 임시 폴더 경로는 `<TMP>` 로 적힌다(9.2절).
+- 두 판의 출력이 같은 예외, 같은 시나리오의 예외 둘, 정한 키(`scenario`, `class`, `approved`, `note`, `python`, `rust`) 밖의 키는 형식 오류로 2 다.
 - 쓰이지 않은 예외도 실패다. 목록이 낡지 않는다.
+- 4층(실제 레포)은 `scenario = "repo:<이름>@<커밋>/check-all"` 로 같은 형식을 쓴다.
+- 그 판의 출력 전체를 적으므로 바꿔야 할 일이 생기면(문구를 고치는 등) 그 시나리오의 예외를 `--suggest` 로 다시 만들어 붙이고, 승인을 다시 받는다.
 - **`approved` 는 글이 아니다(4차 리뷰 13번, 7차 리뷰 17번).** `false` 면 승인을 기다리는 예외이고, `{ on = 2026-12-28, by = "계정" }` 이면 승인 기록이다. `on` 은 TOML 의 날짜 값이고 `by` 는 GitHub 계정 이름의 꼴(영문자와 숫자, 사이의 하이픈, 39자까지)이어야 한다. 그 밖의 값(글, `true`, 키가 더 있거나 모자란 표)은 형식 오류로 2 다. 사정을 적는 글은 `note` 에 둔다. 첫 판은 키가 있기만 하면 승인된 차이로 쳤고, 그 뒤의 판은 `"YYYY-MM-DD 승인한 사람"` 꼴의 글에서 승인을 읽었다. 글에서 읽는 동안 리뷰가 네 번(4, 5, 6, 7차) 미룬 기록이 승인으로 읽히는 글을 찾았다(`"2026-12-21 미승인"`, `"2026-12-21 (미승인)"`, `"2026-12-21 pending!"`, `"2026-12-21 김경태 (미승인)"`). 금지어를 더하는 길을 버리고 글을 읽는 자리를 없앴다. **승인할 수 있는 사람도 예외 파일에 적지 않는다(8차 리뷰 9번).** 7차 뒤의 판은 예외 파일 맨 위에 `approvers` 목록을 두고 거기 적힌 말이 사람 이름인지를 금지어와 정규식으로 가렸다. `approved` 의 글에서 하던 일을 자리만 옮긴 것이었고, 8차 리뷰가 `approvers = ["미승인."]`, `pending.`, `²` 를 통과시켰다. 말이 이름인지를 글의 뜻으로 가리는 코드는 끝이 없다. 그 코드와 `approvers` 목록을 지웠다. 미승인 예외로 설명되는 시나리오를 따로 세어 알리고, `diff_cli.py --unapproved` 가 미승인 예외의 수로 실패한다. CI 는 이 명령을 따로 단계로 두며 단계 이름에 "사용자가 승인하기 전까지 실패가 정상이다"라고 적는다. 미승인을 통과로 바꾸는 옵션은 두지 않는다.
 - **`diff_cli.py` 는 승인 기록의 형식만 본다. 누가 승인할 수 있는지는 보지 않는다(10차 리뷰 5, 6, 7, 12, 13, 14번).** 8차 뒤의 판은 작업 폴더의 `.github/CODEOWNERS` 에서, 9차 뒤의 판은 기준 브랜치의 커밋에서 그 파일을 읽어 `by` 가 예외 파일의 주인인지 가렸다. 그러려면 GitHub 의 CODEOWNERS 규칙(패턴, 잘못된 줄을 건너뛰는 법, 크기 제한, 파일을 찾는 자리)을 흉내 내야 했고, 10차 리뷰가 그 흉내에서 여섯 군데의 어긋남을 찾았다. 어긋남을 하나씩 메우는 길은 끝이 없고, 다 메워도 통제가 되지 않는다. PR 은 `parity/diff_cli.py` 와 `.github/workflows/test.yml` 도 고칠 수 있고 `pull_request` 워크플로는 PR 의 것으로 돈다. 레포 안의 스크립트로는 `approved` 를 고쳐 적은 사람이 누구인지도, 검사 자체가 바뀌지 않았는지도 확인하지 못한다. 그래서 흉내(`--approvers-from-ref`, `codeowners_at`, `owns`, `approvers`)와 CI 의 기준 커밋 fetch 단계를 지웠다. `by` 에 아무 계정 이름이나 적어도 형식 검사는 통과한다.
 - **승인의 통제는 GitHub 의 브랜치 보호와 CODEOWNERS 다.** CODEOWNERS 의 해석은 GitHub 이 한다. 사용자가 할 일은 둘이다. `.github/CODEOWNERS` 에 `/parity/ @계정` 과 `/.github/ @계정` 을 둔다(예외 파일, 비교 스크립트, 워크플로가 같은 주인에게 간다). main 의 브랜치 보호 규칙에서 "Require a pull request before merging" 과 "Require review from Code Owners" 를 켠다. 그러면 `approved` 를 고치는 변경도, 검사를 고치는 변경도 주인의 리뷰 없이는 병합되지 않는다. 지금 이 레포에는 CODEOWNERS 도 그 설정도 없다. 누가 주인인지는 레포가 정하는 일이라 이 작업에서 만들지 않았다(열린 결정 14). `diff_cli.py --unapproved` 가 막는 것은 승인하지 않은 예외가 실수로 남은 채 지나가는 일이다.
-- 종료 코드와 stdout 의 차이는 `[[exit]]` 로 따로 적고, 그 시나리오의 `[[diff]]` 가 있어야 인정한다. 기록 차이 없이 종료 코드만 다른 것은 예외로 받을 수 없다. stdout 이 다르면 양쪽 값을 그대로 적는다. 적은 값과 실제 stdout 이 글자까지 같아야 한다.
-- `changed` 는 같은 (규칙, 파일, 상세)에서 줄이 다른 경우다. 양쪽 줄을 `python_line`, `rust_line` 으로 적는다. 상세가 다르면 `changed` 가 아니라 `python-only` 하나와 `rust-only` 하나다.
-- 4층(실제 레포)은 `scenario = "repo:<이름>@<커밋>/check-all"` 로 같은 형식을 쓴다.
 
 의도된 차이의 분류다. 분류에 없는 차이는 결함이다.
 
@@ -1009,7 +998,8 @@ because = ["py-version-strict"]             # 이 시나리오의 [[diff]] 분�
 | `python-crash-to-a12` | Python 판이 예외로 죽던 입력이 A12 나 A11 이 된다(해석 중의 `ValueError`, `path` 없는 루트, 문자열이 아닌 `contexts`) | 종료 코드와 기록이 다름 | 6절, 4.3절 |
 | `py-version-range` | `python` 이 3.7~3.15 밖이면 A11. Python 판은 받는다 | Rust 만 A11 | 7.2절 |
 | `toml-newer` | TOML 1.1 문법을 쓴 설정이나 `Cargo.toml` 을 Rust 판만 읽는다. Python 3.11~3.14 의 `tomllib` 은 TOML 1.0 이고 3.15 는 1.1 을 읽는다(실측. 3.15.0 이 인라인 표의 끝 쉼표를 받는다). 동등성 비교는 3.15.0 을 고정하므로 이 분류는 비교에 나오지 않는다. 3.14 이하에서는 Python 판이 그런 설정을 깨진 것으로 보고 guard 가 모든 편집을 A09 로 막았다. Rust 판은 설정을 읽으므로 `generated` 에 걸리는 파일만 막는다(4차 리뷰 4번, 기각. 부록 E) | Python 만 A11, A12, A09 | 7.7절 |
-| `depth-limit` | 괄호 한도를 넘는 파일의 A12. Python 은 CPython 과 같은 한도(200겹, 들여쓰기 100단)라 줄이 같고 문구만 다르다. TypeScript 에는 이 차이가 없다. 두 판 모두 node 가 죽어 "검사하지 못했다"를 낸다 | 바뀜 | 7.5절 |
+| `a12-wording` | Python 파일의 A12 "구문을 해석하지 못했다: " 뒤 문장을 Python 판은 `ast` 가, Rust 판은 ruff 나 bcode 가 짓는다. 파일과 줄은 같다. 괄호 한도를 넘는 파일(옛 `depth-limit`. CPython 과 같은 한도 200겹, 들여쓰기 100단)도 이것이다. TypeScript 에는 이 차이가 없다 | 문구만 바뀜 | 7.2절, 7.5절 |
+| `os-error-wording` | `new-service` 가 되돌린 뒤 붙이는 원인을 Python 판은 운영체제의 오류 문장(`[Errno 20] Not a directory: …`)으로, Rust 판은 자기 문장으로 적는다 | 문구만 바뀜 | 8절 |
 | `stdlib-table` | 표준 라이브러리 표가 바이너리에 고정된다 | 바뀜 | 4.3절 |
 | `shell-comment` | guard 가 셸 명령의 `#` 를 낱말 처음에서만 주석으로 본다. shlex 가 `#` 뒤를 버려 놓치던 낱말을 본다 | Rust 만 A10 | 4.5절 |
 | `shell-operator` | guard 가 셸 낱말을 따옴표 밖의 연산자에서 끝낸다. `true;cat<.claude/settings.json` 의 경로가 낱말로 드러난다 | Rust 만 A10 | 4.5절 |
@@ -1019,7 +1009,7 @@ because = ["py-version-strict"]             # 이 시나리오의 [[diff]] 분�
 
 "Python 만 A12" 인 분류(`toml-newer`, 그리고 7.2절의 CPython 전용 거절)는 Rust 판이 느슨해지는 쪽이다. 승인할 때 그 파일의 import 를 Rust 판이 읽었는지 기록으로 함께 확인한다.
 
-**지금의 `expected_diffs.toml`(실측, macOS. 2026-12-22).** 281개 시나리오 가운데 276개는 두 판이 같다. fixture 의 check 전체와 파일별 실행에는 차이가 없다. 차이가 있는 것은 다섯이고 전부 일부러 다르게 한 자리다. `hook:guard:bash-hash-inside-word`(`shell-comment`), `hook:guard:bash-upper-case-name`(`guard-case-fold`), `hook:guard:bash-operator-glued-to-path`(`shell-operator`), `hook:guard:bash-dot-segment-in-path`(`guard-path-spelling`), `hook:post-bash:untracked-name-git-would-quote`(`git-names-exact`). `[[diff]]` 여섯과 `[[exit]]` 다섯, 다섯 분류다. `approved` 가 전부 `false` 이고 `diff_cli.py --unapproved` 는 6건을 세고 1 로 끝난다. `cli:unpaired-surrogate-in-a-module-name`(`surrogate-refused`)은 17차 리뷰 뒤 두 판이 같아져 예외를 지웠다. TypeScript 를 컴파일러로 읽기 전(12차 리뷰 뒤)에는 `[[diff]]` 서른다섯, `[[exit]]` 열, 열세 분류였다. 그때 TypeScript 읽기를 보려고 넣은 시나리오 열여덟은 지우지 않았다. 두 판이 같아야 하는 시나리오로 남아 회귀를 막는다. node 가 없는 장비의 셋(`cli:typescript-without-node`, `cli:typescript-file-without-node`, `hook:post-edit:typescript-without-node`)과 컴파일러가 죽는 파일(`cli:file-that-crashes-the-compiler`)을 더했다. 이 절 처음 목록의 나머지 분류는 fixture 와 훅 시나리오에서 하나도 나오지 않았다. 그 분류들이 실제로 나오는지는 4층 비교가 본다.
+**지금의 `expected_diffs.toml`(실측, macOS. 20차 리뷰 뒤).** 280개 시나리오 가운데 269개는 두 판이 바이트까지 같다. 다른 열하나는 전부 예외로 설명되고 `approved` 가 전부 `false` 다. `diff_cli.py --unapproved` 는 11건을 세고 1 로 끝난다. 일부러 다르게 한 다섯은 `hook:guard:bash-hash-inside-word`(`shell-comment`), `hook:guard:bash-upper-case-name`(`guard-case-fold`), `hook:guard:bash-operator-glued-to-path`(`shell-operator`), `hook:guard:bash-dot-segment-in-path`(`guard-path-spelling`), `hook:post-bash:untracked-name-git-would-quote`(`git-names-exact`)다. 문구만 다른 여섯은 19차까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 것이다. `fixture:python_edge/check-all`, 그 fixture 의 `broken.py`, `indent100.py` 파일별 실행, `fixture:python_old/check-all`, 그 fixture 의 `match.py` 파일별 실행(`a12-wording`), `new-service:folder-cannot-be-made`(`os-error-wording`)다. 바이트 비교로 바꾸며 숨김 없이 드러내 예외로 옮겼고, 승인은 사용자가 한다(열린 결정 14). Python 의 `ast` 문장은 Python 버전마다 다를 수 있다. 비교는 Python 3.15.0 을 고정한다(CI 의 `parity` 작업). `cli:unpaired-surrogate-in-a-module-name`(`surrogate-refused`)은 17차 리뷰 뒤 두 판이 같아져 예외를 지웠다. TypeScript 를 컴파일러로 읽기 전(12차 리뷰 뒤)에는 열세 분류였다. 그때 TypeScript 읽기를 보려고 넣은 시나리오 열여덟은 지우지 않았다. 두 판이 같아야 하는 시나리오로 남아 회귀를 막는다. node 가 없는 장비의 셋(`cli:typescript-without-node`, `cli:typescript-file-without-node`, `hook:post-edit:typescript-without-node`)을 더했다. 이 절 처음 목록의 나머지 분류는 fixture 와 훅 시나리오에서 하나도 나오지 않았다. 그 분류들이 실제로 나오는지는 4층 비교가 본다.
 
 ## 10. 그대로 옮길 계약
 
@@ -1107,9 +1097,9 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 
 - 할 일. `parity/diff_cli.py` 와 `parity/expected_diffs.toml` 을 9절대로 만든다(만들었다). 1층 비교기(`parity/compare.py`)는 이미 `parity/` 에 있고 새 구현을 부른다. CI 에서 macOS 와 Linux 로 돌린다(`test.yml` 의 `parity` 작업. 결과는 미확인). 팀 서비스 레포에서 4층 비교를 한다(하지 않았다).
 - 완료 조건.
-  - fixture 와 훅 시나리오에서 `expected_diffs.toml` 밖의 차이가 0건이고 쓰이지 않은 예외도 0건이다. macOS 와 Linux 둘 다에서다. macOS 에서는 통과한다(실측. 281개 시나리오, 쓰인 예외 13). Linux 는 CI 가 본다.
+  - fixture 와 훅 시나리오에서 `expected_diffs.toml` 밖의 차이가 0건이고 쓰이지 않은 예외도 0건이다. macOS 와 Linux 둘 다에서다. macOS 에서는 통과한다(실측. 280개 시나리오를 바이트로 비교, 쓰인 예외 11). Linux 는 CI 가 본다.
   - 비교한 시나리오 수가 CI 에 적은 하한 이상이다.
-  - `expected_diffs.toml` 의 모든 항목이 9.3절의 분류 중 하나이고 사용자가 승인했다. **승인은 아직 없다.** 열세 항목(`[[diff]]` 여덟, `[[exit]]` 다섯) 전부 미승인이다. 이 조건이 채워지기 전까지 CI 의 "미승인 예외 수" 단계가 실패한다(9.3절).
+  - `expected_diffs.toml` 의 모든 항목이 9.3절의 분류 중 하나이고 사용자가 승인했다. **승인은 아직 없다.** 열한 항목(시나리오 열하나의 `[[diff]]`) 전부 미승인이다. 이 조건이 채워지기 전까지 CI 의 "미승인 예외 수" 단계가 실패한다(9.3절).
   - 팀 서비스 레포(백엔드, ML, 웹, iOS, Android 각 하나 이상)에서 두 판의 기록이 같거나, 다른 기록이 전부 승인된 예외다.
   - 표준 라이브러리 말뭉치에서 `compare.py --skip-dir site-packages --min-files 1900 --expect parity/stdlib_expected.toml` 이 네 묶음(버전 지정 없음, 3.9, 3.11, 3.13) 모두 0 으로 끝난다. 표가 7.2절의 수치다. 지금 통과한다(실측).
 
@@ -1162,7 +1152,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 11. **guard 의 패턴 일치에서 대소문자(4.1절, 4.5절).** guard 를 옮기며 기본값을 정했다. 어느 운영체제에서나 접는다. Python 판은 Windows 에서만 접었으므로 macOS 와 Linux 에서는 Rust 판이 더 막는다(`.ENV`, `KEY.PEM`). 대안은 Python 판처럼 Windows 에서만 접는 것이다. 그러면 macOS 의 기본 볼륨에서 `cat .ENV` 가 `.env` 를 읽는 구멍이 남는다. 대소문자를 구분하는 Linux 볼륨에서 이름이 `.ENV` 인 다른 파일을 막는 것이 비용이다. 사용자가 다르게 정하면 `guard-domain` 의 `matches` 한 함수를 바꾸면 된다.
 12. **`new-service` 의 `--org` 기본값.** `ghingtae` 로 했다(blueprint 가 공개된 조직). 다른 조직이 자기 포크를 쓰면 `--org` 를 준다. Python 판은 필수였다.
 13. **`bcode version` 은 작업 폴더가 깨끗했는지 말하지 않는다.** 빌드한 커밋만 담는다. 커밋하지 않은 변경이 있는 채로 빌드한 실행 파일도 그 커밋을 말한다. 배포는 CI 가 태그를 checkout 해 빌드하므로 문제가 없고, 개발 빌드에서만 어긋날 수 있다. `-dirty` 표시를 붙일지는 정하지 않았다.
-14. **미승인 예외 열한 항목의 승인(9.3절).** `[[diff]]` 여섯과 `[[exit]]` 다섯, 다섯 시나리오, 다섯 분류다(`shell-comment`, `shell-operator`, `guard-path-spelling`, `guard-case-fold`, `git-names-exact`). `surrogate-refused` 는 17차 리뷰 뒤 Python 판도 그 파일을 A12 로 두어 없어졌다. 2026-12-22 에 TypeScript 를 컴파일러로 읽으면서 일곱 분류(`jsdoc-superset`, `jsdoc-catch`, `jsdoc-once`, `escaped-name-refused`, `jsdoc-too-long`, `text-superset`, `oxc-looser`)가 없어졌다. Rust 판이 덜 막는 분류는 이제 없다. 다섯 모두 Rust 판이 더 막거나 더 검사하는 쪽이다. 승인은 `approved` 를 `{ on = 날짜, by = "GitHub 계정" }` 으로 고쳐 적는 것이다. `diff_cli.py` 는 그 형식만 보고, 적힌 계정이 승인할 자격이 있는지는 보지 않는다(10차 리뷰 뒤. 9.3절). **승인의 통제는 사용자가 GitHub 에 두어야 한다.** `.github/CODEOWNERS` 에 `/parity/ @계정` 과 `/.github/ @계정` 을 두고, main 의 브랜치 보호 규칙에서 "Require a pull request before merging" 과 "Require review from Code Owners" 를 켠다. CODEOWNERS 의 해석은 GitHub 이 한다. 지금 이 레포에는 둘 다 없고, 누가 주인인지는 사용자가 정할 일이라 이 작업에서 파일을 만들지 않았다. 둘이 없는 동안에는 main 에 쓸 수 있는 사람이면 누구나 `approved` 를 고쳐 적을 수 있다. 승인 전까지 CI 의 "미승인 예외 수" 단계가 실패하고, 그것이 정상이다. 받아들이지 않을 분류가 있으면 그 동작을 Python 판과 같게 되돌리고 시나리오의 예외를 지운다.
+14. **미승인 예외 열한 항목의 승인(9.3절).** 20차 리뷰 뒤 예외는 시나리오 하나에 `[[diff]]` 하나다. 열한 시나리오, 일곱 분류다. 일부러 다르게 한 다섯 시나리오의 다섯 분류(`shell-comment`, `shell-operator`, `guard-path-spelling`, `guard-case-fold`, `git-names-exact`)와, 바이트 비교로 바꾸며 잘라 비교하던 자리에서 옮겨 온 여섯 시나리오의 두 분류(`a12-wording`, `os-error-wording`. 문구만 다르고 종료 코드와 위반 자리는 같다)다. `surrogate-refused` 는 17차 리뷰 뒤 Python 판도 그 파일을 A12 로 두어 없어졌다. 2026-12-22 에 TypeScript 를 컴파일러로 읽으면서 일곱 분류(`jsdoc-superset`, `jsdoc-catch`, `jsdoc-once`, `escaped-name-refused`, `jsdoc-too-long`, `text-superset`, `oxc-looser`)가 없어졌다. Rust 판이 덜 막는 분류는 이제 없다. 다섯 모두 Rust 판이 더 막거나 더 검사하는 쪽이다. 승인은 `approved` 를 `{ on = 날짜, by = "GitHub 계정" }` 으로 고쳐 적는 것이다. `diff_cli.py` 는 그 형식만 보고, 적힌 계정이 승인할 자격이 있는지는 보지 않는다(10차 리뷰 뒤. 9.3절). **승인의 통제는 사용자가 GitHub 에 두어야 한다.** `.github/CODEOWNERS` 에 `/parity/ @계정` 과 `/.github/ @계정` 을 두고, main 의 브랜치 보호 규칙에서 "Require a pull request before merging" 과 "Require review from Code Owners" 를 켠다. CODEOWNERS 의 해석은 GitHub 이 한다. 지금 이 레포에는 둘 다 없고, 누가 주인인지는 사용자가 정할 일이라 이 작업에서 파일을 만들지 않았다. 둘이 없는 동안에는 main 에 쓸 수 있는 사람이면 누구나 `approved` 를 고쳐 적을 수 있다. 승인 전까지 CI 의 "미승인 예외 수" 단계가 실패하고, 그것이 정상이다. 받아들이지 않을 분류가 있으면 그 동작을 Python 판과 같게 되돌리고 시나리오의 예외를 지운다.
 15. **TOML 1.1 로 적은 설정에서의 guard(9.3절 `toml-newer`, 부록 E 4번).** Python 3.11~3.14 의 Python 판은 그런 `archcheck.toml` 을 깨진 것으로 보고 설정 파일을 뺀 모든 편집을 막았다. Rust 판은 설정을 읽고 `generated` 에 걸리는 파일만 막는다. 기본값은 지금대로 두는 것이다. 막던 이유가 "설정을 읽지 못해 생성 파일인지 알 수 없다"였고 Rust 판은 알 수 있기 때문이다. 대안은 TOML 1.0 에 없는 문법을 따로 찾아 설정을 깨진 것으로 보는 것이다. `toml` crate 에는 1.0 만 받는 방식이 없어 직접 써야 한다.
 16. **`new-service` 는 링크인 중간 폴더를 거쳐 만들지 않는다(4.5절).** Python 판은 따라갔다. 기본값은 따라가지 않는 것이다. `.github` 나 소스 루트를 레포 안의 다른 폴더로 링크해 둔 레포에서는 `new-service` 가 실패하고 이유를 말한다. 그런 레포를 받아야 하면 "링크의 대상이 만들 폴더 안에 있을 때만 따라간다"로 바꿀 수 있다.
 17. **JSDoc 의 문법 오류를 모든 `/**` 주석에서 본다.** 대체됐다(2026-12-22). tsc 가 읽는 주석만 읽는다(7.3절).
@@ -1670,3 +1660,29 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 - 선언한 머리 뒤는 비교하지 않는다. 머리는 파일과 줄 번호까지 적은 고정 글이라 다른 줄에는 걸리지 않지만, 그 fixture 의 입력이 바뀌어 모듈 이름이 그 머리를 흉내 내면 숨길 수 있다. 입력은 레포에 고정돼 있고 바뀌면 리뷰에 보인다.
 - Linux CI 에서는 재지 않았다. 운영체제의 오류 문장이 붙는 줄이 Linux 에서만 나오는 시나리오가 있으면 차이로 나온다(추정). 숨기지 않고 실패하는 쪽이다.
 - 4층(팀 레포 비교)에는 머리가 없다. 레포에 Python 구문 오류 파일이 있으면 그 A12 줄은 차이로 나온다.
+
+## 부록 T. 20차 독립 리뷰 지적 7건 처리
+
+대상은 6bbf011 이다. 리뷰는 Codex(GPT)가 했고 판정은 병합 보류였다. 일곱 건 모두 받아들였다. 다섯은 `diff_cli.py` 의 정규화가 출력의 차이를 숨긴 것이고 둘은 바이트를 다루다 생긴 오류다. 17차부터 20차까지 리뷰마다 같은 부류가 5~7건씩 나왔다. 19차 뒤에 공통 정규화를 지우고 시나리오별 머리 자르기만 남겼는데도 20차가 다시 찾았다. 실패한 고침들이 공통으로 기댄 전제는 "출력 글을 해석해(줄로 쪼개고 기록으로 묶고 머리를 잘라) 비교해도 실제 차이를 숨기지 않게 할 수 있다"이다. 이 전제를 버렸다. 덧대지 않고 해석하는 자리를 없앴다. 비교는 단계별 (종료 코드, stdout, stderr)의 바이트 그대로이고, 바꾸는 것은 그 시나리오의 임시 폴더 경로 하나다(9.2절). 예외는 두 판의 정확한 출력을 적는다(9.3절). 출력이 실행마다 달라지는 `cli:file-that-crashes-the-compiler` 는 빼고 그 계약을 두 판의 테스트로 옮겼다. 그래서 시나리오는 281개에서 280개다. 잘라 비교하던 여섯 시나리오는 예외(`a12-wording`, `os-error-wording`, 미승인)로 옮겼다. 커밋은 ab1ccdf(충돌 계약 테스트), 9a7b423(바이트 비교)이다.
+
+각 건의 확인은 두 겹이다. `tests/test_diff_cli.py` 의 테스트가 그 입력으로 차이를 잡는다. 그리고 그 건의 원인을 새 `diff_cli.py` 에 일부러 되살리면 테스트가 실패한다(실측. 일곱 모두).
+
+| # | 지적 | 처리 | 확인 |
+|---|---|---|---|
+| 1 | 예외가 있는 훅에서 마지막 줄바꿈이 맨 앞으로 옮겨 가도 통과한다 | 구조상 생기지 않는다. 줄로 쪼개지 않고 바이트로 견준다. 예외는 출력 전체를 적는다 | `Bytes.test_an_entry_explains_only_the_exact_bytes_it_names`(리뷰의 `"\n" + stderr.removesuffix("\n")`). 앞뒤 줄바꿈을 버리게 되살리면 네 테스트가 실패한다 |
+| 2 | 선언된 머리를 자를 때 CRLF 의 CR 까지 사라진다 | 구조상 생기지 않는다. 머리 자르기(`cuts`, `FIXTURE_CUTS`)를 지웠다. 그 머리 뒤가 달랐던 여섯 시나리오는 두 판의 출력 전체를 예외로 적었다 | 같은 테스트(A12 머리 줄만 CRLF). CRLF 를 LF 로 바꾸게 되살리면 세 테스트가 실패한다 |
+| 3 | new-service 재실행의 단계별 stdout, stderr 차이가 이어 붙여져 사라진다 | 고침. 단계마다 따로 견주고 예외도 단계별로 적는다 | `NewService.test_every_step_is_compared_on_its_own`(리뷰의 `[V, V]` 와 `["", V+V]`, `["a\n","b\n"]` 과 `["a\nb\n",""]`). 이어 붙이게 되살리면 실패한다 |
+| 4 | 줄 번호에 섞인 유니코드 숫자가 예외와 맞는다 | 구조상 생기지 않는다. 줄 번호를 읽지 않는다. 예외는 바이트를 적는다 | `test_an_entry_explains_only_the_exact_bytes_it_names`(`1１`, `1١`). 유니코드 숫자를 ASCII 로 바꾸게 되살리면 실패한다 |
+| 5 | UTF-8 로 쓸 수 없는 경로가 든 훅 이벤트에서 비교기가 예외로 죽는다 | 고침. 이벤트를 `surrogateescape` 로 원래 바이트로 만들어 두 판에 보낸다 | `Hook.test_a_path_that_is_not_utf8_reaches_both_sides_as_bytes`(리뷰의 `os.fsdecode(b"/tmp/\xff")`). 받은 stdin 에 `\xff` 가 그대로 있다. 엄격한 UTF-8 로 되살리면 오류로 실패한다 |
+| 6 | 원래 출력의 `<DIR>` 이 경로를 바꾼 것과 같아 보인다 | 고침. 토큰은 `<TMP>` 하나이고, 바꾸기 전 출력에 이미 있으면 그 시나리오는 실패다. 바꾸는 것은 그 시나리오가 만든 정확한 경로뿐이다 | `TempPath.test_the_token_already_in_the_output_is_a_problem`(리뷰의 `<TMP>/archcheck.toml`), `test_only_the_scenario_s_temp_folder_becomes_the_token`. 검사를 빼면 실패한다 |
+| 7 | UTF-8 이 아닌 출력에서 `--suggest` 가 읽을 수 없는 TOML 을 낸다 | 고침. UTF-8 이 아닌 바이트는 `{ base64 = "..." }` 로, UTF-8 글은 제어 문자를 이스케이프한 한 줄 문자열로 낸다 | `Bytes.test_output_that_is_not_utf8_round_trips_through_the_suggestion`(`\xff`, 인코딩한 서로게이트, NUL, U+001F, U+007F, CR, 탭, 이모지, U+2028). 낸 꼴을 붙이면 그 출력이 그대로 설명된다. 글로 풀게 되살리면 오류로 실패한다 |
+
+고친 뒤 3층 비교는 macOS 에서 280개 시나리오, 예외 밖의 차이 0, 쓰이지 않은 예외 0, 미승인 예외로만 설명되는 것 11 이다. 같은 명령을 세 번 돌려 출력이 바이트까지 같았다(실측).
+
+**남은 위험.**
+
+- 예외가 출력 전체를 적으므로 그 시나리오의 문구가 조금만 바뀌어도 예외를 `--suggest` 로 다시 만들고 다시 승인해야 한다. 숨기는 쪽이 아니라 실패하는 쪽이다.
+- Python 판의 `a12-wording` 문장은 `ast` 의 것이라 Python 버전마다 다를 수 있다. 비교는 Python 3.15.0 을 고정한다. 다른 버전으로 돌리면 그 여섯 시나리오가 차이로 나온다(추정).
+- Linux CI 에서는 재지 않았다. `os-error-wording` 의 Python 문장(`[Errno 20] Not a directory`)은 Linux 에서도 같다고 보지만 추정이다. 다르면 차이로 나온다.
+- 출력이 실행마다 달라지는 시나리오가 새로 생기면 이 비교기는 매번 차이로 낸다. 그 시나리오는 빼고 계약을 두 판의 테스트로 옮겨야 한다. 지금은 컴파일러가 죽는 파일 하나뿐이다(세 번 실행, 실측).
+- 4층(팀 레포 비교)에서 Python 구문 오류 파일이 있으면 그 A12 문장은 차이로 나온다. 레포마다 예외를 적어야 한다.
