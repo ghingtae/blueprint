@@ -158,8 +158,21 @@ class PostEditTest(unittest.TestCase):
         self.assertEqual("", r.stderr)
 
     def test_file_outside_any_service_is_ignored(self):
+        # 위로 올라가도 archcheck.toml 이 없는 자리여야 "설정 없음" 분기를 탄다. 이 레포 안의 파일은 최상위 archcheck.toml 에 걸린다.
+        with tempfile.TemporaryDirectory() as d:
+            lone = Path(d).resolve() / "ordering" / "domain" / "order.py"
+            lone.parent.mkdir(parents=True)
+            lone.write_text("import requests\n")
+            if any((up / "archcheck.toml").is_file() for up in lone.parents):
+                self.skipTest("임시 폴더 위에 archcheck.toml 이 있다")
+            r = hook("PostToolUse", "Write", lone, cwd=d)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("", r.stderr)
+
+    def test_file_outside_every_root_of_a_service_is_ignored(self):
         r = hook("PostToolUse", "Write", HERE / "test_hooks.py")
         self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("", r.stderr)
 
     def test_adding_an_exception_to_config_is_reported(self):
         r = hook("PostToolUse", "Edit", FX / "config_exception/archcheck.toml")
