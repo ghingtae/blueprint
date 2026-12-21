@@ -6,10 +6,11 @@
 //! **의존은 문자열이 어느 문법 자리에 있는지 따지지 않는다.** 주석에서 낱말 `import`, `export`, `require` 가 처음 나온 뒤의
 //! 문자열 리터럴은 모두 모듈 이름 후보다. tsc 가 읽는 모듈 이름은 그 가운데 있고, tsc 가 읽지 않는 문자열도 후보가 된다.
 //!
-//! 무엇이 문자열 리터럴인지는 tsc 의 스캐너가 정한다. 스캐너는 낱말에서 모듈 문자열까지를 왼쪽에서 오른쪽으로 한 번에 읽는다.
-//! 그래서 낱말 뒤에서 처음 만나는 따옴표가 문자열을 열고, 그 문자열이 닫힌 다음 자리의 따옴표가 다음 문자열을 연다([`read`]).
-//! 따옴표를 삼킬 수 있는 다른 토큰(정규식, `//` 주석, JSX 의 글, 템플릿의 `${` 와 그 뒤의 `}`, 병합 충돌 표시)이 시작할 수 있는 글자를 만나면
-//! 어느 따옴표가 문자열을 여는지 더는 가리지 않는다. 그 뒤로는 주석 끝까지 모든 따옴표가 문자열을 연다고 본다.
+//! 무엇이 문자열 리터럴인지는 tsc 의 스캐너가 정한다. 기본값은 "낱말 뒤의 모든 따옴표가 문자열을 연다"이다.
+//! 따옴표가 열고 닫는 짝을 이룬다고(닫는 따옴표는 문자열을 열지 않는다고) 보는 것은 예외이고, 낱말 뒤로 문자열 밖의 글이
+//! [`keeps_quotes_paired`] 의 글자뿐인 동안만이다. 그 밖의 글자, 낱말 `module`, `${` 가 나온 주석의 `}`, 병합 충돌 표시,
+//! `@import` 바로 뒤의 따옴표, `\u` 를 만나면 주석 끝까지 기본값으로 돌아간다([`read`]). tsc 의 스캐너가 따옴표를 문자열의
+//! 시작으로 읽지 않는 길(주석, 정규식, JSX, 템플릿의 가운데 조각, 병합 충돌 표시, JSDoc 스캐너)은 모두 그 글자들에서 시작한다(설계 7.4절).
 //!
 //! 빈 catch 는 반대로 좁게 읽는다. `catch` [`(...)`] `{` `}` 꼴이고 중괄호 사이에 공백과 `//` 주석뿐일 때만 빈 catch 다.
 //! tsc 가 본문을 빈 것으로 읽는 나머지 꼴(`{` 가 빠진 catch 등)은 읽지 않는다. 설명 글의 "catch" 를 막지 않으려는 것이다.
@@ -37,8 +38,8 @@ pub(crate) struct Found {
     pub(crate) refused: Option<usize>,
 }
 
-/// `comment` 는 `/*` 와 `*/` 사이의 글. `jsx` 는 tsc 가 그 파일에서 JSX 를 읽는가다.
-pub(crate) fn read(comment: &str, jsx: bool) -> Found {
+/// `comment` 는 `/*` 와 `*/` 사이의 글.
+pub(crate) fn read(comment: &str) -> Found {
     let scan = Scan {
         text: comment,
         bytes: comment.as_bytes(),
@@ -52,9 +53,9 @@ pub(crate) fn read(comment: &str, jsx: bool) -> Found {
     let mut at_a_token_start = false;
     // 읽는 중인 문자열들이 끝나는 자리. 낱말이 문자열 안에 또 나오면 읽기가 하나 더 생긴다.
     let mut string_ends: BinaryHeap<Reverse<usize>> = BinaryHeap::new();
-    // 어느 따옴표가 문자열을 여는지 더는 가리지 않는다.
+    // 따옴표가 짝을 이룬다고 더는 보지 않는다. 모든 따옴표가 문자열을 연다.
     let mut every_quote_opens = false;
-    // `@import` 바로 다음 토큰. tsc 는 이 토큰만 JSDoc 스캐너로 읽고, 그 스캐너는 따옴표를 한 글자짜리 토큰으로 읽는다.
+    // `@import` 바로 다음 토큰. tsc 는 이 토큰을 JSDoc 스캐너로 읽고, 그 스캐너는 따옴표를 한 글자짜리 토큰으로 읽는다.
     let mut first_token_of_a_tag = false;
     // 주석에 `${` 가 나왔는가. 낱말 앞에서 시작한 템플릿이면 낱말 뒤의 `}` 다음이 다시 템플릿의 글이다.
     let mut interpolation_seen = false;
@@ -70,7 +71,13 @@ pub(crate) fn read(comment: &str, jsx: bool) -> Found {
             at = end;
             continue;
         }
+        // 이스케이프로 적은 이름이 어떤 낱말인지는 풀지 않는다. tsc 는 `\u{...}` 앞의 글자를 이름에서 빠뜨리기도 한다.
+        if scan.bytes.get(at..at + 2) == Some(b"\\u") {
+            at_a_token_start = true;
+            every_quote_opens = true;
+        }
         if matches!(c, '"' | '\'' | '`') && (at_a_token_start || every_quote_opens) {
+            every_quote_opens |= first_token_of_a_tag;
             let Some(literal) = scan.literal(at) else {
                 found.refused = Some(at);
                 break;
@@ -81,9 +88,10 @@ pub(crate) fn read(comment: &str, jsx: bool) -> Found {
             } else {
                 string_ends.push(Reverse(literal.end));
             }
-            at_a_token_start = first_token_of_a_tag;
-        } else if at_a_token_start && (scan.may_start_a_token_that_hides_quotes(at, jsx) || c == '}' && interpolation_seen) {
-            every_quote_opens = true;
+            at_a_token_start = false;
+        } else if at_a_token_start {
+            every_quote_opens |=
+                !keeps_quotes_paired(c) || c == '}' && interpolation_seen || scan.conflict_marker(at) || scan.word(at, "module").is_some();
         }
         interpolation_seen |= scan.bytes.get(at..at + 2) == Some(b"${");
         first_token_of_a_tag &= c.is_whitespace() || c == '*';
@@ -107,6 +115,13 @@ struct Scan<'t> {
 
 fn is_line_end(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
+}
+
+/// 토큰이 시작하는 자리의 이 글자 뒤에서도 따옴표가 열고 닫는 짝을 이루는가. tsc 의 `scan` 이 글자마다 하는 일을 읽고 고른 글자들이다.
+/// 여기 없는 ASCII 글자는 짝을 깬다고 본다. `/` 는 주석과 정규식을, `<` 는 JSX 를 시작하고 `\` 는 이름의 이스케이프이거나 모르는 글자다.
+/// ASCII 가 아닌 글자는 이름의 글자이거나 공백이거나 tsc 가 한 글자씩 버리는 글자다.
+fn keeps_quotes_paired(c: char) -> bool {
+    !c.is_ascii() || c.is_ascii_alphanumeric() || c.is_ascii_whitespace() || "\u{b}_$!%&()*+,-.:;=>?@[]^{}|~#".contains(c)
 }
 
 fn is_name_byte(byte: u8) -> bool {
@@ -168,15 +183,11 @@ impl Scan<'_> {
         Some((char::from_u32(code)?, end))
     }
 
-    /// 토큰을 시작하는 자리의 이 글자에서 따옴표를 삼킬 수 있는 토큰이 시작할 수 있는가.
-    /// `/` 는 정규식과 `//` 주석을, `<` 는 JSX 를 시작한다. 같은 글자 일곱 개는 병합 충돌 표시이고 tsc 가 그 줄이나 여러 줄을 건너뛴다.
-    fn may_start_a_token_that_hides_quotes(&self, at: usize, jsx: bool) -> bool {
-        match self.byte(at) {
-            Some(b'/') => true,
-            Some(b'<') if jsx => true,
-            Some(marker @ (b'<' | b'>' | b'=' | b'|')) => self.bytes.get(at..at + 7).is_some_and(|run| run.iter().all(|b| *b == marker)),
-            _ => false,
-        }
+    /// 같은 글자 일곱 개는 병합 충돌 표시다. tsc 가 그 줄이나 여러 줄을 건너뛴다. `<` 일곱 개는 [`keeps_quotes_paired`] 가 먼저 거른다.
+    fn conflict_marker(&self, at: usize) -> bool {
+        self.byte(at).is_some_and(|marker| {
+            matches!(marker, b'>' | b'=' | b'|') && self.bytes.get(at..at + 7).is_some_and(|run| run.iter().all(|b| *b == marker))
+        })
     }
 
     /// 본문이 빈 `catch` 의 위치. 한 번 지나간 글은 다시 읽지 않는다.
@@ -391,7 +402,7 @@ mod tests {
     use super::*;
 
     fn modules(comment: &str) -> Vec<String> {
-        read(comment, false).modules.into_iter().map(|(_, module)| module).collect()
+        read(comment).modules.into_iter().map(|(_, module)| module).collect()
     }
 
     fn has(comment: &str, module: &str) -> bool {
@@ -442,7 +453,44 @@ mod tests {
             assert!(has(comment, db), "{comment}");
         }
         let jsx = "* @import X from () => { if (x) <div>}text</div>; try {} catch {} import a from 'pg' } ";
-        assert!(read(jsx, true).modules.iter().any(|(_, module)| module == "pg"));
+        assert!(read(jsx).modules.iter().any(|(_, module)| module == "pg"));
+    }
+
+    /// 8차 리뷰 1번. tsc 는 `module` 로 시작하는 이름 경로를 JSDoc 스캐너로 읽고, 그 스캐너는 따옴표를 한 글자짜리 토큰으로 읽는다.
+    #[test]
+    fn a_quote_inside_a_module_name_path_does_not_pair_with_the_next_one() {
+        let db = "../infrastructure/db";
+        for comment in [
+            "* @type {{ [require<function(module:x',X)>('../infrastructure/db')]: string }} ",
+            "* @type {{ [require<function(module 'a b'c',X)>('../infrastructure/db')]: string }} ",
+            "* @type {{ [require<function(module\n * x',X)>('../infrastructure/db')]: string }} ",
+            "* @type {{ [require<function(mod\\u0075le:x',X)>('../infrastructure/db')]: string }} ",
+        ] {
+            assert!(has(comment, db), "{comment}");
+        }
+    }
+
+    /// 8차 리뷰 2번. tsc 는 `\u{...}` 앞의 글자를 이름에서 빠뜨린다. `\u0069junk\u{6d}port` 는 `import` 다.
+    /// 이스케이프가 든 이름이 어떤 낱말인지는 풀지 않는다. `\u` 가 있으면 낱말이 있는 것으로 본다.
+    #[test]
+    fn a_name_with_an_escape_counts_as_the_word() {
+        assert!(has(
+            "* @type {\\u0069junk\\u{6d}port('../infrastructure/db')} ",
+            "../infrastructure/db"
+        ));
+        assert!(has("* @type {{ [re\\u0071bad\\u{75}ire('pg')]: 1 }} ", "pg"));
+        assert!(has("* @type {xx\\u{69}mport('pg')} ", "pg"));
+        assert!(has("* @type {'a' | \\u{69}\\u{6d}port('pg')} ", "pg"));
+        assert!(
+            has("* import 'a \\u0072equire('pg')' ", "pg"),
+            "다른 읽기의 문자열 안에 든 이스케이프"
+        );
+    }
+
+    /// 낱말 뒤에서 토큰이 시작하는 자리의 `\` 는 이름의 이스케이프이거나 tsc 가 모르는 글자다. 어느 쪽인지 가리지 않는다.
+    #[test]
+    fn a_backslash_outside_a_string_makes_every_quote_open_a_string() {
+        assert_eq!(["a", "b", ") "], modules("* import('a') \\ require('b') ").as_slice());
     }
 
     /// 7차 리뷰 13번의 입력. 내보내는 이름도 문자열이므로 후보다. tsc 는 모듈로 읽지 않는다(`jsdoc-superset`).
@@ -509,17 +557,12 @@ mod tests {
         assert!(has("* @import X from () => {\n=======\n'\n>>>>>>> x\nimport a from 'm' } ", "m"));
         assert!(has("* @import X from () => {\n<<<<<<< it's\nimport a from 'm' } ", "m"));
         let jsx = "* @import X from () => { f(<a b='>it's</a>); import a from 'm' } ";
-        assert!(read(jsx, true).modules.iter().any(|(_, module)| module == "m"));
+        assert!(read(jsx).modules.iter().any(|(_, module)| module == "m"));
         assert_eq!(
-            vec!["a".to_owned(), "b".to_owned(), ").B>} ".to_owned()],
-            read("* @type {import('a').A<import('b').B>} ", true)
-                .modules
-                .into_iter()
-                .map(|(_, module)| module)
-                .collect::<Vec<_>>(),
-            "JSX 를 읽는 파일에서는 `<` 뒤가 그렇다"
+            ["a", "b", ").B>} "],
+            modules("* @type {import('a').A<import('b').B>} ").as_slice(),
+            "`<` 뒤도 그렇다. 어느 파일이 JSX 를 읽는지 가리지 않는다"
         );
-        assert_eq!(["a", "b"], modules("* @type {import('a').A<import('b').B>} ").as_slice());
     }
 
     /// 낱말이 문자열 안에 또 나오면 거기서 시작하는 읽기가 하나 더 생긴다.
@@ -537,7 +580,12 @@ mod tests {
 
     #[test]
     fn escapes_are_resolved_the_way_tsc_resolves_them() {
-        let one = |literal: &str| modules(&format!("* @type {{import({literal})}} "));
+        // 리터럴에 `\u` 가 있으면 닫는 따옴표도 문자열을 연다. 그렇게 더 읽은 꼬리는 여기서 보지 않는다.
+        let one = |literal: &str| {
+            let mut found = modules(&format!("* @type {{import({literal})}} "));
+            found.retain(|module| !matches!(module.as_str(), "" | ")} "));
+            found
+        };
         assert_eq!(["../infrastructure/db"], one("\"../infra\\u0073tructure/db\"").as_slice());
         assert_eq!(["../infrastructure/db"], one("'../infra\\x73tructure/db'").as_slice());
         assert_eq!(["../infrastructure/db"], one("'../infra\\u{0000073}tructure/db'").as_slice());
@@ -587,7 +635,7 @@ mod tests {
     /// 빈 catch 는 `catch [(...)] {}` 꼴만 읽는다. 중괄호 사이에는 공백과 `//` 주석만 온다.
     #[test]
     fn an_empty_catch_is_the_plain_shape_only() {
-        let empty = |comment: &str| !read(comment, false).empty_catches.is_empty();
+        let empty = |comment: &str| !read(comment).empty_catches.is_empty();
         for comment in [
             "* @import { X } from () => { try { foo() } catch {} } ",
             "* @import { X } from () => { try {} catch (e) {} } ",
@@ -615,7 +663,7 @@ mod tests {
             assert!(!empty(comment), "{comment}");
         }
         let comment = "*\n * @type {{ [() => { try {} catch {} }]: 1 }} ";
-        assert_eq!(vec![comment.find("catch").unwrap()], read(comment, false).empty_catches);
+        assert_eq!(vec![comment.find("catch").unwrap()], read(comment).empty_catches);
     }
 
     /// tsc 는 이 꼴들의 본문도 빈 것으로 읽는다(7차 리뷰 11번 등). Rust 판은 읽지 않는다. 알려진 놓침이다(설계 7.4절).
@@ -630,16 +678,16 @@ mod tests {
             "try {} catch (e) { private foo }",
         ] {
             let comment = format!("* @import {{ X }} from () => {{ {body} }} ");
-            assert!(read(&comment, false).empty_catches.is_empty(), "{body}");
+            assert!(read(&comment).empty_catches.is_empty(), "{body}");
         }
     }
 
     #[test]
     fn positions_are_those_of_the_opening_quote() {
         let comment = "*\n * 한글 설명\n * @type {import(\"./a\").A}\n ";
-        assert_eq!(vec![(comment.find('"').unwrap(), "./a".to_owned())], read(comment, false).modules);
+        assert_eq!(vec![(comment.find('"').unwrap(), "./a".to_owned())], read(comment).modules);
         let twice = "* @type {import('pg').T | { [require('pg').key]: string }} ";
-        assert_eq!(2, read(twice, false).modules.len(), "같은 줄의 같은 모듈도 자리마다 하나다");
+        assert_eq!(2, read(twice).modules.len(), "같은 줄의 같은 모듈도 자리마다 하나다");
     }
 
     /// 읽는 시간은 주석 길이에 비례한다. 제곱이면 이 1 MB 입력들은 몇 분이 걸린다. 7차 리뷰 5번의 입력이 든다.
@@ -674,7 +722,7 @@ mod tests {
         .chain([review_7_5, catches]);
         for input in inputs {
             let started = std::time::Instant::now();
-            let found = read(&input, true);
+            let found = read(&input);
             let head: String = input.chars().take(40).collect();
             assert!(started.elapsed().as_secs() < 20, "{head:?}: {:?}", started.elapsed());
             assert!(found.modules.len() <= 1_000_000, "{head:?}");
@@ -686,12 +734,8 @@ mod tests {
     fn overlapping_literals_past_the_budget_are_refused_and_reported() {
         let line = format!("{}\n", "import /\\'".repeat(440));
         let overlapping = format!("* @import X from () => {{ {}", line.repeat(50));
-        assert!(read(&overlapping, false).refused.is_some());
+        assert!(read(&overlapping).refused.is_some());
         let long = format!("* @type {{import('{}')}} ", "a".repeat(100_000));
-        assert_eq!(
-            (1, None),
-            (modules(&long).len(), read(&long, false).refused),
-            "긴 리터럴 하나는 읽는다"
-        );
+        assert_eq!((1, None), (modules(&long).len(), read(&long).refused), "긴 리터럴 하나는 읽는다");
     }
 }

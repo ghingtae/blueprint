@@ -57,6 +57,11 @@ KINDS = {
     # 따옴표를 삼키는 토큰. Rust 판은 이런 토큰이 시작할 수 있는 글자 뒤로는 모든 따옴표가 문자열을 연다고 본다(설계 7.4절).
     "따옴표를 삼키는 토큰": ["}'${", "}\"${", "`${", "}`", "`${x}'${", "@import '", "@import `", "@import \"", "/\"/", "/[/']/", "<a b=\"", "\\'", "\\\"", "\\`", "'\\\n", "0/'", "x/'"],
     "줄 구분자와 주석": ["// }\u2028", "// '\u2029", "// \"\u2028 import a from 'm32'", "//\u2028", "// `\r", "/* '", "<!--", "-->"],
+    # 8차 리뷰의 반례가 속한 종류. tsc 는 module 이름 경로를 JSDoc 스캐너로 읽어 그 안의 따옴표가 문자열을 열지 않는다.
+    "module 이름 경로": ["module", "module:", "module:x'", "function(module:x',X)", "<function(module:", "module 'a b'c'", "module\n * x'", "mod\\u0075le:x'", "require<function(module:x',X)>('m33')", "module:x\","],
+    # tsc 는 `\u{...}` 앞의 글자를 이름에서 빠뜨린다. `\u0069junk\u{6d}port` 는 import 다.
+    "이름의 이스케이프": ["\\u0069junk\\u{6d}port", "re\\u0071bad\\u{75}ire", "xx\\u{69}mport('m34')", "\\u{69}\\u{6d}port", "junk\\u{65}xport", "\\u{72}equire('m35')", "im\\u{70}ort", "\\u0065\\u0078port * from 'm36'", "\\u{63}atch {}"],
+    "문자열 안의 catch": ["const note = 'catch //';", "'catch {';", "`catch (`;", "\"catch\";", "try { work() } catch (e) {}", "'catch //' +", "/* catch */", "x.catch;", "'catch (", "// catch\n"],
 }
 ATOMS = [atom for atoms in KINDS.values() for atom in atoms]
 # 본문을 넣는 틀. tsc 가 식이나 문장으로 읽는 자리다.

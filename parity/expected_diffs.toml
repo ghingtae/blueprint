@@ -188,10 +188,32 @@ note = "7차 리뷰 뒤 JSDoc 의 의존을 문법 자리와 상관없이 읽기
 
 [[diff]]
 scenario = "cli:jsdoc-string-that-is-not-a-module"
+side = "rust-only"
+rule = "A08"
+file = "src/ordering/domain/escaped.ts"
+detail = "domain 이 외부 라이브러리 ).T}  를 import 한다"
+line = 1
+class = "jsdoc-superset"
+approved = false
+note = "8차 리뷰 뒤 이스케이프가 든 이름을 낱말로 보며 정했다. `\\u` 뒤로는 닫는 따옴표도 문자열을 연다(설계 7.4절, 열린 결정 18). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:jsdoc-string-that-is-not-a-module"
+side = "rust-only"
+rule = "A08"
+file = "src/ordering/domain/escaped.ts"
+detail = "domain 이 외부 라이브러리   를 import 한다"
+line = 3
+class = "jsdoc-superset"
+approved = false
+note = "8차 리뷰 뒤 이스케이프가 든 이름을 낱말로 보며 정했다. `\\u` 뒤로는 닫는 따옴표도 문자열을 연다(설계 7.4절, 열린 결정 18). 사용자 승인을 기다린다"
+
+[[diff]]
+scenario = "cli:jsdoc-string-that-is-not-a-module"
 side = "python-only"
 rule = "line"
 file = ""
-detail = "archcheck: 위반 2건"
+detail = "archcheck: 위반 4건"
 line = 0
 class = "jsdoc-superset"
 approved = false
@@ -202,7 +224,7 @@ scenario = "cli:jsdoc-string-that-is-not-a-module"
 side = "rust-only"
 rule = "line"
 file = ""
-detail = "archcheck: 위반 5건"
+detail = "archcheck: 위반 9건"
 line = 0
 class = "jsdoc-superset"
 approved = false

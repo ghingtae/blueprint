@@ -355,7 +355,10 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     svc = copy(sandbox, "typescript", "cli-jsdoc-strings")
     strings = "/** @import { 'a-b' as A } from './order.js' */\nlet a;\n/** @type {`id-${import(\"../infrastructure/template.js\").ID}`} */\nlet b;\n/** @type {`${`}` | import('../infrastructure/nested.js').T}`} */\nlet c;\nexport { a, b, c };\n"
     (svc / "src/ordering/domain/strings.ts").write_text(strings, encoding="utf-8")
-    out.append(check_scenario(sides, "cli:jsdoc-string-that-is-not-a-module", svc, ["src/ordering/domain/strings.ts"]))
+    # 모듈 이름에 `\u` 가 들면 Rust 판은 닫는 따옴표 뒤의 글도 후보로 읽는다(설계 7.4절).
+    escaped = "/** @type {import('\\u{2e}\\u002e/infrastructure/escape.js').T} */\nlet d;\n/** @import { E } from \"../infra\\u{0000073}tructure/escape.js\" */\nexport { d };\n"
+    (svc / "src/ordering/domain/escaped.ts").write_text(escaped, encoding="utf-8")
+    out.append(check_scenario(sides, "cli:jsdoc-string-that-is-not-a-module", svc, ["src/ordering/domain/strings.ts", "src/ordering/domain/escaped.ts"]))
     # JSDoc 안의 빈 catch 는 catch [(...)] {} 꼴만 읽는다. tsc 가 빈 것으로 읽는 깨진 catch 는 놓치고, tsc 가 읽지 않는 @example 의 빈 catch 는 막는다.
     svc = copy(sandbox, "typescript", "cli-jsdoc-catch")
     (svc / "src/ordering/domain/broken.ts").write_text("/** @import X from () => { try {} catch (e) { private foo } } */\nexport const a = 1;\n", encoding="utf-8")
