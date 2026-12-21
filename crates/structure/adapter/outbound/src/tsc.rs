@@ -505,6 +505,16 @@ mod tests {
         assert!(why.contains("불러오지 못해") && why.contains("oops\u{fffd}"), "{why}");
     }
 
+    /// 18차 리뷰 5번. 첫 줄은 CR, LF, CRLF, U+2028, U+2029 어느 것에서든 끝난다.
+    #[test]
+    fn a_load_error_is_cut_at_any_line_ending() {
+        for ending in ["\\r", "\\n", "\\r\\n", "\\u2028", "\\u2029"] {
+            let broken = a_package_whose_index_is(&format!("throw new Error('oops{ending}second');\n"));
+            let why = load_failure(broken.path(), broken.path());
+            assert!(why.ends_with("oops"), "{ending}: {why}");
+        }
+    }
+
     /// 16차 리뷰 6번. 문자열로 바꿀 수 없는 값을 던져도 불러오지 못한 것으로 알린다.
     #[test]
     fn a_thrown_value_that_cannot_become_text_is_still_a_load_failure() {

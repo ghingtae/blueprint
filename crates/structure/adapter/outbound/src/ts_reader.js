@@ -11,11 +11,11 @@
 // 파일 결과의 글에 있으면, 응답 전체가 꼴에 맞을 때에 한해 그 파일만 읽지 못한 것(A12)이다.
 const fs = require("fs");
 const bases = process.argv.slice(1);
-// 던진 값의 첫 줄. 문자열로 바꾸지 못하는 값도 있다. 짝 없는 서로게이트는 Rust 판이 담지 못해 U+FFFD 로 바꾼다.
+// 던진 값의 첫 줄. 줄은 CR, LF, CRLF, U+2028, U+2029 에서 끝난다. 문자열로 바꾸지 못하는 값도 있다. 짝 없는 서로게이트는 Rust 판이 담지 못해 U+FFFD 로 바꾼다.
 const firstLine = e => {
   let text;
   try { text = String((e && e.message) || e); } catch { text = "문자열로 바꿀 수 없는 값을 던졌다"; }
-  return text.split(/\r?\n/)[0].replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");
+  return text.split(/[\r\n\u2028\u2029]/)[0].replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");
 };
 let ts = null;
 let broken = null;
