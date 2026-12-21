@@ -192,6 +192,27 @@ mod links {
 
     use super::*;
 
+    /// 4차 리뷰 7번. stdin 을 읽지 못했다고 알리려던 stderr 도 닫혀 있으면 패닉으로 101 이 나왔다. 훅의 종료 코드는 2 여야 한다.
+    #[test]
+    fn a_hook_still_exits_two_when_stdin_cannot_be_read_and_stderr_is_closed() -> Check {
+        for name in ["guard", "session-start", "post-edit", "post-bash"] {
+            let (reader, writer) = std::io::pipe()?;
+            drop(reader);
+            let status = bcode()
+                .args(["hook", name])
+                .stdin(fs::File::open(fixture(""))?)
+                .stdout(std::process::Stdio::null())
+                .stderr(writer)
+                .status()?;
+            assert_eq!(Some(2), status.code(), "{name}");
+        }
+        let (reader, writer) = std::io::pipe()?;
+        drop(reader);
+        let unknown = bcode().args(["hook", "nope"]).stdin(std::process::Stdio::null()).stderr(writer).status()?;
+        assert_eq!(Some(2), unknown.code(), "쓰는 법을 쓰지 못해도 종료 코드는 남는다");
+        Ok(())
+    }
+
     #[test]
     fn a_link_to_a_secret_file_is_blocked() -> Check {
         let (_tmp, svc) = copy_fixture("python")?;

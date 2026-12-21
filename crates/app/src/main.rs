@@ -3,7 +3,7 @@
 mod version;
 
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -32,10 +32,11 @@ fn main() -> ExitCode {
         Some("hook") => hook(args.next()),
         Some("new-service") => new_service(args.collect()),
         Some("version") => match version::shown(&args.collect::<Vec<_>>()) {
-            Some(text) => {
-                println!("{text}");
-                0
-            }
+            // 쓰지 못한 실행을 성공이라고 하지 않는다.
+            Some(text) => match writeln!(std::io::stdout(), "{text}") {
+                Ok(()) => 0,
+                Err(_) => FAILED,
+            },
             None => usage(),
         },
         _ => usage(),
@@ -43,8 +44,13 @@ fn main() -> ExitCode {
     ExitCode::from(code)
 }
 
+/// stderr 에 알린다. `eprintln!` 은 쓰지 못하면 패닉하고 종료 코드가 101 이 된다. 훅의 종료 코드는 알리지 못해도 남아야 한다.
+fn tell(message: std::fmt::Arguments<'_>) {
+    drop(writeln!(std::io::stderr(), "{message}"));
+}
+
 fn usage() -> u8 {
-    eprintln!("{USAGE}");
+    tell(format_args!("{USAGE}"));
     BAD_USAGE
 }
 
@@ -54,7 +60,7 @@ fn hook(name: Option<OsString>) -> u8 {
     };
     let mut event = Vec::new();
     if let Err(e) = std::io::stdin().lock().read_to_end(&mut event) {
-        eprintln!("bcode: 훅 이벤트를 stdin 에서 읽지 못했다: {e}");
+        tell(format_args!("bcode: 훅 이벤트를 stdin 에서 읽지 못했다: {e}"));
         return BAD_USAGE;
     }
     match name {
@@ -76,7 +82,7 @@ fn new_service(args: Vec<OsString>) -> u8 {
     match on_parser_stack(run) {
         Ok(Ok(code)) => code,
         Ok(Err(e)) | Err(e) => {
-            eprintln!("bcode: {e}");
+            tell(format_args!("bcode: {e}"));
             FAILED
         }
     }
