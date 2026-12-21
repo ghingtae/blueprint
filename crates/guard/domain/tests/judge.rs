@@ -233,3 +233,13 @@ fn the_prefix_is_dropped_before_the_separators_are_unified() {
     assert_eq!(vec![RuleId::A09], rules(&file(Access::Edit, "pkg/src/generated/a.ts", generated())));
     assert!(rules(&file(Access::Edit, "src/other/a.ts", generated())).is_empty());
 }
+
+/// 7차 리뷰 15번. `**/` 는 한 번만 뗀다. Python 판은 `**/**/*.ts` 에서 `**/*.ts` 까지만 견줘 레포 최상위의 파일은 맞지 않는다.
+#[test]
+fn the_prefix_is_dropped_only_once() {
+    let generated = || Generated::Known(vec!["**/**/*.ts".to_owned()]);
+    assert!(rules(&file(Access::Edit, "root.ts", generated())).is_empty());
+    assert_eq!(vec![RuleId::A09], rules(&file(Access::Edit, "sub/root.ts", generated())));
+    let once = || Generated::Known(vec!["**/*.ts".to_owned()]);
+    assert_eq!(vec![RuleId::A09], rules(&file(Access::Edit, "root.ts", once())));
+}

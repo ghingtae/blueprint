@@ -45,6 +45,15 @@ impl Pattern {
         }
     }
 
+    /// 적힌 그대로만 맞춰 보는 패턴. `**/` 를 떼지 않는다. 떼는 일을 부르는 쪽이 직접 할 때 쓴다.
+    pub fn as_written(text: &str) -> Self {
+        Self {
+            text: text.to_owned(),
+            whole: translate(text),
+            without_prefix: None,
+        }
+    }
+
     pub fn as_str(&self) -> &str {
         &self.text
     }

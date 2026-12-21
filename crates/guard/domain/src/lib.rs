@@ -68,10 +68,10 @@ pub enum Generated {
 ///   `/` 쪽으로 모은 것은 `\` 로 적은 패턴을 Windows 밖에서도 지키려고 함께 본다.
 ///
 /// `**/` 로 시작하는 패턴은 그 앞부분을 뗀 것도 같은 세 가지로 견준다. Python 판이 뗀 패턴을 `fnmatch` 에 다시 넘기기 때문이다.
-/// 구분자를 바꾼 뒤에는 `**\` 가 되어 떼어지지 않으므로 여기서 먼저 뗀다.
+/// 구분자를 바꾼 뒤에는 `**\` 가 되어 떼어지지 않으므로 여기서 먼저 뗀다. 떼는 것은 한 번이다(`**/**/*.ts` 는 `**/*.ts` 까지).
 fn matches(pattern: &str, path: &str) -> bool {
     let either_case = |pattern: &str, path: &str| {
-        Pattern::new(pattern).matches(path) || Pattern::new(&pattern.to_lowercase()).matches(&path.to_lowercase())
+        Pattern::as_written(pattern).matches(path) || Pattern::as_written(&pattern.to_lowercase()).matches(&path.to_lowercase())
     };
     let any_separator = |pattern: &str| {
         either_case(pattern, path)
