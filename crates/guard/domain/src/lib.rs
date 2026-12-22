@@ -101,8 +101,8 @@ pub fn judge(call: &ToolCall, protected: &[&str]) -> Vec<Violation> {
                 .collect();
             hits.extend(only_legacy);
             // 따옴표를 읽지 않고 가른 낱말은 앞의 것들의 조각이다. 이미 걸린 낱말에 들어 있지 않은 것만 더한다. 한 경로를 두 번 보고하지 않는다.
-            // 그 낱말은 이스케이프 글자를 남긴 꼴과 지운 꼴로 두 번 나오므로 그 글자를 빼고 견준다.
-            let bare = |word: &str| word.replace(['\\', '`'], "");
+            // 그 낱말은 이스케이프 글자를 남긴 꼴과 지운 꼴로 두 번 나오고 따옴표 글자가 지워져 있으므로 그 글자들을 빼고 견준다.
+            let bare = |word: &str| word.replace(['\\', '`', '\'', '"'], "");
             for token in words.flat {
                 if names_protected(&token) && !hits.iter().any(|hit| bare(hit).contains(&bare(&token))) {
                     hits.push(token);

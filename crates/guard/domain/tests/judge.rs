@@ -274,4 +274,7 @@ fn a_path_is_reported_once_however_many_ways_it_was_read() {
     assert_eq!(vec![".env"], shell(Dialect::PowerShell, "ls # \".env\""));
     assert_eq!(vec!["my dir/.env"], shell(Dialect::Posix, "cat 'my dir/.env'"));
     assert_eq!(vec!["a b/x.pem"], shell(Dialect::Posix, "cat a\\ b/x.pem"));
+    // 26차 리뷰 11번. 따옴표 안의 다른 따옴표 글자는 낱말에 남는다. 따옴표를 읽지 않고 가른 낱말에서는 지워진다.
+    assert_eq!(vec!["team's.pem"], shell(Dialect::Posix, "cat \"team's.pem\""));
+    assert_eq!(vec!["a\"b.pem"], shell(Dialect::Posix, "cat 'a\"b.pem'"));
 }
