@@ -1,16 +1,23 @@
 //! 보호 판정. 값만 넣는다.
 
 use core_types::{PROTECTED_PATHS, RuleId};
-use guard_domain::{Access, Dialect, Generated, Target, ToolCall, judge};
+use guard_domain::{Access, Dialect, Generated, Spelling, Target, ToolCall, judge};
 
 fn file(access: Access, rel: &str, generated: Generated) -> ToolCall {
     ToolCall::File {
         access,
         targets: vec![Target {
-            rel: rel.to_owned(),
-            full: format!("/repo/{rel}"),
+            disk: spelled(rel),
+            legacy: None,
             generated,
         }],
+    }
+}
+
+fn spelled(rel: &str) -> Spelling {
+    Spelling {
+        rel: rel.to_owned(),
+        full: format!("/repo/{rel}"),
     }
 }
 
@@ -47,8 +54,11 @@ fn the_full_path_is_matched_when_the_relative_one_hides_the_folder() {
     let call = ToolCall::File {
         access: Access::Read,
         targets: vec![Target {
-            rel: "settings.json".to_owned(),
-            full: "/home/me/.claude/settings.json".to_owned(),
+            disk: Spelling {
+                rel: "settings.json".to_owned(),
+                full: "/home/me/.claude/settings.json".to_owned(),
+            },
+            legacy: None,
             generated: Generated::NoConfig,
         }],
     };
@@ -75,8 +85,8 @@ fn an_unreadable_config_blocks_every_edit_but_its_own() {
 #[test]
 fn either_end_of_a_link_blocks() {
     let end = |rel: &str| Target {
-        rel: rel.to_owned(),
-        full: format!("/repo/{rel}"),
+        disk: spelled(rel),
+        legacy: None,
         generated: Generated::NoConfig,
     };
     let call = ToolCall::File {
@@ -86,6 +96,43 @@ fn either_end_of_a_link_blocks() {
     let found = judge(&call, PROTECTED_PATHS);
     assert_eq!(1, found.len());
     assert_eq!(Some(".env"), found.first().map(|v| v.file.as_str()));
+}
+
+/// 26차 리뷰 3번. Linux 의 VFAT 에서 `certificate.pemdata` 를 8.3 짧은 이름 `CERTIF~1.pem` 으로 읽는다.
+/// Python 판은 요청한 글자의 `.pem` 으로 막았다. 디스크의 긴 이름만 보면 풀린다. 두 표기 가운데 하나라도 걸리면 막는다.
+#[test]
+fn an_alias_is_judged_by_the_asked_spelling_too() {
+    let aliased = |disk: &str, legacy: &str, generated| ToolCall::File {
+        access: Access::Edit,
+        targets: vec![Target {
+            disk: spelled(disk),
+            legacy: Some(spelled(legacy)),
+            generated,
+        }],
+    };
+    let found = judge(
+        &aliased("certificate.pemdata", "CERTIF~1.pem", Generated::NoConfig),
+        PROTECTED_PATHS,
+    );
+    assert_eq!(
+        vec![(RuleId::A10, "CERTIF~1.pem")],
+        found.iter().map(|v| (v.rule, v.file.as_str())).collect::<Vec<_>>()
+    );
+    let both = judge(
+        &aliased("keystore.properties", "keystore.properties.", Generated::NoConfig),
+        PROTECTED_PATHS,
+    );
+    assert_eq!(
+        vec!["keystore.properties"],
+        both.iter().map(|v| v.file.as_str()).collect::<Vec<_>>(),
+        "한 번만 보고한다"
+    );
+    let generated = || Generated::Known(vec!["src/gen/*.ts".to_owned()]);
+    assert_eq!(
+        vec![RuleId::A09],
+        rules(&aliased("src/gen/types.tsx", "src/gen/TYPES~1.ts", generated()))
+    );
+    assert!(rules(&aliased("src/notes.txt", "src/NOTES~1.TXT", generated())).is_empty());
 }
 
 #[test]

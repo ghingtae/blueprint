@@ -45,6 +45,14 @@ fn a_volume_that_ignores_case_gives_the_name_written_on_disk() -> Check {
         file.here.as_path(),
         "아직 없는 파일 이름은 그대로 둔다"
     );
+    fs::write(tmp.path().join("crates/Core/Lib.rs"), "")?;
+    let folded = RawPath::new(tmp.path().join("CRATES/CORE/LIB.RS")).file_ends()?;
+    assert_eq!(asked.as_path().join("Lib.rs"), folded.here.as_path());
+    assert_eq!(
+        None,
+        folded.legacy_spelling(&folded.here),
+        "닮은 이름은 Python 판도 디스크의 이름으로 바꿨다"
+    );
     Ok(())
 }
 

@@ -39,13 +39,30 @@ impl Access {
     }
 }
 
-/// 판정할 경로 하나. 경로는 `/` 구분이다.
+/// 판정할 파일 하나.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
+    /// 디스크에 적힌 표기.
+    pub disk: Spelling,
+    /// Python 판이 적던 표기. 디스크 표기와 다를 때만 있다(글자로 닮지 않은 별칭으로 가리켰다).
+    /// 두 표기 가운데 하나라도 걸리면 막는다. 디스크 표기만 보면 Python 판이 막던 별칭이 풀린다.
+    pub legacy: Option<Spelling>,
+    pub generated: Generated,
+}
+
+/// 파일을 가리키는 표기 하나. 경로는 `/` 구분이다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Spelling {
     /// 설정 폴더 기준. 설정 파일이 없으면 파일 이름.
     pub rel: String,
     pub full: String,
-    pub generated: Generated,
+}
+
+impl Target {
+    /// 디스크 표기가 먼저다.
+    fn spellings(&self) -> impl Iterator<Item = &Spelling> {
+        std::iter::once(&self.disk).chain(&self.legacy)
+    }
 }
 
 /// 이 경로에 걸리는 archcheck.toml 의 `generated`. 읽지 못한 것과 빈 목록을 가른다.
@@ -120,9 +137,10 @@ pub fn judge(call: &ToolCall, protected: &[&str]) -> Vec<Violation> {
 }
 
 fn judge_target(access: Access, target: &Target, protected: &[&str]) -> Option<Violation> {
-    let hit = |rule, detail: &str| Some(Violation::new(rule, ReportPath::new(target.rel.clone()), 0, detail));
-    if any_matches(protected, &target.rel) || any_matches(protected, &target.full) {
-        return hit(RuleId::A10, "보호된 파일이다");
+    let hit = |rule, at: &Spelling, detail: &str| Some(Violation::new(rule, ReportPath::new(at.rel.clone()), 0, detail));
+    let is_protected = |at: &&Spelling| any_matches(protected, &at.rel) || any_matches(protected, &at.full);
+    if let Some(at) = target.spellings().find(is_protected) {
+        return hit(RuleId::A10, at, "보호된 파일이다");
     }
     if access == Access::Read {
         return None;
@@ -132,9 +150,13 @@ fn judge_target(access: Access, target: &Target, protected: &[&str]) -> Option<V
             target_is_the_config: false,
         } => hit(
             RuleId::A09,
+            &target.disk,
             "archcheck.toml 을 읽을 수 없어 생성 파일인지 판정할 수 없다. archcheck.toml 을 먼저 고친다",
         ),
-        Generated::Known(patterns) if any_matches(patterns, &target.rel) => hit(RuleId::A09, "스키마에서 생성한 파일이다"),
-        Generated::NoConfig | Generated::Known(_) | Generated::Unreadable { .. } => None,
+        Generated::Known(patterns) => target
+            .spellings()
+            .find(|at| any_matches(patterns, &at.rel))
+            .and_then(|at| hit(RuleId::A09, at, "스키마에서 생성한 파일이다")),
+        Generated::NoConfig | Generated::Unreadable { .. } => None,
     }
 }

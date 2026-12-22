@@ -75,29 +75,27 @@ impl RawPath {
     /// 심볼릭 링크를 풀고, 대소문자나 유니코드 정규화를 구분하지 않는 볼륨에서도 디스크에 적힌 표기로 바꾼다.
     /// 없는 경로는 있는 데까지 풀고 나머지를 그대로 붙인다.
     pub fn on_disk(&self) -> Result<DiskDir, FsError> {
-        resolve::on_disk(&self.0).map(DiskDir)
+        resolve::on_disk(&self.0).map(|path| DiskDir(path.disk))
     }
 
     /// 파일 경로의 양 끝. 폴더 부분만 풀고 파일 이름은 링크를 풀지 않은 자리가 `here`, 끝까지 푼 자리가 `there` 다.
     pub fn file_ends(&self) -> Result<FileEnds, FsError> {
-        let here = match (self.0.parent(), self.0.file_name()) {
-            (Some(parent), Some(name)) => {
-                let parent = resolve::on_disk(if parent.as_os_str().is_empty() { Path::new(".") } else { parent })?;
-                let name = resolve::disk_name(&parent, name)?;
-                parent.join(name)
+        let here = resolve::on_disk_file(&self.0)?;
+        let mut legacy = Vec::new();
+        let mut end = |path: resolve::Spelled| {
+            if path.legacy != path.disk {
+                legacy.push((DiskFile(path.disk.clone()), path.legacy));
             }
-            _ => resolve::on_disk(&self.0)?,
+            DiskFile(path.disk)
         };
         let there = match resolve::on_disk(&self.0) {
-            Ok(there) if there == here => LinkEnd::Same,
-            Ok(there) => LinkEnd::Other(DiskFile(there)),
+            Ok(there) if there.disk == here.disk => LinkEnd::Same,
+            Ok(there) => LinkEnd::Other(end(there)),
             Err(FsError::Loop { .. }) => LinkEnd::Unresolved(Unresolved::Loop),
             Err(e) => return Err(e),
         };
-        Ok(FileEnds {
-            here: DiskFile(here),
-            there,
-        })
+        let here = end(here);
+        Ok(FileEnds { here, there, legacy })
     }
 }
 
@@ -114,6 +112,8 @@ pub struct DiskFile(PathBuf);
 pub struct FileEnds {
     pub here: DiskFile,
     pub there: LinkEnd,
+    /// 별칭으로 가리킨 끝과 그 끝을 Python 판이 적던 표기.
+    legacy: Vec<(DiskFile, PathBuf)>,
 }
 
 impl FileEnds {
@@ -124,6 +124,12 @@ impl FileEnds {
             LinkEnd::Same | LinkEnd::Unresolved(_) => None,
         };
         std::iter::once(&self.here).chain(there)
+    }
+
+    /// `end` 를 Python 판이 적던 표기. 글자로 닮지 않은 별칭(8.3 짧은 이름, 끝의 점)을 요청한 글자 그대로 둔 경로다.
+    /// 디스크 표기와 같으면 `None` 이다. 조각의 수는 디스크 표기와 같다. 보호 판정은 이 표기로도 본다(26차 리뷰 3번).
+    pub fn legacy_spelling(&self, end: &DiskFile) -> Option<&Path> {
+        self.legacy.iter().find(|(of, _)| of == end).map(|(_, path)| path.as_path())
     }
 }
 

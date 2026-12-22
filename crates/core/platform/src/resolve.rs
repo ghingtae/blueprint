@@ -12,19 +12,61 @@ use crate::{FsError, Presence, is_absent, presence_of};
 /// 링크를 이만큼 따라가도 끝나지 않으면 순환으로 본다. Linux 의 한도와 같다.
 const MAX_LINK_HOPS: usize = 40;
 
-pub(crate) fn on_disk(path: &Path) -> Result<PathBuf, FsError> {
+/// 한 경로의 두 표기. 가리키는 것은 같다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Spelled {
+    /// 디스크에 적힌 표기.
+    pub(crate) disk: PathBuf,
+    /// Python 판이 쓰던 표기. 글자로 닮지 않은 별칭(8.3 짧은 이름, 끝의 점)은 요청한 글자 그대로 둔다.
+    /// Python 판은 이 표기로 보호 경로를 판정했다. 별칭이 없으면 `disk` 와 같다(26차 리뷰 3번).
+    pub(crate) legacy: PathBuf,
+}
+
+impl Spelled {
+    fn push(&mut self, parent_of: &OsStr, disk: &OsStr) {
+        self.legacy.push(legacy_name(parent_of, disk));
+        self.disk.push(disk);
+    }
+}
+
+pub(crate) fn on_disk(path: &Path) -> Result<Spelled, FsError> {
     let real = real_path(path)?;
-    let mut out = PathBuf::new();
+    let mut out = Spelled {
+        disk: PathBuf::new(),
+        legacy: PathBuf::new(),
+    };
     for part in real.components() {
         match part {
             Component::Normal(name) => {
-                let name = disk_name(&out, name)?;
-                out.push(name);
+                let disk = disk_name(&out.disk, name)?;
+                out.push(name, &disk);
             }
-            other => out.push(other.as_os_str()),
+            other => {
+                out.disk.push(other.as_os_str());
+                out.legacy.push(other.as_os_str());
+            }
         }
     }
     Ok(out)
+}
+
+/// 파일 경로의 놓인 자리. 폴더 부분만 링크를 풀고 파일 이름은 표기만 맞춘다.
+pub(crate) fn on_disk_file(path: &Path) -> Result<Spelled, FsError> {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return on_disk(path);
+    };
+    let mut out = on_disk(if parent.as_os_str().is_empty() { Path::new(".") } else { parent })?;
+    let disk = disk_name(&out.disk, name)?;
+    out.push(name, &disk);
+    Ok(out)
+}
+
+/// Python 판의 `disk_name` 이 돌려주던 이름. 닮은 이름으로만 바꾸고, 닮지 않은 별칭은 요청한 `part` 그대로 뒀다.
+fn legacy_name<'n>(part: &'n OsStr, disk: &'n OsStr) -> &'n OsStr {
+    match (part.to_str(), disk.to_str()) {
+        (Some(part), Some(disk)) if fold(part) == fold(disk) => OsStr::new(disk),
+        _ => part,
+    }
 }
 
 /// 심볼릭 링크를 푼 절대 경로. 없는 요소는 글자 그대로 붙인다(Python 의 `Path.resolve()` 와 같다).
@@ -63,7 +105,7 @@ fn real_path(path: &Path) -> Result<PathBuf, FsError> {
 
 /// `parent` 안에서 `part` 의 디스크 표기. 아직 없는 이름은 그대로 돌려준다(새로 만들 파일은 정상이다).
 /// 링크는 따라가지 않는다. 폴더의 다른 항목은 열지 않는다. 쓰는 쪽이 없는 FIFO 는 열면 끝나지 않고, 남이 잠근 파일은 열리지 않는다.
-pub(crate) fn disk_name(parent: &Path, part: &OsStr) -> Result<OsString, FsError> {
+fn disk_name(parent: &Path, part: &OsStr) -> Result<OsString, FsError> {
     let wanted = parent.join(part);
     let meta = match fs::symlink_metadata(&wanted) {
         Ok(meta) => meta,
@@ -108,24 +150,25 @@ fn unlisted_name(parent: &Path, part: &OsStr, meta: &fs::Metadata, names: Vec<Os
 }
 
 /// `names` 가운데 `part` 로 열리는 항목의 이름. `same` 은 그 이름이 `part` 와 같은 항목인지 답한다.
-/// 닮은 이름을 먼저 본다. 하드 링크로 같은 항목인 이름이 여럿이어도 닮은 것이 `part` 가 가리킨 이름이다.
+/// 닮은 이름을 먼저 본다. 닮지 않은 이름이 하드 링크로 같은 항목이어도 닮은 것이 `part` 가 가리킨 이름이다.
 /// 닮은 것이 없으면 글자로는 닮지 않은 별칭이다(VFAT 의 끝의 점 `keystore.properties.` 과 8.3 짧은 이름, 이 코드와 접는 법이 다른 볼륨).
-/// 같은 항목인 이름이 하나일 때만 그 이름이고, 없거나 여럿이면 `None` 이다. 요청한 글자 그대로 돌려주면 보호 판정이 별칭에 풀린다.
+/// 어느 쪽이든 같은 항목인 이름이 하나일 때만 그 이름이고, 없거나 여럿이면 `None` 이다. 요청한 글자 그대로 돌려주면 보호 판정이 별칭에 풀린다.
+/// 닮은 이름 여럿이 같은 항목이면(대소문자만 구분하는 볼륨의 하드 링크 `é.rs` 와 `É.rs`) 폴더 목록의 순서로 고르지 않는다(26차 리뷰 10번).
 #[cfg(any(unix, test))]
 fn pick(part: &OsStr, names: Vec<OsString>, mut same: impl FnMut(&OsStr) -> Result<bool, FsError>) -> Result<Option<OsString>, FsError> {
     let (alike, others) = alike(part, names);
-    for name in alike {
-        if same(&name)? {
-            return Ok(Some(name));
+    for group in [alike, others] {
+        let mut found = Vec::new();
+        for name in group {
+            if same(&name)? {
+                found.push(name);
+            }
+        }
+        if !found.is_empty() {
+            return Ok(if found.len() == 1 { found.pop() } else { None });
         }
     }
-    let mut aliases = Vec::new();
-    for name in others {
-        if same(&name)? {
-            aliases.push(name);
-        }
-    }
-    Ok(if aliases.len() == 1 { aliases.pop() } else { None })
+    Ok(None)
 }
 
 /// 있지만 폴더 목록에 그대로 적혀 있지 않은 이름의 디스크 표기. Windows 에서는 대소문자 외에 8.3 짧은 이름(`SETTIN~1.JSO`)과
@@ -209,8 +252,34 @@ mod tests {
         assert_eq!(
             Some(OsString::from("notes.md")),
             pick(OsStr::new("NOTES.MD"), listed(), is(&["notes.md", "backup"]))?,
-            "닮은 이름이 같은 항목이면 하드 링크가 있어도 그 이름이다"
+            "닮은 이름이 같은 항목이면 닮지 않은 하드 링크가 있어도 그 이름이다"
         );
         Ok(())
+    }
+
+    /// 26차 리뷰 10번. 닮은 이름 둘이 같은 항목이면 먼저 적힌 쪽을 골랐다. 요청이 어느 이름을 가리켰는지 알 수 없다.
+    #[test]
+    fn two_alike_names_for_one_entry_are_not_picked_by_listing_order() -> Result<(), FsError> {
+        let decomposed = OsStr::new("e\u{301}.rs");
+        let both = |_: &OsStr| Ok(true);
+        assert_eq!(None, pick(decomposed, names(&["\u{e9}.rs", "\u{c9}.rs"]), both)?);
+        assert_eq!(None, pick(decomposed, names(&["\u{c9}.rs", "\u{e9}.rs"]), both)?);
+        let only_upper = |name: &OsStr| Ok(name == "\u{c9}.rs");
+        assert_eq!(
+            Some(OsString::from("\u{c9}.rs")),
+            pick(decomposed, names(&["\u{e9}.rs", "\u{c9}.rs"]), only_upper)?,
+            "같은 항목이 하나면 그 이름이다"
+        );
+        Ok(())
+    }
+
+    /// 26차 리뷰 3번. Python 판은 닮지 않은 별칭을 요청한 글자 그대로 두고 그 글자로 보호 경로를 판정했다.
+    #[test]
+    fn the_legacy_spelling_keeps_an_alias_and_takes_an_alike_name() {
+        let legacy = |part: &'static str, disk: &'static str| legacy_name(OsStr::new(part), OsStr::new(disk)).to_owned();
+        assert_eq!("CERTIF~1.pem", legacy("CERTIF~1.pem", "certificate.pemdata"));
+        assert_eq!("keystore.properties.", legacy("keystore.properties.", "keystore.properties"));
+        assert_eq!("Readme.md", legacy("README.MD", "Readme.md"));
+        assert_eq!("notes.md", legacy("notes.md", "notes.md"));
     }
 }
