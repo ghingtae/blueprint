@@ -2003,3 +2003,14 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 - 5번의 확인과 PATCH 사이의 틈은 남는다(부록 AA 와 같다). `release.yml` 은 여전히 한 번도 돌리지 않은 초안이다.
 - 8번. 따옴표를 읽지 않는 읽기는 이어쓰기를 모두 잇거나 하나도 잇지 않는다. 인자 하나 안에서 일부는 진짜 이어쓰기고 일부는 작은따옴표 안의 글자인 경우는 인자에 개행이 들어가므로 보호 경로가 되지 않는다고 보았다(추론. `fuzz_guard.py` 의 Bash 명령 6000개에서 놓침 0 은 실측).
 - Windows CI(run 50949091339)에서 `a_file_asked_by_short_names_keeps_the_spelling_the_python_guard_judged` 가 실패했다. 긴 이름이 놓인 자리에 없었다. 표기가 빠진 것이 아니다. 같은 실행에서 짧은 이름 경로가 긴 이름으로 풀리는 `a_file_asked_by_its_short_name_gives_the_long_name` 은 통과했다(실측). 긴 이름은 Python 판의 링크를 푼 자리와 글자가 같아 `Ends` 가 그 끝에 한 번만 담았다. 보호 판정은 두 끝을 모두 보므로 막는 것은 같고, 끝의 나눔도 Python 판과 같다. 테스트가 끝을 가리지 않고 후보 전체를 보게 고쳤다. `Spellings::there` 의 "링크가 아니면 비어 있다"는 틀린 설명이라 고쳤다(단위 테스트 `a_spelling_both_ends_share_stays_where_the_python_guard_put_it`. Windows 에서 다시 돌려 보기 전까지 원인은 추론이다).
+
+**29차 독립 리뷰 지적 4건.**
+
+| # | 지적 | 처리 | 확인 |
+|---|---|---|---|
+| 1 | 공개 직전 조회에서 첨부가 바뀐 것을 볼 수 있는데도 공개한다 | 고침. 올리기 응답의 첨부 id 와 이름을 모으고, 공개 직전 조회의 `assets` 가 그것과 정확히 같을 때만 PATCH 한다. 첨부 내용은 새 id 로만 바뀌므로 같은 이름으로 바꿔 올린 것도 잡는다 | `test_a_draft_whose_files_changed_after_they_were_counted_is_not_published`(더하기, 지우기, 같은 이름 교체). 고치기 전 워크플로에서 실패했다(실측) |
+| 2 | Windows 가 끝의 점을 지워 한 자리로 여는 `CLAUDE.md.` 와 `CLAUDE.md` 를 계획이 다른 자리로 본다 | 고침. 계획 충돌은 조각의 끝 점과 공백을 지우고 대소문자를 가리지 않고 견준다. 모든 OS 에서 같다 | `a_root_that_differs_from_a_file_to_create_only_by_trailing_dots_is_rejected`. 고치기 전에 실패했다(실측) |
+| 3 | 한 번에 만드는지 보는 테스트가 두 번째 실행 뒤에만 파일을 본다 | 고침. 첫 실행 직후에 보고, 다시 돌린 뒤 파일 목록이 같은지 본다 | 테스트 자신 |
+| 4 | 테스트 도우미 `text_of` 가 계획 오류를 빈 글로 바꾼다 | 고침. `Result` 를 돌려주고 오류를 전파한다 | 테스트 자신 |
+
+2번은 Python 판보다 더 막는다. 대소문자와 끝의 점을 그대로 두는 볼륨에서 Python 판은 `--root CLAUDE.md.` 로 레포를 만든다. 1번의 마지막 조회와 PATCH 사이의 틈은 남는다(5번과 같다).

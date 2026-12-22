@@ -60,10 +60,24 @@ fn a_root_that_sits_on_a_file_to_create_is_rejected_before_anything_is_made() ->
     Ok(())
 }
 
-fn text_of(service: &NewService, path: &str) -> String {
-    let files = plan(service, &templates()).map(|plan| plan.files().to_vec()).unwrap_or_default();
-    let file = files.iter().find(|file| file.path.as_str() == path);
-    String::from_utf8(file.map(|file| file.content.clone()).unwrap_or_default()).unwrap_or_default()
+/// 29차 리뷰 2번. Windows 는 이름 끝의 점을 지워 `CLAUDE.md.` 와 `CLAUDE.md` 를 한 자리로 연다. 모든 OS 에서 같은 계획을 거절한다.
+#[test]
+fn a_root_that_differs_from_a_file_to_create_only_by_trailing_dots_is_rejected() -> Result<(), InputError> {
+    for root in ["CLAUDE.md.", "archcheck.toml../src", "claude.MD./x"] {
+        let refused = plan(&rooted(root)?, &templates()).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(refused.contains("한 자리를 다툰다"), "{root}: {refused}");
+    }
+    Ok(())
+}
+
+fn text_of(service: &NewService, path: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let plan = plan(service, &templates())?;
+    let file = plan
+        .files()
+        .iter()
+        .find(|file| file.path.as_str() == path)
+        .ok_or(format!("계획에 {path} 가 없다"))?;
+    Ok(String::from_utf8(file.content.clone())?)
 }
 
 #[test]
@@ -92,7 +106,7 @@ fn the_config_declares_contexts_root_and_alias() -> Result<(), Box<dyn std::erro
 
 #[test]
 fn the_guide_lists_contexts_and_the_commands_of_the_language() -> Result<(), Box<dyn std::error::Error>> {
-    let guide = text_of(&NewService::new(inputs(), "v0.2.0")?, "CLAUDE.md");
+    let guide = text_of(&NewService::new(inputs(), "v0.2.0")?, "CLAUDE.md")?;
     assert!(
         guide.starts_with("# demo\n\n시험 서비스\n\n이 레포는 팀 공통 아키텍처를 쓴다."),
         "{guide}"
@@ -119,7 +133,7 @@ fn the_settings_file_is_planned_only_when_asked() -> Result<(), Box<dyn std::err
         "v0.2.0",
     )?;
     assert_eq!(Some(".claude/settings.json"), paths(&asked)?.last().map(String::as_str));
-    assert_eq!("settings", text_of(&asked, ".claude/settings.json"));
+    assert_eq!("settings", text_of(&asked, ".claude/settings.json")?);
     Ok(())
 }
 

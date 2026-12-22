@@ -296,6 +296,7 @@ jobs:
           esac
           # 같은 이름의 첨부가 있으면 올리기가 거절된다. 이전 실행이 올리다 만 것이므로 그 첨부만 지운다. 첨부의 id 는 붙든 초안의 목록에서 얻는다.
           gh api --paginate "$api/$id/assets?per_page=100" | jq --raw-output '.[] | "\(.id) \(.name)"' > "$RUNNER_TEMP/draft.before"
+          : > "$RUNNER_TEMP/uploaded"
           for file in bin/* "$RUNNER_TEMP/SHA256SUMS"; do
             name="${file##*/}"
             while read -r asset_id asset_name; do
@@ -306,7 +307,7 @@ jobs:
             done < "$RUNNER_TEMP/draft.before"
             # 이름은 앞 단계가 확인한 여덟 파일과 SHA256SUMS 뿐이라 주소에 그대로 붙인다.
             still_the_draft || exit 1
-            gh api --method POST "$upload?name=$name" -H "Content-Type: application/octet-stream" --input "$file" > /dev/null
+            gh api --method POST "$upload?name=$name" -H "Content-Type: application/octet-stream" --input "$file" | jq --raw-output '"\(.id) \(.name)"' >> "$RUNNER_TEMP/uploaded"
           done
           # 붙든 초안 안에 든 것이 방금 올린 아홉 파일과 정확히 같고, 그것을 확인한 뒤에도 아직 이 태그의 초안일 때만 공개한다.
           # 이전 작업이 남긴 다른 첨부가 있으면 무엇인지 모르므로 지우지 않고 멈춘다. 사람이 초안을 보고 지운 뒤 publish 를 다시 돌린다.
@@ -315,6 +316,11 @@ jobs:
           gh api --paginate "$api/$id/assets?per_page=100" | jq --raw-output '.[].name' | LC_ALL=C sort > "$RUNNER_TEMP/draft.assets"
           diff "$RUNNER_TEMP/expected.assets" "$RUNNER_TEMP/draft.assets"
           still_the_draft || exit 1
+          # 공개 직전 조회의 첨부도 이번에 올린 첨부와 id 까지 같아야 한다. 세고 난 뒤 더하거나 지운 첨부, 같은 이름으로 바꿔 올린 첨부를
+          # 여기서 본다(29차 리뷰 1번). 첨부의 내용은 새 id 로만 바뀌므로 id 가 같으면 올린 파일 그대로다. 이 조회 뒤의 틈은 남는다.
+          LC_ALL=C sort "$RUNNER_TEMP/uploaded" > "$RUNNER_TEMP/uploaded.sorted"
+          jq --raw-output '.assets[] | "\(.id) \(.name)"' <<< "$release" | LC_ALL=C sort > "$RUNNER_TEMP/final.assets"
+          diff "$RUNNER_TEMP/uploaded.sorted" "$RUNNER_TEMP/final.assets"
           gh api --method PATCH "$api/$id" -F draft=false > /dev/null
       - name: 공개된 태그와 Release 를 받아 한 번 더 확인한다
         env:

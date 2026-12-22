@@ -358,11 +358,13 @@ fn with_root(root: &str) -> [&str; 12] {
 fn a_root_written_with_a_trailing_slash_or_a_dot_is_created_in_one_run() -> Check {
     for (root, keep) in [("src/", "src/.gitkeep"), ("app/./src", "app/src/.gitkeep")] {
         let tmp = tempfile::tempdir()?;
-        for _ in 0..2 {
-            let output = new_service(tmp.path(), &with_root(root))?;
-            assert_eq!(Some(0), output.status.code(), "{root}: {}", stderr(&output));
-        }
-        assert!(tmp.path().join(keep).is_file(), "{root}");
+        let first = new_service(tmp.path(), &with_root(root))?;
+        assert_eq!(Some(0), first.status.code(), "{root}: {}", stderr(&first));
+        assert!(tmp.path().join(keep).is_file(), "{root}: 첫 실행에서 만든다");
+        let made = files_under(tmp.path())?;
+        let again = new_service(tmp.path(), &with_root(root))?;
+        assert_eq!(Some(0), again.status.code(), "{root}: {}", stderr(&again));
+        assert_eq!(made, files_under(tmp.path())?, "{root}: 다시 돌리면 새로 만드는 파일이 없다");
     }
     Ok(())
 }

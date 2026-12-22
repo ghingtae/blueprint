@@ -155,10 +155,12 @@ impl RelPath {
     }
 
     /// 한쪽이 다른 쪽 자신이거나 그 아래다. 둘 다 파일이면 함께 만들 수 없다.
-    /// 대소문자만 다른 이름은 같은 자리로 본다. 대소문자를 구분하지 않는 볼륨에서는 같은 자리다. 조각은 ASCII 뿐이다.
+    /// 조각은 Windows 가 여는 이름으로 비교한다. 대소문자를 가리지 않고 끝의 점과 공백을 지운다(29차 리뷰 2번).
+    /// 그 규칙을 쓰지 않는 볼륨에서도 같은 계획을 거절한다. 조각은 ASCII 뿐이다.
     fn collides_with(&self, other: &Self) -> bool {
+        let opened = |part: &str| part.trim_end_matches(['.', ' ']).to_ascii_lowercase();
         let mut pairs = self.parts().zip(other.parts());
-        pairs.all(|(one, two)| one.eq_ignore_ascii_case(two))
+        pairs.all(|(one, two)| opened(one) == opened(two))
     }
 
     pub fn as_str(&self) -> &str {
