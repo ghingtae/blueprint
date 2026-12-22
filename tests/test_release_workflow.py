@@ -275,7 +275,9 @@ class Retry(unittest.TestCase):
             state["next_asset"] += 1
             target["assets"].append({"id": state["next_asset"], "name": name})
             save()
-            print(json.dumps(target["assets"][-1]))
+            # silent 은 첨부는 생겼지만 올리기 응답의 본문이 빈 경우다.
+            if name != state.get("silent"):
+                print(json.dumps(target["assets"][-1]))
             sys.exit(0)
         path = [arg for arg in args[1:] if arg.startswith("repos/")][0]
         assert path.startswith("repos/owner/repo/releases"), path
@@ -337,7 +339,7 @@ class Retry(unittest.TestCase):
             sys.exit(f"가짜 gh 가 모르는 호출: {args}")
         """)
 
-    def release_step(self, releases: list[dict], leftover: tuple[str, ...] = (), fail: dict | None = None, swap: dict | None = None, tag: str = "v9.9.9", publish_at_view: int = 0, retag_at_view: int = 0, tamper: tuple[str, int] = ("", 0)) -> tuple[int, list[str], list[dict]]:
+    def release_step(self, releases: list[dict], leftover: tuple[str, ...] = (), fail: dict | None = None, swap: dict | None = None, tag: str = "v9.9.9", publish_at_view: int = 0, retag_at_view: int = 0, tamper: tuple[str, int] = ("", 0), silent: str = "") -> tuple[int, list[str], list[dict]]:
         """releases 가 원격에 있을 때 공개 단계의 종료 코드, 부른 명령, 끝난 뒤의 Release 들.
         leftover 는 초안에 남아 있던 첨부, fail 은 실패시킬 조회와 그 종료 코드, swap 은 올리기 직전에 같은 태그로 바뀌어 들어온 Release,
         publish_at_view 는 붙든 Release 를 몇 번째로 볼 때 그 바로 앞에서 다른 작업자가 공개했는가다. retag_at_view 는 같은 차례에 태그를 바꿨는가다.
@@ -351,7 +353,7 @@ class Retry(unittest.TestCase):
             numbered = iter(range(100, 200))
             attach = lambda names: [{"id": next(numbered), "name": name} for name in names]  # noqa: E731
             held = [{**release, "tag_name": tag, "assets": attach(leftover)} for release in releases]
-            state = {"releases": held, "fail": fail or {}, "next_asset": 200, "publish_at_view": publish_at_view, "retag_at_view": retag_at_view, "tamper": tamper[0], "tamper_at_view": tamper[1]}
+            state = {"releases": held, "fail": fail or {}, "next_asset": 200, "publish_at_view": publish_at_view, "retag_at_view": retag_at_view, "tamper": tamper[0], "tamper_at_view": tamper[1], "silent": silent}
             if swap:
                 state["swap"] = {**swap, "tag_name": tag, "assets": attach(swap["assets"])}
             (Path(tmp) / "state.json").write_text(json.dumps(state), encoding="utf-8")
@@ -483,6 +485,15 @@ class Retry(unittest.TestCase):
             self.assertNotEqual(0, status, kind)
             self.assertEqual(["git push", "gh api list", "gh api view 5", "gh api assets 5", "upload 5 x9", "gh api assets 5", "gh api view 5"], calls, kind)
             self.assertTrue(after[0]["draft"], f"{kind}: 공개 직전 조회의 첨부가 이번에 올린 것과 다르면 공개하지 않는다")
+
+    def test_an_empty_upload_answer_stops_before_publishing(self):
+        """30차 리뷰. 올리기 응답이 비어도 성공으로 넘어갔다. 그 첨부를 공개 직전 조회 전에 누가 지우면 올린 목록과 남은 목록이 같아져,
+        첨부가 빠진 Release 가 공개됐다. 지우는 것은 처음 올린 첨부이므로 그 첨부의 응답을 비운다."""
+        first = sorted((*Integrity.NAMES, "bcode"))[0]
+        status, calls, after = self.release_step([self.DRAFT], silent=first, tamper=("delete", 11))
+        self.assertNotEqual(0, status)
+        self.assertNotIn("gh api publish 5", calls)
+        self.assertTrue(after[0]["draft"], "올리기 응답이 그 첨부가 아니면 공개하지 않는다")
 
     def test_a_tag_with_a_double_quote_is_looked_up_as_text(self):
         """25차 리뷰 8번. 태그를 jq 식에 끼워 넣어, 큰따옴표가 든 태그에서 조회가 구문 오류로 끝났다."""

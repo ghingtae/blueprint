@@ -307,8 +307,17 @@ jobs:
             done < "$RUNNER_TEMP/draft.before"
             # 이름은 앞 단계가 확인한 여덟 파일과 SHA256SUMS 뿐이라 주소에 그대로 붙인다.
             still_the_draft || exit 1
-            gh api --method POST "$upload?name=$name" -H "Content-Type: application/octet-stream" --input "$file" | jq --raw-output '"\(.id) \(.name)"' >> "$RUNNER_TEMP/uploaded"
+            # 올리기 응답은 방금 올린 그 이름의 첨부 하나여야 한다. 비었거나 id 가 없거나 이름이 다르면 멈춘다(30차 리뷰).
+            posted="$(gh api --method POST "$upload?name=$name" -H "Content-Type: application/octet-stream" --input "$file" | jq --raw-output --arg name "$name" 'select((.id | type) == "number" and .name == $name) | "\(.id) \(.name)"')"
+            if [ -z "$posted" ]; then
+              echo "올리기 응답이 $name 의 첨부가 아니다" >&2
+              exit 1
+            fi
+            echo "$posted" >> "$RUNNER_TEMP/uploaded"
           done
+          # 올린 첨부의 이름이 올려야 할 아홉과 정확히 같은지 본다. 응답이 빠진 파일이 있으면 공개하기 전에 여기서 멈춘다.
+          cut -d' ' -f2- "$RUNNER_TEMP/uploaded" | LC_ALL=C sort > "$RUNNER_TEMP/uploaded.names"
+          { find bin -mindepth 1 | cut -c5-; echo SHA256SUMS; } | LC_ALL=C sort | diff - "$RUNNER_TEMP/uploaded.names"
           # 붙든 초안 안에 든 것이 방금 올린 아홉 파일과 정확히 같고, 그것을 확인한 뒤에도 아직 이 태그의 초안일 때만 공개한다.
           # 이전 작업이 남긴 다른 첨부가 있으면 무엇인지 모르므로 지우지 않고 멈춘다. 사람이 초안을 보고 지운 뒤 publish 를 다시 돌린다.
           # 초안인지는 공개 바로 앞에서 본다. 첨부 목록을 쪽마다 받는 동안 태그가 바뀌면 바뀐 태그의 Release 를 공개하게 된다(28차 리뷰 5번).
