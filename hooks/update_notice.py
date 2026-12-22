@@ -34,16 +34,19 @@ def read_object(text: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def curl() -> str:
+    """Windows 는 이름만 주면 작업 폴더의 curl.exe 를 먼저 찾는다. 받은 레포에 든 파일을 실행하지 않게 시스템의 것을 적는다."""
+    if os.name != "nt":
+        return "curl"
+    return str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "curl.exe")
+
+
 def fetch(repository: str) -> str | None:
-    """포크는 plugin.json 의 repository 를 자기 것으로 바꾸므로 자기 stable 을 본다."""
-    found = re.fullmatch(r"https://github\.com/([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)", repository)
-    if not found:
-        return None
-    url = f"https://raw.githubusercontent.com/{found[1]}/stable/.claude-plugin/plugin.json"
+    url = f"https://raw.githubusercontent.com/{repository}/stable/.claude-plugin/plugin.json"
     try:
         # -q 는 맨 앞에 있어야 사용자의 curl 설정을 읽지 않는다.
         r = subprocess.run(
-            ["curl", "-q", "-fsS", "--proto", "=https", "--max-time", "10", "--max-filesize", "65536", url],
+            [curl(), "-q", "-fsS", "--proto", "=https", "--max-time", "10", "--max-filesize", "65536", url],
             capture_output=True, timeout=15,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -52,35 +55,29 @@ def fetch(repository: str) -> str | None:
     return version if parse(version) else None
 
 
-def saved(record: Path, repository: str) -> str | None:
+def newest(folder: Path) -> str | None:
     try:
-        data = read_object(record.read_text(encoding="utf-8", errors="replace"))
+        return max((name for name in os.listdir(folder) if parse(name)), key=lambda name: parse(name) or (), default=None)
     except OSError:
         return None
-    return data.get("version") if data.get("repository") == repository and parse(data.get("version")) else None
 
 
-def refresh(record: Path, repository: str) -> None:
-    """마지막으로 물은 때는 asked 파일의 수정 시각이다. 묻기 전에 적어, 실패해도 하루에 한 번만 묻고 앞서 받은 답은 남긴다.
+def refresh(folder: Path, repository: str) -> None:
+    """받은 버전마다 그 이름의 빈 파일을 둔다. 덮어쓰거나 지우는 일이 없어 여러 세션이 함께 돌아도 답을 잃지 않는다.
 
-    동시에 시작한 세션은 저마다 물을 수 있다. stable 은 뒤로 가지 않으므로 더 높은 답만 적으면 순서가 섞여도 옳다.
+    마지막으로 물은 때는 asked 의 수정 시각이다. 묻기 전에 적어, 실패해도 하루에 한 번만 묻는다.
     """
-    asked = record.with_name("asked")
+    asked = folder / "asked"
     try:
-        recent = 0 <= time.time() - asked.stat().st_mtime < DAY
-        if recent and (saved(record, repository) or not record.exists()):
+        if 0 <= time.time() - asked.stat().st_mtime < DAY:
             return
     except OSError:
         pass  # 물은 적이 없다
-    record.parent.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     asked.write_text("")
-    if not saved(record, repository):
-        record.unlink(missing_ok=True)  # 깨졌거나 다른 저장소의 답이다. 남겨 두면 세션마다 다시 묻는다
     version = fetch(repository)
-    if (parse(version) or ()) > (parse(saved(record, repository)) or ()):
-        fresh = record.with_name(f"{record.name}.{os.getpid()}")
-        fresh.write_text(json.dumps({"repository": repository, "version": version}), encoding="utf-8")
-        fresh.replace(record)
+    if version:
+        (folder / version).touch()
 
 
 def main(argv: list[str]) -> int:
@@ -91,15 +88,19 @@ def main(argv: list[str]) -> int:
         manifest = read_object((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return 0  # 자기 버전을 모르면 견줄 것이 없다
-    repository, mine = str(manifest.get("repository")), manifest.get("version")
-    record = Path(data) / "latest-version.json"
+    # 포크는 plugin.json 의 repository 를 자기 것으로 바꾸므로 자기 stable 을 본다.
+    found = re.fullmatch(r"https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)", str(manifest.get("repository")))
+    if not found:
+        return 0
+    folder = Path(data) / "versions" / f"{found[1]}@{found[2]}"
     if argv == ["--refresh"]:
         try:
-            refresh(record, repository)
+            refresh(folder, f"{found[1]}/{found[2]}")
         except OSError as e:
             print(f"bcode: 새 버전을 확인한 결과를 적지 못했다: {e}", file=sys.stderr)
         return 0
-    current, new = parse(mine), saved(record, repository)
+    mine, new = manifest.get("version"), newest(folder)
+    current = parse(mine)
     if current and new and (parse(new) or ()) > current:
         print(json.dumps({
             "systemMessage": f"bcode 새 버전 {new} 이 있습니다(지금 {mine}). 터미널에서 claude plugin update bcode@blueprint 를 실행하세요. "

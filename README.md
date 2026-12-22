@@ -6,6 +6,8 @@
 /plugin install bcode --marketplace ghingtae/blueprint#stable
 ```
 
+설치한 뒤 `/plugin` 의 **Marketplaces** 탭에서 `blueprint` 의 자동 업데이트를 켜면 새 버전을 저절로 받습니다.
+
 **전자책 사이트(공개): <https://ghingtae.github.io/blueprint-book/>**
 
 문서 원본은 이 레포의 `Docs/` 에 있고, 문서 묶음(`Docs/`, `mkdocs.yml`, `docs_hooks.py`, `rules/rules.toml`)을 레포 `ghingtae/blueprint-book` 으로 복사해 사이트로 배포한다. 문서는 여기서 고친다. 라이선스는 MIT 다.

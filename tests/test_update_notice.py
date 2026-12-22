@@ -8,7 +8,8 @@ import sys
 import tempfile
 import time
 import unittest
-from pathlib import Path
+import unittest.mock
+from pathlib import Path, PureWindowsPath
 
 HARNESS = Path(__file__).resolve().parents[1]
 MINE = json.loads((HARNESS / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
@@ -43,7 +44,8 @@ class UpdateNoticeTest(unittest.TestCase):
 
     def a_day_passes(self) -> None:
         old = time.time() - 25 * 3600
-        os.utime(self.dir / "data" / "asked", (old, old))
+        for asked in (self.dir / "data").rglob("asked"):
+            os.utime(asked, (old, old))
 
     def plugin(self, **manifest: object) -> Path:
         copy = Path(tempfile.mkdtemp(dir=self.dir))
@@ -95,19 +97,12 @@ class UpdateNoticeTest(unittest.TestCase):
         self.a_day_passes()
         self.assertIn("99.0.0", self.session(None))
 
-    def test_a_broken_record_is_asked_again(self):
+    def test_other_files_in_the_record_are_ignored(self):
         self.session(None)
-        for record in ("", "[]", "\udcff", '{"version": "bad"}', '{"version": "98.0.0"}'):
-            with self.subTest(record):
-                (self.dir / "data" / "latest-version.json").write_text(record, errors="surrogateescape")
-                self.assertIn("99.0.0", self.session('{"version": "99.0.0"}'))
-
-    def test_a_broken_record_does_not_ask_every_session_while_offline(self):
-        self.session(None)
-        (self.dir / "data" / "latest-version.json").write_text("[]")
-        self.session(None)
-        self.session(None)
-        self.assertEqual(2, len(self.calls()))
+        folder = self.dir / "data" / "versions" / "ghingtae@blueprint"
+        for name in ("99.0", "v99.0.0", "99.0.0.tmp", ".DS_Store"):
+            (folder / name).touch()
+        self.assertEqual("", self.run_hook())
 
     def test_a_late_older_answer_does_not_replace_a_newer_one(self):
         self.session('{"version": "99.1.0"}')
@@ -119,11 +114,20 @@ class UpdateNoticeTest(unittest.TestCase):
         (plugin / ".claude-plugin/plugin.json").unlink()
         self.assertEqual("", self.session('{"version": "99.0.0"}', plugin=plugin))
 
-    def test_a_fork_asks_its_own_repository(self):
-        self.session('{"version": "99.0.0"}')
+    def test_a_fork_asks_its_own_repository_even_right_after_the_original_failed(self):
+        self.session(None)
         fork = self.plugin(version="0.1.0", repository="https://github.com/acme/blueprint")
         self.assertIn("0.3.0", self.session('{"version": "0.3.0"}', plugin=fork))
         self.assertIn("/acme/blueprint/stable/", self.calls()[-1])
+
+    def test_windows_runs_only_the_system_curl(self):
+        sys.path.insert(0, str(HARNESS / "hooks"))
+        self.addCleanup(sys.path.remove, str(HARNESS / "hooks"))
+        import update_notice
+
+        with unittest.mock.patch.object(update_notice.os, "name", "nt"), unittest.mock.patch.object(update_notice, "Path", PureWindowsPath), \
+                unittest.mock.patch.dict(os.environ, {"SystemRoot": "D:\\Win"}):
+            self.assertEqual("D:\\Win\\System32\\curl.exe", update_notice.curl())
 
     def test_ignores_the_users_curl_settings(self):
         self.session(None)
