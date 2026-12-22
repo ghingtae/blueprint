@@ -24,8 +24,8 @@
 [[diff]]
 scenario = "fixture:python_edge/check-all"
 class = "a12-wording"
-approved = false
-note = "20차 리뷰 뒤 바이트 비교로 바꾸며, 그 전까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 차이를 예외로 옮겼다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "20차 리뷰 뒤 바이트 비교로 바꾸며, 그 전까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 차이를 예외로 옮겼다"
 python = [
   { code = 1, stdout = "", stderr = "위반 [A08] domain 은 프레임워크, DB, HTTP 를 모른다: src/ordering/domain/bom.py:2 domain 이 외부 라이브러리 pymongo 를 import 한다\n  규칙: domain 은 언어 표준 라이브러리와 rules.toml 의 domain_allowed 에 적은 순수 라이브러리만 import 한다 (근거: 1편 6.2절 표 4)\n  고치는 법: DB, HTTP, 프레임워크가 필요한 코드는 adapter/outbound 로 옮기고 domain 에는 포트만 둔다. DB 식별자 같은 기술 타입은 domain 의 값 객체로 감싼다\n위반 [A12] 검사기가 해석할 수 없는 파일을 두지 않는다: src/ordering/domain/broken.py:1 구문을 해석하지 못했다: invalid syntax\n  규칙: 검사 대상 파일은 검사기가 구문을 해석할 수 있어야 한다. 해석하지 못한 파일은 통과로 보지 않는다 (근거: 5편 5.4절)\n  고치는 법: 구문 오류를 고친다. 새 문법이라 해석하지 못한다면 blueprint 의 package.json 에서 typescript 버전을 올린다\n위반 [A08] domain 은 프레임워크, DB, HTTP 를 모른다: src/ordering/domain/build/legacy.py:1 domain 이 외부 라이브러리 pymongo 를 import 한다\n  규칙: domain 은 언어 표준 라이브러리와 rules.toml 의 domain_allowed 에 적은 순수 라이브러리만 import 한다 (근거: 1편 6.2절 표 4)\n  고치는 법: DB, HTTP, 프레임워크가 필요한 코드는 adapter/outbound 로 옮기고 domain 에는 포트만 둔다. DB 식별자 같은 기술 타입은 domain 의 값 객체로 감싼다\n위반 [A12] 검사기가 해석할 수 없는 파일을 두지 않는다: src/ordering/domain/indent100.py:101 구문을 해석하지 못했다: too many levels of indentation\n  규칙: 검사 대상 파일은 검사기가 구문을 해석할 수 있어야 한다. 해석하지 못한 파일은 통과로 보지 않는다 (근거: 5편 5.4절)\n  고치는 법: 구문 오류를 고친다. 새 문법이라 해석하지 못한다면 blueprint 의 package.json 에서 typescript 버전을 올린다\n위반 [A03] 의존은 안쪽으로만 향한다: src/ordering/domain/order.py:2 ordering.application 를 import 한다 (ordering/domain → ordering/application)\n  규칙: domain 은 domain 만, application 은 domain 과 application 만, adapter 는 application 과 domain 만 import 한다. infrastructure 만 모든 계층을 import 한다. core 의 기본 타입은 모든 계층이 쓰지만, I/O 를 하는 공통 절차(core/platform)는 domain 이 쓰지 않는다 (근거: 1편 3.1절, 9.1절)\n  고치는 법: 안쪽 계층이 바깥 구현을 써야 하면 안쪽에 포트(인터페이스, 트레이트, 프로토콜)를 두고 바깥에서 구현한다. 어느 구현을 넣을지는 infrastructure 의 조립 코드가 정한다\n위반 [A04] 컨텍스트끼리 import 하지 않는다: src/ordering/domain/order.py:3 payment.domain.Money 를 import 한다 (ordering/domain → payment/domain)\n  규칙: 한 컨텍스트의 코드는 다른 컨텍스트의 코드를 import 하지 않는다. 여러 컨텍스트를 함께 쓰는 코드는 app/ 에만 둔다 (근거: 1편 8.3절, 9.1절)\n  고치는 법: 여러 컨텍스트를 모으는 화면이나 조립 코드는 app/ 으로 옮긴다. 다른 컨텍스트의 데이터가 필요하면 자기 컨텍스트의 application 에 포트를 두고 app/ 에서 연결한다\n위반 [A04] 컨텍스트끼리 import 하지 않는다: src/payment/application/log.py:1 logging.infrastructure.LogWriter 를 import 한다 (payment/application → logging/infrastructure)\n  규칙: 한 컨텍스트의 코드는 다른 컨텍스트의 코드를 import 하지 않는다. 여러 컨텍스트를 함께 쓰는 코드는 app/ 에만 둔다 (근거: 1편 8.3절, 9.1절)\n  고치는 법: 여러 컨텍스트를 모으는 화면이나 조립 코드는 app/ 으로 옮긴다. 다른 컨텍스트의 데이터가 필요하면 자기 컨텍스트의 application 에 포트를 두고 app/ 에서 연결한다\narchcheck: 위반 7건\n" },
 ]
@@ -36,8 +36,8 @@ rust = [
 [[diff]]
 scenario = "fixture:python_edge/check-file:src/ordering/domain/broken.py"
 class = "a12-wording"
-approved = false
-note = "20차 리뷰 뒤 바이트 비교로 바꾸며, 그 전까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 차이를 예외로 옮겼다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "20차 리뷰 뒤 바이트 비교로 바꾸며, 그 전까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 차이를 예외로 옮겼다"
 python = [
   { code = 1, stdout = "", stderr = "위반 [A12] 검사기가 해석할 수 없는 파일을 두지 않는다: src/ordering/domain/broken.py:1 구문을 해석하지 못했다: invalid syntax\n  규칙: 검사 대상 파일은 검사기가 구문을 해석할 수 있어야 한다. 해석하지 못한 파일은 통과로 보지 않는다 (근거: 5편 5.4절)\n  고치는 법: 구문 오류를 고친다. 새 문법이라 해석하지 못한다면 blueprint 의 package.json 에서 typescript 버전을 올린다\narchcheck: 위반 1건\n" },
 ]
@@ -48,8 +48,8 @@ rust = [
 [[diff]]
 scenario = "fixture:python_edge/check-file:src/ordering/domain/indent100.py"
 class = "a12-wording"
-approved = false
-note = "20차 리뷰 뒤 바이트 비교로 바꾸며, 그 전까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 차이를 예외로 옮겼다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "20차 리뷰 뒤 바이트 비교로 바꾸며, 그 전까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 차이를 예외로 옮겼다"
 python = [
   { code = 1, stdout = "", stderr = "위반 [A12] 검사기가 해석할 수 없는 파일을 두지 않는다: src/ordering/domain/indent100.py:101 구문을 해석하지 못했다: too many levels of indentation\n  규칙: 검사 대상 파일은 검사기가 구문을 해석할 수 있어야 한다. 해석하지 못한 파일은 통과로 보지 않는다 (근거: 5편 5.4절)\n  고치는 법: 구문 오류를 고친다. 새 문법이라 해석하지 못한다면 blueprint 의 package.json 에서 typescript 버전을 올린다\narchcheck: 위반 1건\n" },
 ]
@@ -60,8 +60,8 @@ rust = [
 [[diff]]
 scenario = "fixture:python_old/check-all"
 class = "a12-wording"
-approved = false
-note = "20차 리뷰 뒤 바이트 비교로 바꾸며, 그 전까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 차이를 예외로 옮겼다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "20차 리뷰 뒤 바이트 비교로 바꾸며, 그 전까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 차이를 예외로 옮겼다"
 python = [
   { code = 1, stdout = "", stderr = "위반 [A12] 검사기가 해석할 수 없는 파일을 두지 않는다: src/ordering/domain/match.py:1 구문을 해석하지 못했다: Type statement is only supported in Python 3.12 and greater\n  규칙: 검사 대상 파일은 검사기가 구문을 해석할 수 있어야 한다. 해석하지 못한 파일은 통과로 보지 않는다 (근거: 5편 5.4절)\n  고치는 법: 구문 오류를 고친다. 새 문법이라 해석하지 못한다면 blueprint 의 package.json 에서 typescript 버전을 올린다\narchcheck: 위반 1건\n" },
 ]
@@ -72,8 +72,8 @@ rust = [
 [[diff]]
 scenario = "fixture:python_old/check-file:src/ordering/domain/match.py"
 class = "a12-wording"
-approved = false
-note = "20차 리뷰 뒤 바이트 비교로 바꾸며, 그 전까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 차이를 예외로 옮겼다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "20차 리뷰 뒤 바이트 비교로 바꾸며, 그 전까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 차이를 예외로 옮겼다"
 python = [
   { code = 1, stdout = "", stderr = "위반 [A12] 검사기가 해석할 수 없는 파일을 두지 않는다: src/ordering/domain/match.py:1 구문을 해석하지 못했다: Type statement is only supported in Python 3.12 and greater\n  규칙: 검사 대상 파일은 검사기가 구문을 해석할 수 있어야 한다. 해석하지 못한 파일은 통과로 보지 않는다 (근거: 5편 5.4절)\n  고치는 법: 구문 오류를 고친다. 새 문법이라 해석하지 못한다면 blueprint 의 package.json 에서 typescript 버전을 올린다\narchcheck: 위반 1건\n" },
 ]
@@ -84,8 +84,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-hash-inside-word"
 class = "shell-comment"
-approved = false
-note = "B 단계가 기본값으로 정했다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "B 단계가 기본값으로 정했다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -96,8 +96,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-upper-case-name"
 class = "guard-case-fold"
-approved = false
-note = "B 단계가 기본값으로 정했다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "B 단계가 기본값으로 정했다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -108,8 +108,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-operator-glued-to-path"
 class = "shell-operator"
-approved = false
-note = "4차 리뷰 1번을 고치며 정했다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "4차 리뷰 1번을 고치며 정했다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -120,8 +120,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-dot-segment-in-path"
 class = "guard-path-spelling"
-approved = false
-note = "4차 리뷰 5번을 고치며 정했다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "4차 리뷰 5번을 고치며 정했다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -132,8 +132,8 @@ rust = [
 [[diff]]
 scenario = "hook:post-bash:untracked-name-git-would-quote"
 class = "git-names-exact"
-approved = false
-note = "B 단계가 기본값으로 정했다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "B 단계가 기본값으로 정했다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -144,8 +144,8 @@ rust = [
 [[diff]]
 scenario = "new-service:folder-cannot-be-made"
 class = "os-error-wording"
-approved = false
-note = "20차 리뷰 뒤 바이트 비교로 바꾸며, 그 전까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 차이를 예외로 옮겼다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "20차 리뷰 뒤 바이트 비교로 바꾸며, 그 전까지 시나리오가 선언한 머리 뒤를 잘라 비교하던 차이를 예외로 옮겼다"
 python = [
   { code = 1, stdout = "", stderr = "new_service: 파일을 만들지 못해 이번에 만든 파일을 지웠다: [Errno 20] Not a directory: '<TMP>/.github/workflows'\n" },
 ]
@@ -156,8 +156,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-comment"
 class = "shell-comment"
-approved = false
-note = "23차 리뷰 3번 뒤 주석 안의 글도 낱말로 판정한다. Python 판은 주석을 버렸다. 주석에 보호 경로를 적은 명령을 Rust 만 막는다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "23차 리뷰 3번 뒤 주석 안의 글도 낱말로 판정한다. Python 판은 주석을 버렸다. 주석에 보호 경로를 적은 명령을 Rust 만 막는다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -168,8 +168,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-hash-inside-parameter-default"
 class = "shell-comment"
-approved = false
-note = "셸은 ${x:-;#} 를 낱말 하나로 읽어 뒤의 .env 를 실행한다. shlex 는 # 뒤를 주석으로 버렸다. Rust 는 주석 안의 글도 판정해 막는다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "셸은 ${x:-;#} 를 낱말 하나로 읽어 뒤의 .env 를 실행한다. shlex 는 # 뒤를 주석으로 버렸다. Rust 는 주석 안의 글도 판정해 막는다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -180,8 +180,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-quoted-path-after-parameter-default"
 class = "shell-comment"
-approved = false
-note = "24차 리뷰 5번. 셸은 ${x:-;#} .e\"nv\" 에서 .env 를 인자로 넘긴다. Python 판은 # 뒤를 버렸다. Rust 는 주석으로 읽은 글을 따옴표를 벗긴 꼴로도 판정해 막는다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "24차 리뷰 5번. 셸은 ${x:-;#} .e\"nv\" 에서 .env 를 인자로 넘긴다. Python 판은 # 뒤를 버렸다. Rust 는 주석으로 읽은 글을 따옴표를 벗긴 꼴로도 판정해 막는다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -192,8 +192,8 @@ rust = [
 [[diff]]
 scenario = "cli:python-module-newer-than-the-target"
 class = "stdlib-table"
-approved = false
-note = "23차 리뷰 5번. python = 3.10 인 루트의 import tomllib(3.11 에 들어옴). Python 판은 돌리는 Python(3.15)의 표를 써서 통과시키고, 그 버전의 Python 으로 돌리면 A08 이다. Rust 는 대상 버전의 표로 판정한다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "23차 리뷰 5번. python = 3.10 인 루트의 import tomllib(3.11 에 들어옴). Python 판은 돌리는 Python(3.15)의 표를 써서 통과시키고, 그 버전의 Python 으로 돌리면 A08 이다. Rust 는 대상 버전의 표로 판정한다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -204,8 +204,8 @@ rust = [
 [[diff]]
 scenario = "cli:python-module-newer-than-the-oldest-runtime"
 class = "stdlib-table"
-approved = false
-note = "24차 리뷰 6번. 버전을 적지 않은 루트의 import profiling(3.15 에 들어옴). Python 판은 돌리는 Python(3.15)의 표를 써서 통과시키고, 3.11~3.14 로 돌리면 A08 이다. Rust 는 3.11 에도 있던 이름만 표준으로 본다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "24차 리뷰 6번. 버전을 적지 않은 루트의 import profiling(3.15 에 들어옴). Python 판은 돌리는 Python(3.15)의 표를 써서 통과시키고, 3.11~3.14 로 돌리면 A08 이다. Rust 는 3.11 에도 있던 이름만 표준으로 본다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -216,8 +216,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-ansi-c-quoted-path"
 class = "shell-flat"
-approved = false
-note = "25차 리뷰 4번. $'nv' 의 $ 를 따옴표와 함께 지운 꼴로도 판정한다. Bash 는 .env 를 넘긴다(실측). Python 판은 놓쳤다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "25차 리뷰 4번. $'nv' 의 $ 를 따옴표와 함께 지운 꼴로도 판정한다. Bash 는 .env 를 넘긴다(실측). Python 판은 놓쳤다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -228,8 +228,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-path-across-a-continued-line"
 class = "shell-flat"
-approved = false
-note = "25차 리뷰 4번. 줄 끝의 백슬래시로 이은 낱말을 이은 꼴로도 판정한다. Bash 는 .env 를 넘긴다(실측). Python 판은 놓쳤다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "25차 리뷰 4번. 줄 끝의 백슬래시로 이은 낱말을 이은 꼴로도 판정한다. Bash 는 .env 를 넘긴다(실측). Python 판은 놓쳤다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -240,8 +240,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-whole-quoted-path-after-parameter-default"
 class = "shell-flat"
-approved = false
-note = "25차 리뷰 10번. 통째로 따옴표에 든 경로를 한 번만 보고한다(고치기 전에는 A10 이 두 번 나왔다). Python 판은 # 뒤를 버려 놓쳤다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "25차 리뷰 10번. 통째로 따옴표에 든 경로를 한 번만 보고한다(고치기 전에는 A10 이 두 번 나왔다). Python 판은 # 뒤를 버려 놓쳤다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -252,8 +252,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-path-inside-backticks"
 class = "shell-flat"
-approved = false
-note = "25차 리뷰 4번을 고치며 넓혔다. 백틱에서도 낱말을 가른다. Bash 는 명령 치환 안의 cat 에 .env 를 넘긴다(실측). Python 판은 놓쳤다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "25차 리뷰 4번을 고치며 넓혔다. 백틱에서도 낱말을 가른다. Bash 는 명령 치환 안의 cat 에 .env 를 넘긴다(실측). Python 판은 놓쳤다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -264,8 +264,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-path-inside-braces"
 class = "shell-flat"
-approved = false
-note = "25차 리뷰 4번을 고치며 넓혔다. 중괄호와 쉼표에서도 낱말을 가른다. Bash 는 {.env,x} 를 .env 와 x 로 펴 넘긴다(실측). Python 판은 놓쳤다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "25차 리뷰 4번을 고치며 넓혔다. 중괄호와 쉼표에서도 낱말을 가른다. Bash 는 {.env,x} 를 .env 와 x 로 펴 넘긴다(실측). Python 판은 놓쳤다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -276,8 +276,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-path-after-equals"
 class = "shell-flat"
-approved = false
-note = "25차 리뷰 4번을 고치며 넓혔다. = 에서도 낱말을 가른다(--env-file=.env). Python 판은 놓쳤다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "25차 리뷰 4번을 고치며 넓혔다. = 에서도 낱말을 가른다(--env-file=.env). Python 판은 놓쳤다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -288,8 +288,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-path-after-colon"
 class = "shell-flat"
-approved = false
-note = "25차 리뷰 4번을 고치며 넓혔다. : 에서도 낱말을 가른다(git show HEAD:.env 는 커밋된 비밀 파일을 읽는다). Python 판은 놓쳤다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "25차 리뷰 4번을 고치며 넓혔다. : 에서도 낱말을 가른다(git show HEAD:.env 는 커밋된 비밀 파일을 읽는다). Python 판은 놓쳤다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
@@ -300,8 +300,8 @@ rust = [
 [[diff]]
 scenario = "hook:guard:bash-path-in-quoted-text"
 class = "shell-flat"
-approved = false
-note = "25차 리뷰 4번을 고친 값이다. 따옴표의 자리를 읽지 않으므로 따옴표 안의 글에 낱말로 적힌 보호 경로도 막는다(커밋 메시지에 .env 를 적은 명령). Python 판은 통과시켰다. 덜 막는 쪽으로 돌리려면 따옴표의 자리를 다시 믿어야 한다. 사용자 승인을 기다린다"
+approved = { on = 2026-12-23, by = "ghingtae" }
+note = "25차 리뷰 4번을 고친 값이다. 따옴표의 자리를 읽지 않으므로 따옴표 안의 글에 낱말로 적힌 보호 경로도 막는다(커밋 메시지에 .env 를 적은 명령). Python 판은 통과시켰다. 덜 막는 쪽으로 돌리려면 따옴표의 자리를 다시 믿어야 한다"
 python = [
   { code = 0, stdout = "", stderr = "" },
 ]
