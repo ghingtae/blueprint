@@ -48,10 +48,16 @@ def render_config(a: argparse.Namespace, contexts: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+class TemplateError(Exception):
+    """플러그인에 든 템플릿이 기대한 꼴이 아니다. 사용자의 입력이 아니라 bcode 의 결함이다."""
+
+
 def folder_names() -> str:
     """templates/CLAUDE.md 의 `## 폴더 이름` 절. 제목 줄부터 다음 `## ` 제목 앞까지이고 끝의 빈 줄은 뺀다."""
     text = (HARNESS / "templates" / "CLAUDE.md").read_text(encoding="utf-8")
-    start = text.index("\n## 폴더 이름\n") + 1
+    start = text.find("\n## 폴더 이름\n") + 1
+    if not start:
+        raise TemplateError("templates/CLAUDE.md 에 ## 폴더 이름 절이 없다")
     end = text.find("\n## ", start)
     return text[start : end if end != -1 else len(text)].rstrip()
 
@@ -134,9 +140,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     contexts = [(c.split("=", 1) + [""])[:2] for c in a.context]
+    try:
+        guide = render_claude(a, contexts)
+    except TemplateError as e:
+        print(f"new_service: 템플릿을 읽지 못했다. bcode 의 결함이다: {e}", file=sys.stderr)
+        return 1
     files = {
         "archcheck.toml": render_config(a, [n for n, _ in contexts]),
-        "CLAUDE.md": render_claude(a, contexts),
+        "CLAUDE.md": guide,
         ".github/workflows/arch.yml": render_workflow(a.org, a.harness_ref),
         f"{a.root}/.gitkeep": "",
     }
