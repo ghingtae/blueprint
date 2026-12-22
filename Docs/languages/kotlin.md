@@ -175,22 +175,25 @@ fun PrimaryButton(label: String, onClick: () -> Unit) {
 
 ### adapter/outbound: 백엔드 호출
 
-통신 오류나 잘못된 응답을 빈 값으로 숨기지 않고 `Unavailable`이라는 결과로 돌려줍니다.
+통신 오류나 잘못된 응답을 빈 값으로 숨기지 않고 `Unavailable`이라는 결과로 돌려줍니다. `@Serializable`을 쓰려면 app 모듈의 Gradle 설정에 `org.jetbrains.kotlin.plugin.serialization` 플러그인을 켭니다.
 
 ```kotlin title="app/src/main/java/com/team/shop/ordering/adapter/outbound/RetrofitOrderApi.kt"
 package com.team.shop.ordering.adapter.outbound
 
-import com.squareup.moshi.JsonDataException
 import com.team.shop.ordering.application.OrderApiPort
 import com.team.shop.ordering.domain.OrderDraft
 import com.team.shop.ordering.domain.PlaceOrderResult
 import java.io.IOException
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.POST
 
+@Serializable
 data class OrderRequest(val productId: String, val quantity: Int)
 
+@Serializable
 data class OrderResponse(val orderId: String)
 
 interface OrderService {
@@ -206,7 +209,7 @@ class RetrofitOrderApi(private val service: OrderService) : OrderApiPort {
             orderId?.let { PlaceOrderResult.Placed(it) } ?: PlaceOrderResult.Unavailable
         } catch (_: IOException) {
             PlaceOrderResult.Unavailable
-        } catch (_: JsonDataException) {
+        } catch (_: SerializationException) {
             PlaceOrderResult.Unavailable
         }
 }
@@ -223,9 +226,17 @@ import com.team.shop.ordering.adapter.inbound.CheckoutViewModel
 import com.team.shop.ordering.adapter.outbound.OrderService
 import com.team.shop.ordering.adapter.outbound.RetrofitOrderApi
 import com.team.shop.ordering.application.PlaceOrderUseCase
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
 import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
-fun checkoutViewModel(retrofit: Retrofit): CheckoutViewModel {
+fun checkoutViewModel(baseUrl: String): CheckoutViewModel {
+    val json = Json { ignoreUnknownKeys = true }
+    val retrofit = Retrofit.Builder()
+        .baseUrl(baseUrl)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
     val api = RetrofitOrderApi(retrofit.create(OrderService::class.java))
     return CheckoutViewModel(PlaceOrderUseCase(api))
 }
@@ -240,30 +251,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import com.team.shop.ordering.adapter.inbound.CheckoutScreen
 import com.team.shop.ordering.adapter.inbound.CheckoutViewModel
 import com.team.shop.ordering.infrastructure.checkoutViewModel
-import retrofit2.Retrofit
-import retrofit2.converter.moshi.MoshiConverterFactory
 
 class MainActivity : ComponentActivity() {
     private val viewModel: CheckoutViewModel by viewModels {
-        viewModelFactory { initializer { checkoutViewModel(retrofit()) } }
+        viewModelFactory { initializer { checkoutViewModel("https://api.example.com/") } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { CheckoutScreen(viewModel) }
-    }
-
-    private fun retrofit(): Retrofit {
-        val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
-        return Retrofit.Builder()
-            .baseUrl("https://api.example.com/")
-            .addConverterFactory(MoshiConverterFactory.create(moshi))
-            .build()
     }
 }
 ```

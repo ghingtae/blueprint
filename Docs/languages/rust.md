@@ -232,7 +232,7 @@ impl OrderRepository for PgOrderRepository {
 
 ### infrastructure와 app: 조립과 시작
 
-어떤 저장소를 꽂을지는 infrastructure만 압니다.
+어떤 저장소를 꽂고 어떻게 연결할지는 infrastructure만 압니다.
 
 ```rust title="crates/ordering/infrastructure/src/lib.rs"
 use axum::Router;
@@ -240,20 +240,20 @@ use ordering_application::PlaceOrderUseCase;
 use ordering_outbound::PgOrderRepository;
 use sqlx::PgPool;
 
-pub fn ordering_routes(pool: PgPool) -> Router {
-    ordering_inbound::routes(PlaceOrderUseCase::new(PgOrderRepository::new(pool)))
+pub async fn ordering_routes(database_url: &str) -> Result<Router, sqlx::Error> {
+    let pool = PgPool::connect(database_url).await?;
+    Ok(ordering_inbound::routes(PlaceOrderUseCase::new(PgOrderRepository::new(pool))))
 }
 ```
 
 ```rust title="crates/app/src/main.rs"
 use ordering_infrastructure::ordering_routes;
-use sqlx::PgPool;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let pool = PgPool::connect(&std::env::var("DATABASE_URL")?).await?;
+    let routes = ordering_routes(&std::env::var("DATABASE_URL")?).await?;
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
-    axum::serve(listener, ordering_routes(pool)).await?;
+    axum::serve(listener, routes).await?;
     Ok(())
 }
 ```
@@ -344,7 +344,6 @@ uuid = { version = "1", features = ["v4"] }
     [dependencies]
     ordering-infrastructure = { path = "../ordering/infrastructure" }
     axum = "0.8"
-    sqlx = { version = "0.8", features = ["postgres", "runtime-tokio"] }
     tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
     ```
 
