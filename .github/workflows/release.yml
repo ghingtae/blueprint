@@ -273,7 +273,31 @@ jobs:
               echo "Release 의 id 를 얻지 못했다: $id" >&2
               exit 1 ;;
           esac
-          gh release upload "$version" bin/* "$RUNNER_TEMP/SHA256SUMS" --clobber
+          # 첨부를 지우고 올리는 것도 붙든 id 로 한다. 태그로 올리면(gh release upload --clobber) 그 사이에 같은 태그로 바뀌어 들어온
+          # 다른 Release 의 첨부를 지우고 덮어쓴다. 올리기 전에도 붙든 것이 아직 이 태그의 초안인지 본다.
+          release="$(gh api "$api/$id")"
+          held="$(jq --raw-output '"\(.draft) \(.tag_name)"' <<< "$release")"
+          [ "$held" = "true $version" ]
+          upload="$(jq --raw-output '.upload_url' <<< "$release")"
+          upload="${upload%%\{*}"
+          case "$upload" in
+            https://*"/releases/$id/assets") ;;
+            *)
+              echo "첨부를 올릴 주소가 붙든 Release 의 것이 아니다: $upload" >&2
+              exit 1 ;;
+          esac
+          # 같은 이름의 첨부가 있으면 올리기가 거절된다. 이전 실행이 올리다 만 것이므로 그 첨부만 지운다. 첨부의 id 는 붙든 초안의 목록에서 얻는다.
+          gh api --paginate "$api/$id/assets?per_page=100" | jq --raw-output '.[] | "\(.id) \(.name)"' > "$RUNNER_TEMP/draft.before"
+          for file in bin/* "$RUNNER_TEMP/SHA256SUMS"; do
+            name="${file##*/}"
+            while read -r asset_id asset_name; do
+              if [ "$asset_name" = "$name" ]; then
+                gh api --method DELETE "$api/assets/$asset_id" > /dev/null
+              fi
+            done < "$RUNNER_TEMP/draft.before"
+            # 이름은 앞 단계가 확인한 여덟 파일과 SHA256SUMS 뿐이라 주소에 그대로 붙인다.
+            gh api --method POST "$upload?name=$name" -H "Content-Type: application/octet-stream" --input "$file" > /dev/null
+          done
           # 붙든 초안이 아직 이 태그의 초안이고, 그 안에 든 것이 방금 올린 아홉 파일과 정확히 같을 때만 공개한다.
           # 이전 작업이 남긴 다른 첨부가 있으면 무엇인지 모르므로 지우지 않고 멈춘다. 사람이 초안을 보고 지운 뒤 publish 를 다시 돌린다.
           held="$(gh api "$api/$id" | jq --raw-output '"\(.draft) \(.tag_name)"')"
