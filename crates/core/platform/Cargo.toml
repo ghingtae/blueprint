@@ -11,7 +11,12 @@ caseless.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+winapi-util.workspace = true
+
 [dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]

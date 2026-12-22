@@ -7,6 +7,8 @@
 //! Python 판과 다른 곳은 하나다. Python 판이 삼키던 파일시스템 오류(권한, 그 밖의 I/O)를 돌려준다. 부르는 쪽이 호출을 막는다.
 //! "없다"와 순환은 Python 판처럼 다룬다.
 
+#[cfg(any(windows, test))]
+mod nt;
 #[cfg(unix)]
 mod posix;
 
@@ -66,9 +68,14 @@ fn resolve(path: &Path) -> Result<PathBuf, FsError> {
     posix::realpath(path)
 }
 
+/// `Path.resolve()` 는 pathlib 이 다듬은 글을 `ntpath.realpath` 에 넘긴다. 다듬는 일(구분자, 빈 조각, 점)은 `realpath` 가 다시 한다.
 #[cfg(windows)]
 fn resolve(path: &Path) -> Result<PathBuf, FsError> {
-    final_path(path)
+    let Some(text) = path.to_str() else {
+        let not_text = std::io::Error::new(std::io::ErrorKind::InvalidData, "유니코드로 옮길 수 없는 경로다");
+        return Err(FsError::new(path, not_text));
+    };
+    nt::realpath(&nt::Windows, text).map(PathBuf::from)
 }
 
 /// archcheck.py 의 `disk_name`. 폴더에 그대로 적혀 있지 않은 이름은, 닮은 이름 가운데 같은 파일을 여는 첫 이름으로 바꾼다.
@@ -108,65 +115,27 @@ fn same_target(one: &Path, other: &Path) -> Result<Option<bool>, FsError> {
     Ok(Some((one.dev(), one.ino()) == (other.dev(), other.ino())))
 }
 
-/// Windows 에는 표준 라이브러리로 파일 번호를 얻을 길이 없어 운영체제가 답한 최종 경로를 견준다.
+/// Windows 의 `os.path.samefile` 도 볼륨 일련번호와 파일 번호를 견준다. 운영체제가 답한 최종 경로는 견주지 않는다.
+/// 한 파일의 하드 링크 둘은 최종 경로가 서로 다르다(28차 리뷰 3번).
+/// 읽기 권한 없이 연다(`os.stat` 과 같다). 남이 잠근 파일과 읽을 수 없는 파일도 신원은 알 수 있다.
 #[cfg(windows)]
 fn same_target(one: &Path, other: &Path) -> Result<Option<bool>, FsError> {
-    let followed = |path: &Path| match fs::canonicalize(path) {
-        Ok(found) => Ok(Some(found)),
-        Err(e) if is_absent(&e) => Ok(None),
-        Err(e) => Err(FsError::new(path, e)),
+    use std::os::windows::fs::OpenOptionsExt;
+
+    /// `FILE_FLAG_BACKUP_SEMANTICS`. 폴더도 연다.
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    /// `ERROR_CANT_RESOLVE_FILENAME`. 링크가 순환한다.
+    const CANT_RESOLVE_FILENAME: i32 = 1921;
+    let identity = |path: &Path| {
+        let opened = fs::OpenOptions::new().access_mode(0).custom_flags(BACKUP_SEMANTICS).open(path);
+        match opened.and_then(|file| winapi_util::file::information(&file)) {
+            Ok(found) => Ok(Some((found.volume_serial_number(), found.file_index()))),
+            Err(e) if is_absent(&e) || e.raw_os_error() == Some(CANT_RESOLVE_FILENAME) => Ok(None),
+            Err(e) => Err(FsError::new(path, e)),
+        }
     };
-    let (Some(one), Some(other)) = (followed(one)?, followed(other)?) else {
+    let (Some(one), Some(other)) = (identity(one)?, identity(other)?) else {
         return Ok(None);
     };
     Ok(Some(one == other))
-}
-
-/// Windows 에서 Python 의 `Path.resolve()` 가 내는 경로. 있는 데까지는 운영체제가 답한 최종 경로(긴 이름, 폴더에 적힌 대소문자)고,
-/// 없는 꼬리는 요청한 글자 그대로다. 대상 없는 링크는 운영체제가 답하지 못해 Python 판처럼 링크를 직접 따라간다.
-#[cfg(windows)]
-fn final_path(path: &Path) -> Result<PathBuf, FsError> {
-    let mut head = crate::resolve::typed(path)?;
-    let mut tail = Vec::new();
-    loop {
-        match fs::canonicalize(&head) {
-            Ok(found) => {
-                head = unprefixed(found);
-                break;
-            }
-            Err(e) if is_absent(&e) => {}
-            Err(e) => return Err(FsError::new(&head, e)),
-        }
-        match fs::symlink_metadata(&head) {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                head = crate::resolve::real_path(&head)?;
-                break;
-            }
-            Ok(_) => {}
-            Err(e) if is_absent(&e) => {}
-            Err(e) => return Err(FsError::new(&head, e)),
-        }
-        let (Some(parent), Some(name)) = (head.parent().map(Path::to_path_buf), head.file_name().map(OsStr::to_owned)) else {
-            break;
-        };
-        tail.push(name);
-        head = parent;
-    }
-    head.extend(tail.into_iter().rev());
-    Ok(head)
-}
-
-/// `canonicalize` 가 붙인 `\\?\` 를 뗀다. Python 판도 뗀다.
-#[cfg(windows)]
-fn unprefixed(path: PathBuf) -> PathBuf {
-    let Some(text) = path.to_str() else {
-        return path;
-    };
-    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-        PathBuf::from(format!(r"\\{rest}"))
-    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
-        PathBuf::from(rest)
-    } else {
-        path
-    }
 }

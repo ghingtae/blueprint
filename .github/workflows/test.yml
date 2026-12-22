@@ -96,6 +96,9 @@ jobs:
         run: python3 Parity/diff_cli.py --min-scenarios 240
       - name: 3층. 무작위 Bash 명령과 문자 범위 패턴에서 Python guard 가 막는 것을 Rust guard 도 막는가
         run: python3 Parity/fuzz_guard.py
+      # Rust 판이 옮긴 ntpath 는 이 기록과 맞춘다(cargo test). 기록이 이 CPython 의 ntpath 가 내는 것과 같은지는 여기서 본다.
+      - name: 3층. Windows 경로 풀이의 기록이 지금의 CPython 과 같은가
+        run: python3 Parity/gen_ntpath_cases.py --check
       # expected_diffs.toml 에 승인하지 않은 예외가 남아 있으면 실패한다. 건너뛰는 옵션은 없다. approved 는 형식만 본다.
       # 누가 승인할 수 있는지는 이 워크플로가 아니라 브랜치 보호(Require review from Code Owners)와 .github/CODEOWNERS 가 정한다(설계 9.3절).
       - name: 3층. 미승인 예외 수(사용자가 승인하기 전까지 실패가 정상이다)

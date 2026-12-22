@@ -50,6 +50,8 @@ scaffold-infrastructure = { path = "crates/scaffold/infrastructure" }
 toml = "1.2"
 regex = "1.13"
 thiserror = "2"
+# Windows 에서 파일의 신원(볼륨 일련번호와 파일 번호)을 unsafe 없이 얻는다. Python 의 os.path.samefile 과 같은 판정이다.
+winapi-util = "0.1"
 unicode-normalization = "0.1"
 caseless = "0.2"
 lexopt = "0.3"
