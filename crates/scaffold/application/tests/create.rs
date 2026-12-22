@@ -49,7 +49,7 @@ impl ServiceFilesPort for Shelf {
             return Err(CreateFailure {
                 cause: "디스크 가득 참".to_owned(),
                 placed: Vec::new(),
-                staging_left: None,
+                partial: None,
             });
         }
         for file in files {

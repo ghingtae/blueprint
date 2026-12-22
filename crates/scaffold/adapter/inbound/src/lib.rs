@@ -43,12 +43,16 @@ pub fn new_service(args: Vec<OsString>, usecase: &CreateService<'_>, out: &mut d
                     let placed: Vec<String> = failure.placed.iter().map(|path| path.display().to_string()).collect();
                     writeln!(
                         err,
-                        "new_service: 이미 제자리에 놓아 남긴 것(같은 입력으로 다시 돌리면 나머지만 만든다): {}",
+                        "new_service: 이미 만들어 남긴 것(같은 입력으로 다시 돌리면 나머지만 만든다): {}",
                         placed.join(", ")
                     )?;
                 }
-                if let Some(staging) = &failure.staging_left {
-                    writeln!(err, "new_service: 지우지 못한 임시 폴더: {staging}")?;
+                if let Some(partial) = &failure.partial {
+                    writeln!(
+                        err,
+                        "new_service: 쓰다가 실패해 덜 찬 채 남은 파일(지운 뒤에 다시 돌린다): {}",
+                        partial.display()
+                    )?;
                 }
             }
             return Ok(FAILED);

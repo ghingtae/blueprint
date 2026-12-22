@@ -78,7 +78,7 @@ fn a_file_with_other_content_or_a_folder_in_the_way_is_different() -> Check {
     Ok(())
 }
 
-/// `.github` 자리에 파일이 있으면 그 아래에 만들지 못한다. 제자리에는 아무것도 놓지 않고 임시 폴더도 남기지 않는다.
+/// `.github` 자리에 파일이 있으면 그 아래에 만들지 못한다. 만들기 전에 알 수 있어 아무것도 만들지 않는다.
 #[test]
 fn a_failure_before_anything_is_placed_leaves_the_folder_as_it_was() -> Check {
     let (tmp, plan) = (tempfile::tempdir()?, planned()?);
@@ -86,7 +86,7 @@ fn a_failure_before_anything_is_placed_leaves_the_folder_as_it_was() -> Check {
     let all: Vec<_> = plan.files().iter().collect();
     let failure = DiskFiles.create(tmp.path(), &all).expect_err("만들지 못해야 한다");
     assert!(failure.cause.contains("arch.yml"), "{}", failure.cause);
-    assert!(failure.placed.is_empty() && failure.staging_left.is_none(), "{failure:?}");
+    assert!(failure.placed.is_empty() && failure.partial.is_none(), "{failure:?}");
     assert_eq!(vec![".github"], everything_under(tmp.path())?);
     Ok(())
 }
@@ -104,9 +104,9 @@ const ALL_FIVE: [&str; 10] = [
     "archcheck.toml",
 ];
 
-/// 만들 폴더와 그 위의 폴더가 아직 없으면 폴더째로 한 번에 놓는다. 옆에 임시 폴더가 남지 않는다.
+/// 만들 폴더와 그 위의 폴더가 아직 없으면 위에서부터 만든다. 옆에 다른 것이 남지 않는다.
 #[test]
-fn a_folder_that_does_not_exist_yet_appears_whole() -> Check {
+fn a_folder_that_does_not_exist_yet_is_made_with_the_folders_above_it() -> Check {
     let (tmp, plan) = (tempfile::tempdir()?, planned()?);
     let repo = tmp.path().join("team").join("repo");
     let all: Vec<_> = plan.files().iter().collect();
@@ -137,7 +137,7 @@ fn files_are_added_next_to_what_the_folder_already_holds() -> Check {
     Ok(())
 }
 
-/// 만들 것이 없으면(같은 입력으로 다시 돌렸다) 임시 폴더도 만들지 않는다. 쓸 수 없는 폴더에서도 성공한다.
+/// 만들 것이 없으면(같은 입력으로 다시 돌렸다) 아무것도 건드리지 않는다. 쓸 수 없는 폴더에서도 성공한다.
 #[test]
 fn nothing_to_create_touches_nothing() -> Check {
     let tmp = tempfile::tempdir()?;
@@ -245,15 +245,14 @@ mod on_unix {
             let failure = DiskFiles.create(tmp.path(), &all).expect_err("링크를 거쳐 만들면 안 된다");
             assert!(failure.cause.contains("심볼릭 링크"), "{linked}: {}", failure.cause);
             assert!(everything_under(outside.path())?.is_empty(), "{linked}: 레포 밖에 만든 것이 있다");
-            assert_eq!(vec![linked.to_owned()], everything_under(tmp.path())?, "제자리에 놓은 것이 없다");
+            assert_eq!(vec![linked.to_owned()], everything_under(tmp.path())?, "만든 것이 없다");
         }
         Ok(())
     }
 
-    /// 쓸 수 없는 폴더에 놓을 것이 있으면 제자리에 아무것도 놓기 전에 실패한다. 임시 폴더를 그 폴더에 만들기 때문이다.
-    /// 다시 돌리면 전부 만든다.
+    /// 쓸 수 없는 폴더는 만들어 봐야 안다. 그 앞에 만든 것은 남기고 알린다. 권한을 고치고 나머지만 다시 만들면 끝난다.
     #[test]
-    fn a_folder_that_cannot_be_written_fails_before_anything_is_placed() -> Check {
+    fn a_folder_that_cannot_be_written_keeps_what_was_made_before_it() -> Check {
         let (tmp, plan) = (tempfile::tempdir()?, planned()?);
         let locked = tmp.path().join(".claude");
         fs::create_dir(&locked)?;
@@ -262,19 +261,29 @@ mod on_unix {
             return Ok(()); // root 로 돌면 권한 검사가 없다
         }
         let all: Vec<_> = plan.files().iter().collect();
-        let failure = DiskFiles.create(tmp.path(), &all).expect_err("잠긴 폴더에는 놓지 못한다");
+        let failure = DiskFiles.create(tmp.path(), &all).expect_err("잠긴 폴더에는 만들지 못한다");
         assert!(failure.cause.contains("settings.json"), "{}", failure.cause);
-        assert!(failure.placed.is_empty() && failure.staging_left.is_none(), "{failure:?}");
-        assert_eq!(vec![".claude"], everything_under(tmp.path())?, "놓은 것도 임시 폴더도 없다");
+        assert!(!failure.placed.is_empty() && failure.partial.is_none(), "{failure:?}");
+        let made = everything_under(tmp.path())?;
+        for placed in &failure.placed {
+            assert!(placed.exists(), "{}", placed.display());
+        }
+        assert!(!made.contains(&".claude/settings.json".to_owned()), "{made:?}");
 
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
-        assert_eq!(5, DiskFiles.create(tmp.path(), &all).map_err(|e| e.cause)?.len());
+        let mut rest = Vec::new();
+        for file in &all {
+            match DiskFiles.existing(tmp.path(), file)? {
+                Existing::Missing => rest.push(*file),
+                found => assert_eq!(Existing::Same, found, "{}", file.path),
+            }
+        }
+        DiskFiles.create(tmp.path(), &rest).map_err(|e| e.cause)?;
         assert_eq!(ALL_FIVE.to_vec(), everything_under(tmp.path())?);
         Ok(())
     }
 
-    /// 26차 리뷰 8번. 임시 폴더는 놓을 자리마다 그 폴더 안에 만든다. 레포 루트에 만들면 루트에 쓸 수 없거나
-    /// 하위 폴더가 다른 파일시스템일 때 하위 폴더에 더할 파일을 다시 돌려도 놓지 못한다.
+    /// 26차 리뷰 8번. 하위 폴더에 더할 파일은 레포 루트에 쓸 수 없어도 만든다. 루트에는 아무것도 만들지 않는다.
     #[test]
     fn a_file_is_added_to_a_folder_under_a_root_that_cannot_be_written() -> Check {
         let (tmp, plan) = (tempfile::tempdir()?, planned()?);
@@ -299,8 +308,7 @@ mod on_unix {
         Ok(())
     }
 
-    /// 26차 리뷰 6번. 이미 있는 폴더가 새 파일에 물려주는 것(그룹, 기본 ACL)은 그 폴더에 바로 만든 파일과 같아야 한다.
-    /// 레포 루트의 임시 폴더에 만들어 옮기면 루트가 물려주는 것이 붙는다. 여기서는 그룹으로 본다.
+    /// 26차 리뷰 6번. 이미 있는 폴더가 새 파일에 물려주는 것(그룹, ACL)은 그 폴더에 바로 만든 파일과 같아야 한다. 여기서는 그룹으로 본다.
     #[test]
     fn a_file_in_an_existing_folder_inherits_what_that_folder_gives() -> Check {
         use std::os::unix::fs::MetadataExt;
@@ -308,13 +316,20 @@ mod on_unix {
         let (tmp, plan) = (tempfile::tempdir()?, planned()?);
         let folder = tmp.path().join(".claude");
         fs::create_dir(&folder)?;
+        // 27차 리뷰 9번. `id` 가 실패했거나 읽을 수 없는 것을 낸 것은 "속한 그룹이 하나뿐"이 아니다.
         let mine = Command::new("id").arg("-G").output()?;
-        let root_group = fs::metadata(tmp.path())?.gid();
-        let other = String::from_utf8(mine.stdout)?
+        if !mine.status.success() {
+            return Err(format!("id -G 가 실패했다({}): {}", mine.status, String::from_utf8_lossy(&mine.stderr)).into());
+        }
+        let groups = String::from_utf8(mine.stdout)?
             .split_whitespace()
-            .filter_map(|gid| gid.parse::<u32>().ok())
-            .find(|gid| *gid != root_group);
-        let Some(other) = other else {
+            .map(str::parse::<u32>)
+            .collect::<Result<Vec<_>, _>>()?;
+        if groups.is_empty() {
+            return Err("id -G 가 그룹을 하나도 내지 않았다".into());
+        }
+        let root_group = fs::metadata(tmp.path())?.gid();
+        let Some(other) = groups.into_iter().find(|gid| *gid != root_group) else {
             return Ok(()); // 속한 그룹이 하나뿐이다
         };
         std::os::unix::fs::chown(&folder, None, Some(other))?;
@@ -330,7 +345,36 @@ mod on_unix {
         Ok(())
     }
 
-    /// 놓인 폴더와 파일의 권한은 임시 폴더의 것(0700)이 아니라 평소 만들 때의 것이다.
+    /// 27차 리뷰 4번. 폴더가 바로 아래의 파일에만 물려주는 ACL 은 그 폴더에 바로 만든 파일에만 붙는다.
+    /// 하위 폴더에서 만들어 옮긴 파일에는 붙지 않는다(이 장비에서 `chmod +a ... file_inherit` 로 확인했다). Windows 의 한 세대 상속도 같다.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_gets_the_acl_its_folder_gives_only_to_its_own_files() -> Check {
+        let (tmp, plan) = (tempfile::tempdir()?, planned()?);
+        let granted = Command::new("chmod")
+            .args(["+a", "everyone deny chown,file_inherit"])
+            .arg(tmp.path())
+            .output()?;
+        if !granted.status.success() {
+            return Err(format!("chmod +a 가 실패했다: {}", String::from_utf8_lossy(&granted.stderr)).into());
+        }
+        fs::write(tmp.path().join("plain"), "")?;
+        let all: Vec<_> = plan.files().iter().collect();
+        DiskFiles.create(tmp.path(), &all).map_err(|e| e.cause)?;
+        let acl = |name: &str| -> Result<String, Box<dyn Error>> {
+            let listed = Command::new("ls").arg("-le").arg(tmp.path().join(name)).output()?;
+            if !listed.status.success() {
+                return Err(format!("ls -le 가 실패했다: {}", String::from_utf8_lossy(&listed.stderr)).into());
+            }
+            Ok(String::from_utf8(listed.stdout)?.lines().skip(1).collect::<Vec<_>>().join("\n"))
+        };
+        assert!(acl("plain")?.contains("inherited deny chown"), "폴더가 ACL 을 물려주지 않는 장비다");
+        assert_eq!(acl("plain")?, acl("CLAUDE.md")?);
+        assert_eq!(acl("plain")?, acl("archcheck.toml")?);
+        Ok(())
+    }
+
+    /// 만든 폴더와 파일의 권한은 평소 만들 때의 것이다.
     #[test]
     fn what_is_placed_has_ordinary_permissions() -> Check {
         let (tmp, plan) = (tempfile::tempdir()?, planned()?);

@@ -185,7 +185,7 @@ fn text_that_is_not_utf8_leaves_nothing_behind() -> Check {
     Ok(())
 }
 
-/// `.github` 자리에 파일이 있으면 설정과 안내 문서를 만든 뒤에 워크플로 폴더를 만들지 못한다.
+/// `.github` 자리에 파일이 있으면 워크플로 폴더를 만들지 못한다. 만들기 전에 알 수 있어 아무것도 만들지 않는다.
 #[test]
 fn a_file_that_fails_midway_leaves_nothing_behind() -> Check {
     let tmp = tempfile::tempdir()?;
