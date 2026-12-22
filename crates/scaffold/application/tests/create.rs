@@ -20,6 +20,7 @@ impl TemplatePort for FixedTemplates {
         Ok(Templates {
             workflow: format!("{org}@{harness_ref}"),
             settings: "{}".to_owned(),
+            folder_names: String::new(),
         })
     }
 }

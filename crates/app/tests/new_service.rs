@@ -64,7 +64,14 @@ fn a_new_repo_passes_the_structure_check_before_any_code_exists() -> Check {
         "권한 파일은 사람이 옵션을 줄 때만 만든다"
     );
     assert!(fs::read_to_string(tmp.path().join(".github/workflows/arch.yml"))?.contains("uses: acme/blueprint/"));
-    assert!(fs::read_to_string(tmp.path().join("CLAUDE.md"))?.contains("`ordering`: 주문"));
+    let guide = fs::read_to_string(tmp.path().join("CLAUDE.md"))?;
+    assert!(guide.contains("`ordering`: 주문"));
+    let template = fs::read_to_string(common::repo().join("templates/CLAUDE.md"))?;
+    let rule = template
+        .split_once("## 폴더 이름\n")
+        .and_then(|(_, rest)| rest.split_once("\n\n## "))
+        .map(|(rule, _)| format!("\n\n## 폴더 이름\n{rule}\n\n## 명령\n"));
+    assert!(rule.is_some_and(|rule| guide.contains(&rule)), "{guide}");
     let shown = stdout(&output);
     let made = format!("만듦 {}", tmp.path().join("archcheck.toml").display());
     assert!(shown.starts_with(&made), "{shown}");

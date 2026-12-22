@@ -139,6 +139,8 @@ pub struct Templates {
     pub workflow: String,
     /// `.claude/settings.json`.
     pub settings: String,
+    /// CLAUDE.md 에 넣을 `## 폴더 이름` 절. `templates/CLAUDE.md` 의 그 절이다.
+    pub folder_names: String,
 }
 
 /// 레포 기준 상대 경로, `/` 구분.
@@ -186,7 +188,7 @@ pub fn plan(service: &NewService, templates: &Templates) -> FilePlan {
     };
     let mut files = vec![
         file(CONFIG_NAME.to_owned(), service.config_text()),
-        file("CLAUDE.md".to_owned(), render::guide(service)),
+        file("CLAUDE.md".to_owned(), render::guide(service, &templates.folder_names)),
         file(".github/workflows/arch.yml".to_owned(), templates.workflow.clone()),
         file(format!("{}/.gitkeep", service.root), String::new()),
     ];
@@ -229,4 +231,12 @@ pub fn template_harness_ref(workflow_template: &str) -> Option<&str> {
         .lines()
         .find_map(|line| line.trim().strip_prefix("harness_ref:"))?;
     Some(value.trim()).filter(|value| !value.is_empty())
+}
+
+/// 템플릿 CLAUDE.md 의 `## 폴더 이름` 절. 제목 줄부터 다음 `## ` 제목 앞까지이고 끝의 빈 줄은 뺀다.
+pub fn template_folder_names(claude_template: &str) -> Option<&str> {
+    let start = claude_template.find("\n## 폴더 이름\n")? + 1;
+    let section = &claude_template[start..];
+    let end = section.find("\n## ").unwrap_or(section.len());
+    Some(section[..end].trim_end())
 }

@@ -19,7 +19,11 @@ class NewServiceTest(unittest.TestCase):
                 self.assertTrue((Path(d) / rel).is_file(), rel)
             self.assertFalse((Path(d) / ".claude/settings.json").exists(), "권한 파일은 사람이 옵션을 줄 때만 만든다")
             self.assertIn("uses: acme/blueprint/", (Path(d) / ".github/workflows/arch.yml").read_text())
-            self.assertIn("`ordering`: 주문", (Path(d) / "CLAUDE.md").read_text())
+            guide = (Path(d) / "CLAUDE.md").read_text(encoding="utf-8")
+            self.assertIn("`ordering`: 주문", guide)
+            template = (HARNESS / "templates" / "CLAUDE.md").read_text(encoding="utf-8")
+            rule = template.split("## 폴더 이름\n", 1)[1].split("\n\n## ", 1)[0]
+            self.assertIn(f"\n\n## 폴더 이름\n{rule}\n\n## 명령\n", guide)
 
     def test_writes_claude_settings_only_when_asked(self):
         import json

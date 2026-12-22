@@ -23,6 +23,7 @@ fn templates() -> Templates {
     Templates {
         workflow: "workflow".to_owned(),
         settings: "settings".to_owned(),
+        folder_names: "## 폴더 이름\n\n- 규칙".to_owned(),
     }
 }
 
@@ -64,7 +65,9 @@ fn the_guide_lists_contexts_and_the_commands_of_the_language() -> Result<(), Box
         "{guide}"
     );
     assert!(guide.contains("소스 루트는 `src` 다."));
-    assert!(guide.contains("\n- `ordering`: 주문\n- `report`\n\n## 명령\n\n- 빌드: `npm run build`\n- 테스트: `npm test`\n"));
+    assert!(guide.contains(
+        "\n- `ordering`: 주문\n- `report`\n\n## 폴더 이름\n\n- 규칙\n\n## 명령\n\n- 빌드: `npm run build`\n- 테스트: `npm test`\n"
+    ));
     Ok(())
 }
 

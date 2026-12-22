@@ -75,8 +75,8 @@ pub(crate) fn config(service: &NewService) -> String {
     lines.join("\n") + "\n"
 }
 
-/// 레포의 CLAUDE.md.
-pub(crate) fn guide(service: &NewService) -> String {
+/// 레포의 CLAUDE.md. `folder_names` 는 템플릿의 `## 폴더 이름` 절이다.
+pub(crate) fn guide(service: &NewService, folder_names: &str) -> String {
     let (build, test) = commands(service.lang);
     let contexts: Vec<String> = service
         .contexts
@@ -102,6 +102,8 @@ pub(crate) fn guide(service: &NewService) -> String {
 소스 루트는 `{root}` 다. 컨텍스트를 더하면 `archcheck.toml` 에도 더한다.
 
 {contexts}
+
+{folder_names}
 
 ## 명령
 

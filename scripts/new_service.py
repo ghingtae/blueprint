@@ -48,6 +48,14 @@ def render_config(a: argparse.Namespace, contexts: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def folder_names() -> str:
+    """templates/CLAUDE.md 의 `## 폴더 이름` 절. 제목 줄부터 다음 `## ` 제목 앞까지이고 끝의 빈 줄은 뺀다."""
+    text = (HARNESS / "templates" / "CLAUDE.md").read_text(encoding="utf-8")
+    start = text.index("\n## 폴더 이름\n") + 1
+    end = text.find("\n## ", start)
+    return text[start : end if end != -1 else len(text)].rstrip()
+
+
 def render_claude(a: argparse.Namespace, contexts: list[tuple[str, str]]) -> str:
     build, test = COMMANDS[a.lang]
     ctx_lines = "\n".join(f"- `{name}`: {desc}" if desc else f"- `{name}`" for name, desc in contexts)
@@ -63,6 +71,8 @@ def render_claude(a: argparse.Namespace, contexts: list[tuple[str, str]]) -> str
 소스 루트는 `{a.root}` 다. 컨텍스트를 더하면 `archcheck.toml` 에도 더한다.
 
 {ctx_lines}
+
+{folder_names()}
 
 ## 명령
 

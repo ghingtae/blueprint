@@ -5,12 +5,13 @@ mod files;
 use std::path::{Path, PathBuf};
 
 use scaffold_application::port::{CreateFailure, ServiceFilesPort, TemplatePort};
-use scaffold_domain::{Existing, PlannedFile, Templates, template_harness_ref};
+use scaffold_domain::{Existing, PlannedFile, Templates, template_folder_names, template_harness_ref};
 use serde_json::Value;
 
 /// 플러그인의 `templates/` 가 원본이다. 빌드할 때 실행 파일에 넣는다.
 const WORKFLOW: &str = include_str!("../../../../../templates/arch.yml");
 const SETTINGS: &str = include_str!("../../../../../templates/settings.json");
+const GUIDE: &str = include_str!("../../../../../templates/CLAUDE.md");
 const ORG_PLACEHOLDER: &str = "<조직>";
 
 /// 실행 파일에 든 템플릿.
@@ -28,6 +29,9 @@ impl TemplatePort for EmbeddedTemplates {
         Ok(Templates {
             workflow: WORKFLOW.replace(ORG_PLACEHOLDER, org).replace(&template_ref, harness_ref),
             settings: settings(org, harness_ref)?,
+            folder_names: template_folder_names(GUIDE)
+                .ok_or("templates/CLAUDE.md 에 ## 폴더 이름 절이 없다")?
+                .to_owned(),
         })
     }
 }
