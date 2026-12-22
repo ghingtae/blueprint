@@ -112,23 +112,35 @@ claude plugin install bcode@blueprint --scope project
 
 ## 업데이트
 
-**저절로.** 마켓플레이스를 `stable` 로 등록하고 자동 업데이트를 켰다면 할 일이 없습니다. 세션에서 첫 메시지를 보낸 뒤 10분 안에 새 버전을 받고, 다음에 Claude Code 를 켤 때 적용합니다. 바로 적용하려면 `/reload-plugins` 를 입력합니다.
+**저절로.** 마켓플레이스를 `stable` 로 등록하고 자동 업데이트를 켰다면 할 일이 없습니다. 대화형 세션에서 첫 메시지를 보내면 최대 10분을 무작위로 기다린 뒤 새 버전을 받기 시작하고, 다음에 Claude Code 를 켤 때 적용합니다. 바로 적용하려면 `/reload-plugins` 를 입력합니다. 환경 변수 `DISABLE_UPDATES`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` 가운데 하나를 켰다면 자동으로 받지 않습니다.
 
-**직접.** 지금 바로 받으려면 터미널에서 실행하고 Claude Code 를 다시 시작합니다.
+**직접.** 지금 바로 받으려면 터미널에서 실행하고 Claude Code 를 다시 시작합니다. 레포 폴더에 `--scope project` 로 설치했다면 그 폴더에서 `--scope project` 를 붙여 실행합니다.
 
 ```bash
 claude plugin update bcode@blueprint
 ```
 
-**"이미 최신"이라고만 나온다면.** 마켓플레이스를 태그로 등록한 컴퓨터입니다(`ghingtae/blueprint#v0.2.2` 처럼 `#` 뒤에 버전을 붙인 경우). 태그는 새 버전으로 넘어가지 않습니다. 등록을 `stable` 로 한 번만 바꿉니다. 한 줄씩 실행하고, 끝나면 위의 자동 업데이트를 켭니다.
+**태그로 등록했던 컴퓨터는 한 번만 바꿉니다.** v0.2.2 까지의 안내는 `#v0.2.2` 처럼 태그로 등록했습니다. 태그는 새 버전으로 넘어가지 않습니다.
 
-```bash
-claude plugin marketplace remove blueprint --scope user
-claude plugin marketplace add ghingtae/blueprint#stable
-claude plugin install bcode@blueprint
-```
+1. 등록을 확인합니다. `claude plugin marketplace list --json` 에서 `blueprint` 의 `ref` 를 봅니다. `stable` 이면 이미 바뀐 것이니 여기서 멈춥니다. 아니면 `claude plugin list` 에서 bcode 의 `Scope` 를 적어 둡니다.
+2. 서비스 레포의 `.claude/settings.json` 에 `blueprint` 가 있으면 `ref` 를 `stable` 로 바꾸고 `source` 옆에 `"autoUpdate": true` 를 더합니다. 레포마다 한 번이고, 사람이 고쳐 커밋합니다.
+3. 각자 컴퓨터에서 등록을 바꿉니다. 한 줄씩 실행합니다. 첫 줄은 사용자 범위로 설치한 bcode 도 함께 지웁니다.
 
-**새 버전 알림.** 새 버전이 있는데 옛 버전을 쓰고 있으면 세션을 시작할 때 한 줄로 알려 줍니다. 하루에 한 번 GitHub 의 공개 파일을 확인하고, 보내는 정보는 없습니다. 환경 변수 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` 을 켜면 확인하지 않습니다.
+    ```bash
+    claude plugin marketplace remove blueprint --scope user
+    claude plugin marketplace add ghingtae/blueprint#stable
+    ```
+
+4. 1번에서 적어 둔 범위로 다시 설치합니다. 프로젝트 범위는 레포를 받은 폴더마다 실행합니다.
+
+    ```bash
+    claude plugin install bcode@blueprint                   # 사용자 범위
+    claude plugin install bcode@blueprint --scope project   # 프로젝트 범위
+    ```
+
+5. `/plugin` 의 **Marketplaces** 탭에서 `blueprint` 의 자동 업데이트를 켭니다.
+
+**새 버전 알림.** 새 버전이 있는데 옛 버전을 쓰고 있으면 세션을 시작할 때 한 줄로 알려 줍니다. 하루에 한 번 뒤에서 GitHub 의 공개 파일을 확인하고 다음 세션에서 알리므로, 세션 시작이 늦어지지 않습니다. 보내는 정보는 없습니다. 환경 변수 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` 을 켜면 확인하지 않습니다.
 
 **CI 의 검사는 저절로 올라가지 않습니다.** 어제 통과한 코드가 오늘 갑자기 막히지 않게 하기 위해서입니다. 새 버전으로 올릴 때는 `.github/workflows/arch.yml` 의 `uses:` 줄의 태그와 `harness_ref` 를 함께 바꾸는 PR 을 만들고, 검사가 통과하는지 본 뒤 병합합니다. 그 전까지는 로컬과 CI 의 검사기 버전이 다를 수 있습니다.
 

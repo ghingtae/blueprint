@@ -18,7 +18,10 @@ class HelpSkill(unittest.TestCase):
     def test_help_screen_lists_exactly_the_commands_that_exist(self):
         text = (HARNESS / "skills/help/SKILL.md").read_text(encoding="utf-8")
         screen = text.split("## 화면", 1)[1].split("\n## ", 1)[0]
-        self.assertEqual(SKILLS, set(re.findall(r"^\| `/bcode:([a-z-]+)` \|", screen, re.M)))
+        rows = [[c.strip() for c in line.strip("|").split("|")] for line in screen.splitlines() if line.startswith("| `/bcode:")]
+        self.assertEqual(sorted(SKILLS), sorted(row[0].strip("`").removeprefix("/bcode:") for row in rows))
+        for name, does, example in rows:
+            self.assertTrue(does and re.fullmatch(r'".+"', example), f"{name} 에 하는 일과 말하는 예가 있어야 한다")
 
     def test_install_page_names_every_skill(self):
         self.assertEqual(set(), SKILLS - named_in_tables("Docs/harness/install.md"))
