@@ -14,7 +14,7 @@
 
 ## 폴더
 
-Android 프로젝트는 회사와 앱 이름이 앞에 붙어 경로가 깁니다. `com/team/shop/`까지는 Android가 정한 자리이고, 그 아래가 다른 언어의 `src/` 아래와 같습니다.
+Android 프로젝트는 회사와 앱 이름이 앞에 붙어 경로가 깁니다. `com/team/shop/`까지는 Android Studio가 만들어 주는 자리를 그대로 쓰고, 그 아래가 다른 언어의 `src/` 아래와 같습니다.
 
 팀은 domain을 Android가 없는 Gradle 모듈로 뗍니다. 그래서 폴더가 두 덩어리입니다. 먼저 domain 모듈입니다.
 
@@ -50,7 +50,7 @@ app/src/main/java/com/team/shop/
 └── core/                                 공통 기본 타입 (필요할 때 만든다)
 ```
 
-- **`app`이 두 번 나옵니다.** 맨 앞의 `app/`은 Android Studio가 만든 Gradle 모듈 이름입니다. `shop/` 아래의 `app/`이 여러 컨텍스트를 모으는 자리입니다. `MainActivity`를 이 자리로 옮기면 `AndroidManifest.xml`의 이름도 `.app.MainActivity`로 바꿉니다. 바꾸지 않으면 앱이 시작되지 않습니다.
+- **`app`이 두 번 나옵니다.** 맨 앞의 `app/`은 Android Studio가 만든 Gradle 모듈 이름입니다. `shop/` 아래의 `app/`이 여러 컨텍스트를 모으는 자리입니다. `MainActivity`를 이 자리로 옮기면 `AndroidManifest.xml`의 이름도 `.app.MainActivity`로 바꿉니다. 바꾸지 않으면 앱이 시작되지 않습니다. 백엔드를 부르려면 같은 파일에 `<uses-permission android:name="android.permission.INTERNET" />`도 적습니다.
 - **`ui/`, `data/` 폴더를 만들지 않습니다.** Android 공식 가이드의 UI 계층은 adapter/inbound, 데이터 계층은 adapter/outbound에 해당합니다.
 - **`package` 줄의 끝은 폴더와 같아야 합니다.** `ordering/domain/`의 파일은 package가 `ordering.domain`으로 끝나야 합니다. 다르면 bcode가 [A01](../harness/rules.md#a01)로 막습니다. 앞부분 `com.team.shop`이 맞는지는 bcode가 보지 않습니다.
 
