@@ -35,7 +35,7 @@ src/
 ```
 
 - **AI 코드가 모두 domain에 가지는 않습니다.** 무엇을 입력으로 쓰고 점수를 어떻게 해석하는지는 업무 규칙이라 domain입니다. 모델 파일을 읽고 추론을 돌리는 코드는 adapter/outbound입니다.
-- **재학습은 adapter/outbound 안에서 끝납니다.** 입력 특징이 같다면 모델 파일만 바꾸면 됩니다.
+- **재학습은 adapter/outbound 안에서 끝납니다.** 입력 특징과 출력의 상품 순서가 같다면 모델 파일만 바꾸면 됩니다. 상품 순서가 바뀌면 `PRODUCTS`도 함께 바꿉니다.
 - **import는 컨텍스트 이름부터 적습니다.** `from recommendation.domain...`으로 쓰고 `from src...`로 쓰지 않습니다.
 
 ## 코드

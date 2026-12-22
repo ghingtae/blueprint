@@ -102,6 +102,7 @@ import OrderingApplication
 @Observable
 public final class CheckoutViewModel {
     public private(set) var message = ""
+    private var submitting = false
     private let placeOrder: PlaceOrderUseCase
 
     public init(placeOrder: PlaceOrderUseCase) {
@@ -109,6 +110,9 @@ public final class CheckoutViewModel {
     }
 
     func submit(productId: String, quantity: Int) async {
+        guard !submitting else { return }
+        submitting = true
+        defer { submitting = false }
         do {
             let orderId = try await placeOrder.execute(productId: productId, quantity: quantity)
             message = "주문 번호 \(orderId)"

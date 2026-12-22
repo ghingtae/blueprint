@@ -65,6 +65,7 @@ crates/
 #[derive(Debug)]
 pub struct Order {
     id: String,
+    product_id: String,
     quantity: i32,
 }
 
@@ -74,15 +75,19 @@ pub enum OrderError {
 }
 
 impl Order {
-    pub fn place(id: String, quantity: i32) -> Result<Order, OrderError> {
+    pub fn place(id: String, product_id: String, quantity: i32) -> Result<Order, OrderError> {
         if quantity <= 0 {
             return Err(OrderError::InvalidQuantity);
         }
-        Ok(Order { id, quantity })
+        Ok(Order { id, product_id, quantity })
     }
 
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    pub fn product_id(&self) -> &str {
+        &self.product_id
     }
 
     pub fn quantity(&self) -> i32 {
@@ -118,6 +123,7 @@ pub use order_repository::{OrderRepository, SaveError};
 
 ```rust title="crates/ordering/application/src/place_order.rs"
 use ordering_domain::{Order, OrderError, OrderRepository, SaveError};
+use uuid::Uuid;
 
 #[derive(Debug)]
 pub enum PlaceOrderError {
@@ -134,9 +140,11 @@ impl<R: OrderRepository> PlaceOrderUseCase<R> {
         Self { orders }
     }
 
-    pub async fn execute(&self, id: String, quantity: i32) -> Result<(), PlaceOrderError> {
-        let order = Order::place(id, quantity).map_err(PlaceOrderError::Rejected)?;
-        self.orders.save(&order).await.map_err(PlaceOrderError::NotSaved)
+    pub async fn execute(&self, product_id: String, quantity: i32) -> Result<String, PlaceOrderError> {
+        let id = Uuid::new_v4().to_string();
+        let order = Order::place(id, product_id, quantity).map_err(PlaceOrderError::Rejected)?;
+        self.orders.save(&order).await.map_err(PlaceOrderError::NotSaved)?;
+        Ok(order.id().to_string())
     }
 }
 ```
@@ -149,7 +157,7 @@ pub use place_order::{PlaceOrderError, PlaceOrderUseCase};
 
 ### adapter/inbound: 바깥이 먼저 부르는 코드
 
-HTTP 요청을 유스케이스 입력으로 바꾸고, 결과를 상태 코드로 바꿉니다.
+HTTP 요청을 유스케이스 입력으로 바꾸고, 결과를 응답으로 바꿉니다. React, Swift, Kotlin 예제가 보내는 요청(`productId`, `quantity`)과 받는 응답(`orderId`)이 이 모양입니다.
 
 ```rust title="crates/ordering/adapter/inbound/src/lib.rs"
 use std::sync::Arc;
@@ -157,12 +165,19 @@ use std::sync::Arc;
 use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
 use ordering_application::{PlaceOrderError, PlaceOrderUseCase};
 use ordering_domain::OrderRepository;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct PlaceOrderRequest {
-    id: String,
+    product_id: String,
     quantity: i32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlaceOrderResponse {
+    order_id: String,
 }
 
 pub fn routes<R: OrderRepository>(place_order: PlaceOrderUseCase<R>) -> Router {
@@ -174,11 +189,11 @@ pub fn routes<R: OrderRepository>(place_order: PlaceOrderUseCase<R>) -> Router {
 async fn handle<R: OrderRepository>(
     State(place_order): State<Arc<PlaceOrderUseCase<R>>>,
     Json(request): Json<PlaceOrderRequest>,
-) -> StatusCode {
-    match place_order.execute(request.id, request.quantity).await {
-        Ok(()) => StatusCode::CREATED,
-        Err(PlaceOrderError::Rejected(_)) => StatusCode::UNPROCESSABLE_ENTITY,
-        Err(PlaceOrderError::NotSaved(_)) => StatusCode::SERVICE_UNAVAILABLE,
+) -> Result<(StatusCode, Json<PlaceOrderResponse>), StatusCode> {
+    match place_order.execute(request.product_id, request.quantity).await {
+        Ok(order_id) => Ok((StatusCode::CREATED, Json(PlaceOrderResponse { order_id }))),
+        Err(PlaceOrderError::Rejected(_)) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+        Err(PlaceOrderError::NotSaved(_)) => Err(StatusCode::SERVICE_UNAVAILABLE),
     }
 }
 ```
@@ -203,8 +218,9 @@ impl PgOrderRepository {
 
 impl OrderRepository for PgOrderRepository {
     async fn save(&self, order: &Order) -> Result<(), SaveError> {
-        sqlx::query("INSERT INTO orders (id, quantity) VALUES ($1, $2)")
+        sqlx::query("INSERT INTO orders (id, product_id, quantity) VALUES ($1, $2, $3)")
             .bind(order.id())
+            .bind(order.product_id())
             .bind(order.quantity())
             .execute(&self.pool)
             .await
@@ -263,6 +279,7 @@ edition = "2024"
 
 [dependencies]
 ordering-domain = { path = "../domain" }
+uuid = { version = "1", features = ["v4"] }
 ```
 
 ??? note "나머지 Cargo.toml"

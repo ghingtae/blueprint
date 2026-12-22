@@ -88,13 +88,18 @@ import type { PlaceOrder } from "@/ordering/application/placeOrder";
 
 export function useCheckoutViewModel(placeOrder: PlaceOrder) {
   const [message, setMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   async function submit(productId: string, quantity: number) {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       const orderId = await placeOrder({ productId, quantity });
       setMessage(`주문 번호 ${orderId}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "주문하지 못했습니다");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -135,13 +140,14 @@ import type { OrderApiPort } from "@/ordering/application/orderApiPort";
 
 export const httpOrderApi: OrderApiPort = {
   async place(draft) {
-    const response = await fetch("/api/orders", {
+    const response = await fetch("/orders", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(draft),
     });
     if (!response.ok) throw new Error(`주문 요청이 실패했습니다 (${response.status})`);
-    const body: { orderId: string } = await response.json();
+    const body: { orderId?: unknown } = await response.json();
+    if (typeof body.orderId !== "string") throw new Error("응답에 주문 번호가 없습니다");
     return body.orderId;
   },
 };

@@ -16,12 +16,21 @@
 
 Android 프로젝트는 회사와 앱 이름이 앞에 붙어 경로가 깁니다. `com/team/shop/`까지는 Android가 정한 자리이고, 그 아래가 다른 언어의 `src/` 아래와 같습니다.
 
+팀은 domain을 Android가 없는 Gradle 모듈로 뗍니다. 그래서 폴더가 두 덩어리입니다. 먼저 domain 모듈입니다.
+
+```text
+domain/src/main/kotlin/com/team/shop/
+└── ordering/
+    └── domain/
+        ├── OrderDraft.kt                 화면에 필요한 타입과 입력 규칙
+        └── PlaceOrderResult.kt           주문 결과의 종류
+```
+
+나머지는 모두 app 모듈입니다.
+
 ```text
 app/src/main/java/com/team/shop/
 ├── ordering/
-│   ├── domain/
-│   │   ├── OrderDraft.kt                 화면에 필요한 타입과 입력 규칙
-│   │   └── PlaceOrderResult.kt           주문 결과의 종류
 │   ├── application/
 │   │   ├── OrderApiPort.kt               "주문을 보내 달라"는 약속
 │   │   └── PlaceOrderUseCase.kt          주문하기 유스케이스
@@ -43,13 +52,13 @@ app/src/main/java/com/team/shop/
 
 - **`app`이 두 번 나옵니다.** 맨 앞의 `app/`은 Android Studio가 만든 Gradle 모듈 이름입니다. `shop/` 아래의 `app/`이 여러 컨텍스트를 모으는 자리입니다.
 - **`ui/`, `data/` 폴더를 만들지 않습니다.** Android 공식 가이드의 UI 계층은 adapter/inbound, 데이터 계층은 adapter/outbound에 해당합니다.
-- **`package` 줄과 폴더가 같아야 합니다.** 다르면 bcode가 [A01](../harness/rules.md#a01)로 막습니다.
+- **`package` 줄의 끝은 폴더와 같아야 합니다.** `ordering/domain/`의 파일은 package가 `ordering.domain`으로 끝나야 합니다. 다르면 bcode가 [A01](../harness/rules.md#a01)로 막습니다. 앞부분 `com.team.shop`이 맞는지는 bcode가 보지 않습니다.
 
 ## 코드
 
 ### domain: 업무 규칙
 
-```kotlin title="app/src/main/java/com/team/shop/ordering/domain/OrderDraft.kt"
+```kotlin title="domain/src/main/kotlin/com/team/shop/ordering/domain/OrderDraft.kt"
 package com.team.shop.ordering.domain
 
 class OrderDraft private constructor(val productId: String, val quantity: Int) {
@@ -60,7 +69,7 @@ class OrderDraft private constructor(val productId: String, val quantity: Int) {
 }
 ```
 
-```kotlin title="app/src/main/java/com/team/shop/ordering/domain/PlaceOrderResult.kt"
+```kotlin title="domain/src/main/kotlin/com/team/shop/ordering/domain/PlaceOrderResult.kt"
 package com.team.shop.ordering.domain
 
 sealed interface PlaceOrderResult {
@@ -114,14 +123,18 @@ import kotlinx.coroutines.launch
 class CheckoutViewModel(private val placeOrder: PlaceOrderUseCase) : ViewModel() {
     var message by mutableStateOf("")
         private set
+    private var submitting = false
 
     fun submit(productId: String, quantity: Int) {
+        if (submitting) return
+        submitting = true
         viewModelScope.launch {
             message = when (val result = placeOrder.execute(productId, quantity)) {
                 is PlaceOrderResult.Placed -> "주문 번호 ${result.orderId}"
                 PlaceOrderResult.InvalidQuantity -> "수량은 1개 이상이어야 합니다"
                 PlaceOrderResult.Unavailable -> "주문하지 못했습니다"
             }
+            submitting = false
         }
     }
 }
@@ -159,11 +172,12 @@ fun PrimaryButton(label: String, onClick: () -> Unit) {
 
 ### adapter/outbound: 백엔드 호출
 
-통신 오류를 빈 값으로 숨기지 않고 `Unavailable`이라는 결과로 돌려줍니다.
+통신 오류나 잘못된 응답을 빈 값으로 숨기지 않고 `Unavailable`이라는 결과로 돌려줍니다.
 
 ```kotlin title="app/src/main/java/com/team/shop/ordering/adapter/outbound/RetrofitOrderApi.kt"
 package com.team.shop.ordering.adapter.outbound
 
+import com.google.gson.JsonParseException
 import com.team.shop.ordering.application.OrderApiPort
 import com.team.shop.ordering.domain.OrderDraft
 import com.team.shop.ordering.domain.PlaceOrderResult
@@ -174,7 +188,7 @@ import retrofit2.http.POST
 
 data class OrderRequest(val productId: String, val quantity: Int)
 
-data class OrderResponse(val orderId: String)
+data class OrderResponse(val orderId: String?)
 
 interface OrderService {
     @POST("orders")
@@ -185,10 +199,12 @@ class RetrofitOrderApi(private val service: OrderService) : OrderApiPort {
     override suspend fun place(draft: OrderDraft): PlaceOrderResult =
         try {
             val response = service.place(OrderRequest(draft.productId, draft.quantity))
-            PlaceOrderResult.Placed(response.orderId)
+            response.orderId?.let { PlaceOrderResult.Placed(it) } ?: PlaceOrderResult.Unavailable
         } catch (_: IOException) {
             PlaceOrderResult.Unavailable
         } catch (_: HttpException) {
+            PlaceOrderResult.Unavailable
+        } catch (_: JsonParseException) {
             PlaceOrderResult.Unavailable
         }
 }
@@ -246,16 +262,20 @@ class MainActivity : ComponentActivity() {
 
 ## 잘못된 의존을 막는 방법
 
-모듈이 하나면 Kotlin 컴파일러는 계층 사이의 import를 막지 않습니다. bcode가 `import` 줄을 읽어 막습니다. domain에서 `androidx.*`를 import하면 [A08](../harness/rules.md#a08) 위반입니다.
+domain 모듈의 Gradle 설정에는 Android 라이브러리를 적지 않습니다. 그러면 domain에서 `androidx.*`를 import할 때 컴파일이 실패합니다. app 모듈은 domain 모듈을 의존으로 적습니다.
 
-컴파일러도 막게 하려면 domain을 Android가 없는 Gradle 모듈로 뗍니다. 폴더 앞부분만 `domain/src/main/kotlin/com/team/shop/`으로 바뀌고 `ordering/domain/`부터는 같습니다. 이때 `archcheck.toml`에 `[[root]]`를 하나 더 적습니다.
+app 모듈 안의 계층 사이는 컴파일러가 막지 않습니다. bcode가 `import` 줄을 읽어 막습니다. 예를 들어 화면이 `RetrofitOrderApi`를 바로 import하면 [A05](../harness/rules.md#a05) 위반입니다.
 
 ## bcode 설정
 
-`path`에는 회사와 앱 이름까지 적습니다.
+`path`에는 회사와 앱 이름까지 적습니다. 모듈마다 `[[root]]`를 하나씩 둡니다. domain 모듈을 빠뜨리면 bcode는 domain을 검사하지 않습니다.
 
 ```toml title="archcheck.toml"
 contexts = ["ordering"]
+
+[[root]]
+path = "domain/src/main/kotlin/com/team/shop"
+lang = "kotlin"
 
 [[root]]
 path = "app/src/main/java/com/team/shop"

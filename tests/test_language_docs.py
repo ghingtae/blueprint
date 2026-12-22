@@ -15,7 +15,9 @@ import archcheck as ac  # noqa: E402
 LANGUAGES = HARNESS / "Docs" / "languages"
 PAGES = sorted(p for p in LANGUAGES.glob("*.md") if p.name != "index.md")
 TITLED = re.compile(r'^( *)```\w+ title="([^"]+)"\n(.*?)^\1```$', re.M | re.S)
-TREE = re.compile(r"^## 폴더\n.*?^```text\n(.*?)^```$", re.M | re.S)
+FOLDERS = re.compile(r"^## 폴더\n(.*?)^## ", re.M | re.S)
+TREE = re.compile(r"^```text\n(.*?)^```$", re.M | re.S)
+SKILL_ROW = re.compile(r"^\| `(\w+)`.*\| `\.\./\.\./Docs/languages/(\S+)` \|$", re.M)
 BRANCH = re.compile(r"^((?:│   |    )*)(?:├── |└── )(\S+)")
 
 
@@ -24,7 +26,12 @@ def example_files(page: Path) -> dict[str, str]:
 
 
 def tree_files(page: Path) -> set[str]:
-    top, *lines = TREE.search(page.read_text(encoding="utf-8")).group(1).splitlines()
+    folders = FOLDERS.search(page.read_text(encoding="utf-8")).group(1)
+    return {f for tree in TREE.findall(folders) for f in files_in(tree)}
+
+
+def files_in(tree: str) -> set[str]:
+    top, *lines = tree.splitlines()
     parents, files = [top.strip().rstrip("/")], set()
     for line in lines:
         indent, name = BRANCH.match(line).groups()
@@ -44,21 +51,18 @@ def write(files: dict[str, str], top: Path) -> None:
 
 
 class LanguageDocsTest(unittest.TestCase):
-    def test_examples_pass_the_checker(self):
+    def test_every_file_in_the_tree_is_checked_and_passes(self):
         rules = ac.load_rules()
         for page in PAGES:
             with self.subTest(page=page.name), tempfile.TemporaryDirectory() as d:
                 write(example_files(page), Path(d))
                 cfg = ac.load_config(Path(d) / "archcheck.toml")
+                checked = {
+                    p.relative_to(cfg.dir).as_posix() for r in cfg.roots for p in ac.iter_sources(r, cfg.contexts)
+                }
+                self.assertEqual(tree_files(page), checked)
                 self.assertEqual([], [ac.format_violation(v, rules) for v in ac.run(cfg, rules, None)])
                 self.assertIsNone(cfg.tool_error)
-
-    def test_folder_tree_lists_exactly_the_example_files(self):
-        for page in PAGES:
-            with self.subTest(page=page.name):
-                files = example_files(page)
-                root = tomllib.loads(files["archcheck.toml"])["root"][0]["path"]
-                self.assertEqual({f for f in files if f.startswith(f"{root}/")}, tree_files(page))
 
     def test_every_checked_language_has_a_page_the_skill_points_to(self):
         langs = {
@@ -69,8 +73,8 @@ class LanguageDocsTest(unittest.TestCase):
         self.assertEqual(set(ac.EXTENSIONS), set(langs))
         skill = (HARNESS / "skills" / "arch" / "SKILL.md").read_text(encoding="utf-8")
         nav = (HARNESS / "mkdocs.yml").read_text(encoding="utf-8")
+        self.assertEqual(langs, dict(SKILL_ROW.findall(skill)))
         for page in PAGES:
-            self.assertIn(f"../../Docs/languages/{page.name}", skill)
             self.assertIn(f"languages/{page.name}", nav)
 
 
