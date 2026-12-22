@@ -38,7 +38,7 @@ Rust는 계층 폴더와 파일 사이에 `src/`가 하나 더 있습니다. 이
 
 ## 아직 없는 언어
 
-Next.js, Node.js 서버, Java는 아직 이 책과 bcode가 다루지 않습니다. 하나씩 더합니다.
+Next.js, Node.js 서버, Java는 아직 이 책과 bcode가 다루지 않습니다. 쓰는 서비스가 생길 때 더합니다.
 
 Next.js와 Node.js는 같은 층의 말이 아닙니다. Node.js는 JavaScript를 서버에서 실행하는 프로그램이고, Next.js는 주로 그 위에서 도는 React 프레임워크입니다. 폴더 규칙은 프레임워크가 정하므로 페이지를 따로 둡니다.
 
