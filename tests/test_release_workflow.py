@@ -519,3 +519,28 @@ class Retry(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UploadAnswer(unittest.TestCase):
+    """32차 리뷰. 올리기 응답의 id 는 jq 가 받아 주는 비표준 숫자(NaN, Infinity)나 소수가 아닌 양의 정수여야 한다.
+    워크플로의 필터를 그대로 꺼내 응답 꼴마다 돌린다."""
+
+    def test_only_one_attachment_with_a_whole_positive_id_passes(self):
+        jq = shutil.which("jq")
+        self.assertIsNotNone(jq, "워크플로가 gh 의 답을 jq 로 거른다")
+        found = re.search(r"jq --slurp --raw-output --arg name \"\$name\" '([^']+)'", WORKFLOW.read_text(encoding="utf-8"))
+        self.assertIsNotNone(found, "올리기 응답 필터를 찾지 못했다")
+        cases = {
+            '{"id":7,"name":"a"}': "7 a",
+            '{"id":NaN,"name":"a"}': "",
+            '{"id":Infinity,"name":"a"}': "",
+            '{"id":1.5,"name":"a"}': "",
+            '{"id":0,"name":"a"}': "",
+            '{"id":"7","name":"a"}': "",
+            '{"id":7,"name":"b"}': "",
+            '{"id":7,"name":"a"}{"message":"extra"}': "",
+            "": "",
+        }
+        for answer, expected in cases.items():
+            out = subprocess.run([jq, "--slurp", "--raw-output", "--arg", "name", "a", found.group(1)], input=answer, capture_output=True, text=True, check=True)
+            self.assertEqual(expected, out.stdout.strip(), answer)

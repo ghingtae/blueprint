@@ -308,7 +308,7 @@ jobs:
             # 이름은 앞 단계가 확인한 여덟 파일과 SHA256SUMS 뿐이라 주소에 그대로 붙인다.
             still_the_draft || exit 1
             # 올리기 응답은 JSON 값 하나, 방금 올린 그 이름의 첨부여야 한다. 비었거나, 여럿이거나, id 가 없거나, 이름이 다르면 멈춘다(30·31차 리뷰).
-            posted="$(gh api --method POST "$upload?name=$name" -H "Content-Type: application/octet-stream" --input "$file" | jq --slurp --raw-output --arg name "$name" 'if length == 1 and (.[0].id | type) == "number" and .[0].name == $name then "\(.[0].id) \(.[0].name)" else empty end')"
+            posted="$(gh api --method POST "$upload?name=$name" -H "Content-Type: application/octet-stream" --input "$file" | jq --slurp --raw-output --arg name "$name" 'if length == 1 and (.[0].id | type == "number" and (isnan | not) and (isinfinite | not) and . == floor and . > 0) and .[0].name == $name then "\(.[0].id) \(.[0].name)" else empty end')"
             if [ -z "$posted" ]; then
               echo "올리기 응답이 $name 의 첨부가 아니다" >&2
               exit 1
