@@ -368,6 +368,9 @@ class Retry(unittest.TestCase):
             for name in (*Integrity.NAMES, "bcode"):
                 (Path(tmp) / "bin" / name).write_bytes(b"")
             (Path(tmp) / "SHA256SUMS").write_bytes(b"")
+            # 워크플로가 레포의 scripts/upload_answer.py 로 올리기 응답을 판정하므로, 단계를 돌리는 폴더에 같은 자리로 둔다.
+            (Path(tmp) / "scripts").mkdir()
+            shutil.copy(UploadAnswer.SCRIPT, Path(tmp) / "scripts" / "upload_answer.py")
             env = {**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}", "GITHUB_REF_NAME": f"src-{tag}", "GITHUB_SHA": "abc", "RUNNER_TEMP": tmp}
             env["GITHUB_REPOSITORY"] = "owner/repo"
             r = run_step(script_of(body), env, tmp)
@@ -516,31 +519,39 @@ class Retry(unittest.TestCase):
     def test_the_preflight_says_how_to_resume_when_the_tag_is_already_there(self):
         self.assertIn("Re-run failed jobs", job("preflight"))
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
 class UploadAnswer(unittest.TestCase):
-    """32차 리뷰. 올리기 응답의 id 는 jq 가 받아 주는 비표준 숫자(NaN, Infinity)나 소수가 아닌 양의 정수여야 한다.
-    워크플로의 필터를 그대로 꺼내 응답 꼴마다 돌린다."""
+    """32·33차 리뷰. 올리기 응답의 id 는 JSON 정수 표기의 양의 정수여야 한다. jq 는 NaN, Infinity 를 숫자로 받고
+    큰 정수를 소수로 다뤄, 워크플로는 이 판정을 scripts/upload_answer.py 에 맡긴다. 그 스크립트를 응답 꼴마다 돌린다."""
+
+    SCRIPT = WORKFLOW.parent.parent.parent / "scripts" / "upload_answer.py"
+
+    def test_the_workflow_asks_the_script(self):
+        self.assertIn('| python3 scripts/upload_answer.py "$name"', WORKFLOW.read_text(encoding="utf-8"))
 
     def test_only_one_attachment_with_a_whole_positive_id_passes(self):
-        jq = shutil.which("jq")
-        self.assertIsNotNone(jq, "워크플로가 gh 의 답을 jq 로 거른다")
-        found = re.search(r"jq --slurp --raw-output --arg name \"\$name\" '([^']+)'", WORKFLOW.read_text(encoding="utf-8"))
-        self.assertIsNotNone(found, "올리기 응답 필터를 찾지 못했다")
         cases = {
             '{"id":7,"name":"a"}': "7 a",
             '{"id":NaN,"name":"a"}': "",
             '{"id":Infinity,"name":"a"}': "",
+            '{"id":-Infinity,"name":"a"}': "",
             '{"id":1.5,"name":"a"}': "",
+            '{"id":7.0,"name":"a"}': "",
+            '{"id":7e0,"name":"a"}': "",
+            '{"id":9007199254740993.0000001,"name":"a"}': "",
             '{"id":0,"name":"a"}': "",
+            '{"id":-3,"name":"a"}': "",
+            '{"id":true,"name":"a"}': "",
             '{"id":"7","name":"a"}': "",
             '{"id":7,"name":"b"}': "",
+            '[{"id":7,"name":"a"}]': "",
             '{"id":7,"name":"a"}{"message":"extra"}': "",
             "": "",
+            '{"id":9007199254740993,"name":"a"}': "9007199254740993 a",
         }
         for answer, expected in cases.items():
-            out = subprocess.run([jq, "--slurp", "--raw-output", "--arg", "name", "a", found.group(1)], input=answer, capture_output=True, text=True, check=True)
+            out = subprocess.run(["python3", str(self.SCRIPT), "a"], input=answer, capture_output=True, text=True, check=True)
             self.assertEqual(expected, out.stdout.strip(), answer)
+
+
+if __name__ == "__main__":
+    unittest.main()
