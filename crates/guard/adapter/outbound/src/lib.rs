@@ -1,6 +1,6 @@
 //! 도구 호출 전 보호 판정(A09, A10)의 adapter/outbound. 바깥을 부르는 쪽. archcheck.toml 에서 `generated` 만 읽는다.
 
-use core_platform::{DiskFile, read_text};
+use core_platform::Spelling;
 use guard_application::port::{GeneratedPatternsPort, GeneratedRead};
 use toml::{Table, Value};
 
@@ -8,8 +8,8 @@ use toml::{Table, Value};
 pub struct TomlGenerated;
 
 impl GeneratedPatternsPort for TomlGenerated {
-    fn read(&self, config: &DiskFile) -> GeneratedRead {
-        let Ok(text) = read_text(config) else {
+    fn read(&self, config: &Spelling) -> GeneratedRead {
+        let Ok(text) = config.read_text() else {
             return GeneratedRead::Unreadable;
         };
         parse(&text)

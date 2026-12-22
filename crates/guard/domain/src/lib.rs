@@ -15,7 +15,7 @@ pub enum ToolCall {
         dialect: Dialect,
         command: String,
     },
-    /// 심볼릭 링크면 놓인 자리와 가리키는 대상이 따로 든다. 둘 중 하나라도 걸리면 막는다.
+    /// 심볼릭 링크면 놓인 자리와 가리키는 대상이 따로 든다. 걸린 끝마다 한 번 보고한다.
     File {
         access: Access,
         targets: Vec<Target>,
@@ -39,15 +39,12 @@ impl Access {
     }
 }
 
-/// 판정할 파일 하나.
+/// 판정할 파일의 한 끝(놓인 자리, 또는 링크가 가리키는 자리). 그 자리를 가리키는 표기를 모두 담는다.
+/// 표기 하나로 줄이지 않는다. 줄인 표기가 Python 판이 판정하던 표기와 다르면 보호가 풀린다(설계 부록 AA 1, 2번).
+/// 하나라도 걸리면 막고, 처음 걸린 표기로 한 번 보고한다. Python 판의 표기가 먼저 오므로 Python 판이 막던 호출은 같은 글로 막힌다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
-    /// 디스크에 적힌 표기.
-    pub disk: Spelling,
-    /// Python 판이 적던 표기. 디스크 표기와 다를 때만 있다(글자로 닮지 않은 별칭으로 가리켰다).
-    /// 두 표기 가운데 하나라도 걸리면 막는다. 디스크 표기만 보면 Python 판이 막던 별칭이 풀린다.
-    pub legacy: Option<Spelling>,
-    pub generated: Generated,
+    pub spellings: Vec<Spelling>,
 }
 
 /// 파일을 가리키는 표기 하나. 경로는 `/` 구분이다.
@@ -56,13 +53,8 @@ pub struct Spelling {
     /// 설정 폴더 기준. 설정 파일이 없으면 파일 이름.
     pub rel: String,
     pub full: String,
-}
-
-impl Target {
-    /// 디스크 표기가 먼저다.
-    fn spellings(&self) -> impl Iterator<Item = &Spelling> {
-        std::iter::once(&self.disk).chain(&self.legacy)
-    }
+    /// 이 표기의 위에서 찾은 설정의 것. 표기마다 위의 폴더가 다를 수 있다.
+    pub generated: Generated,
 }
 
 /// 이 경로에 걸리는 archcheck.toml 의 `generated`. 읽지 못한 것과 빈 목록을 가른다.
@@ -131,32 +123,27 @@ pub fn judge(call: &ToolCall, protected: &[&str]) -> Vec<Violation> {
         }
         ToolCall::File { access, targets } => targets
             .iter()
-            .filter_map(|target| judge_target(*access, target, protected))
+            .filter_map(|target| target.spellings.iter().find_map(|at| judge_spelling(*access, at, protected)))
             .collect(),
     }
 }
 
-fn judge_target(access: Access, target: &Target, protected: &[&str]) -> Option<Violation> {
-    let hit = |rule, at: &Spelling, detail: &str| Some(Violation::new(rule, ReportPath::new(at.rel.clone()), 0, detail));
-    let is_protected = |at: &&Spelling| any_matches(protected, &at.rel) || any_matches(protected, &at.full);
-    if let Some(at) = target.spellings().find(is_protected) {
-        return hit(RuleId::A10, at, "보호된 파일이다");
+fn judge_spelling(access: Access, at: &Spelling, protected: &[&str]) -> Option<Violation> {
+    let hit = |rule, detail: &str| Some(Violation::new(rule, ReportPath::new(at.rel.clone()), 0, detail));
+    if any_matches(protected, &at.rel) || any_matches(protected, &at.full) {
+        return hit(RuleId::A10, "보호된 파일이다");
     }
     if access == Access::Read {
         return None;
     }
-    match &target.generated {
+    match &at.generated {
         Generated::Unreadable {
             target_is_the_config: false,
         } => hit(
             RuleId::A09,
-            &target.disk,
             "archcheck.toml 을 읽을 수 없어 생성 파일인지 판정할 수 없다. archcheck.toml 을 먼저 고친다",
         ),
-        Generated::Known(patterns) => target
-            .spellings()
-            .find(|at| any_matches(patterns, &at.rel))
-            .and_then(|at| hit(RuleId::A09, at, "스키마에서 생성한 파일이다")),
-        Generated::NoConfig | Generated::Unreadable { .. } => None,
+        Generated::Known(patterns) if any_matches(patterns, &at.rel) => hit(RuleId::A09, "스키마에서 생성한 파일이다"),
+        Generated::NoConfig | Generated::Known(_) | Generated::Unreadable { .. } => None,
     }
 }

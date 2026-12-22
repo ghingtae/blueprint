@@ -7,17 +7,16 @@ fn file(access: Access, rel: &str, generated: Generated) -> ToolCall {
     ToolCall::File {
         access,
         targets: vec![Target {
-            disk: spelled(rel),
-            legacy: None,
-            generated,
+            spellings: vec![spelled(rel, generated)],
         }],
     }
 }
 
-fn spelled(rel: &str) -> Spelling {
+fn spelled(rel: &str, generated: Generated) -> Spelling {
     Spelling {
         rel: rel.to_owned(),
         full: format!("/repo/{rel}"),
+        generated,
     }
 }
 
@@ -54,12 +53,11 @@ fn the_full_path_is_matched_when_the_relative_one_hides_the_folder() {
     let call = ToolCall::File {
         access: Access::Read,
         targets: vec![Target {
-            disk: Spelling {
+            spellings: vec![Spelling {
                 rel: "settings.json".to_owned(),
                 full: "/home/me/.claude/settings.json".to_owned(),
-            },
-            legacy: None,
-            generated: Generated::NoConfig,
+                generated: Generated::NoConfig,
+            }],
         }],
     };
     assert_eq!(vec![RuleId::A10], rules(&call));
@@ -85,9 +83,7 @@ fn an_unreadable_config_blocks_every_edit_but_its_own() {
 #[test]
 fn either_end_of_a_link_blocks() {
     let end = |rel: &str| Target {
-        disk: spelled(rel),
-        legacy: None,
-        generated: Generated::NoConfig,
+        spellings: vec![spelled(rel, Generated::NoConfig)],
     };
     let call = ToolCall::File {
         access: Access::Read,
@@ -98,20 +94,18 @@ fn either_end_of_a_link_blocks() {
     assert_eq!(Some(".env"), found.first().map(|v| v.file.as_str()));
 }
 
-/// 26차 리뷰 3번. Linux 의 VFAT 에서 `certificate.pemdata` 를 8.3 짧은 이름 `CERTIF~1.pem` 으로 읽는다.
-/// Python 판은 요청한 글자의 `.pem` 으로 막았다. 디스크의 긴 이름만 보면 풀린다. 두 표기 가운데 하나라도 걸리면 막는다.
+/// 26차 리뷰 3번, 27차 리뷰 1, 2번. 한 자리를 가리키는 표기가 여럿이면 하나라도 걸릴 때 막는다. 보고는 처음 걸린 표기로 한 번이다.
+/// Linux 의 VFAT 에서 `certificate.pemdata` 를 8.3 짧은 이름 `CERTIF~1.pem` 으로 읽으면 Python 판은 요청한 글자의 `.pem` 으로 막았다.
 #[test]
-fn an_alias_is_judged_by_the_asked_spelling_too() {
-    let aliased = |disk: &str, legacy: &str, generated| ToolCall::File {
+fn a_file_is_blocked_when_any_of_its_spellings_is() {
+    let spelled_as = |rels: &[&str], generated: &Generated| ToolCall::File {
         access: Access::Edit,
         targets: vec![Target {
-            disk: spelled(disk),
-            legacy: Some(spelled(legacy)),
-            generated,
+            spellings: rels.iter().map(|rel| spelled(rel, generated.clone())).collect(),
         }],
     };
     let found = judge(
-        &aliased("certificate.pemdata", "CERTIF~1.pem", Generated::NoConfig),
+        &spelled_as(&["certificate.pemdata", "CERTIF~1.pem"], &Generated::NoConfig),
         PROTECTED_PATHS,
     );
     assert_eq!(
@@ -119,7 +113,7 @@ fn an_alias_is_judged_by_the_asked_spelling_too() {
         found.iter().map(|v| (v.rule, v.file.as_str())).collect::<Vec<_>>()
     );
     let both = judge(
-        &aliased("keystore.properties", "keystore.properties.", Generated::NoConfig),
+        &spelled_as(&["keystore.properties", "keystore.properties."], &Generated::NoConfig),
         PROTECTED_PATHS,
     );
     assert_eq!(
@@ -127,12 +121,48 @@ fn an_alias_is_judged_by_the_asked_spelling_too() {
         both.iter().map(|v| v.file.as_str()).collect::<Vec<_>>(),
         "한 번만 보고한다"
     );
-    let generated = || Generated::Known(vec!["src/gen/*.ts".to_owned()]);
+    let generated = Generated::Known(vec!["src/gen/*.ts".to_owned()]);
     assert_eq!(
         vec![RuleId::A09],
-        rules(&aliased("src/gen/types.tsx", "src/gen/TYPES~1.ts", generated()))
+        rules(&spelled_as(&["src/gen/types.tsx", "src/gen/TYPES~1.ts"], &generated))
     );
-    assert!(rules(&aliased("src/notes.txt", "src/NOTES~1.TXT", generated())).is_empty());
+    assert!(rules(&spelled_as(&["src/notes.txt", "src/NOTES~1.TXT"], &generated)).is_empty());
+    // 27차 리뷰 1번. 폴더는 긴 이름으로 풀리고 파일은 짧은 이름으로 남은 표기가 Python 판이 판정하던 것이다.
+    let short_file = Generated::Known(vec!["generated/*.tom".to_owned()]);
+    let spellings = ["generated/CONFIG~1.TOM", "GENERA~1/CONFIG~1.TOM", "generated/configuration.toml"];
+    assert_eq!(
+        vec!["generated/CONFIG~1.TOM"],
+        judge(&spelled_as(&spellings, &short_file), PROTECTED_PATHS)
+            .iter()
+            .map(|v| v.file.as_str())
+            .collect::<Vec<_>>()
+    );
+}
+
+/// 표기마다 위에서 찾은 설정이 다를 수 있다. 한 표기의 설정이 깨져 있으면 그 표기로 막는다.
+#[test]
+fn each_spelling_is_judged_against_its_own_config() {
+    let call = ToolCall::File {
+        access: Access::Edit,
+        targets: vec![Target {
+            spellings: vec![
+                spelled("src/a.ts", Generated::Known(Vec::new())),
+                spelled(
+                    "link/a.ts",
+                    Generated::Unreadable {
+                        target_is_the_config: false,
+                    },
+                ),
+            ],
+        }],
+    };
+    assert_eq!(
+        vec![(RuleId::A09, "link/a.ts")],
+        judge(&call, PROTECTED_PATHS)
+            .iter()
+            .map(|v| (v.rule, v.file.as_str()))
+            .collect::<Vec<_>>()
+    );
 }
 
 #[test]

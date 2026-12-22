@@ -323,6 +323,23 @@ mod links {
         Ok(())
     }
 
+    /// 27차 리뷰 2번. 대소문자를 구분하지 않는 볼륨에서 대상 없는 링크 `AUTO.ts` 를 `auto.ts` 로 가리킨다.
+    /// Python 판은 요청한 이름 `auto.ts` 로 판정해 막았다. 폴더에 적힌 이름 `AUTO.ts` 만 보면 `[!A]*.ts` 가 풀린다.
+    #[test]
+    fn a_dangling_link_asked_in_another_case_is_judged_by_the_asked_name_too() -> Check {
+        let tmp = tempfile::tempdir()?;
+        fs::write(tmp.path().join("archcheck.toml"), "generated = [\"[!A]*.ts\"]\n")?;
+        symlink("missing.txt", tmp.path().join("AUTO.ts"))?;
+        if tmp.path().join("auto.ts").symlink_metadata().is_err() {
+            return Ok(()); // 대소문자를 구분하는 파일시스템
+        }
+        blocked_by(
+            &hook("guard", &file_event("Write", &tmp.path().join("auto.ts"), tmp.path()))?,
+            "A09",
+        );
+        Ok(())
+    }
+
     #[test]
     fn a_shell_made_link_is_checked_where_it_sits_and_a_loop_does_not_stop_the_check() -> Check {
         let (_tmp, repo) = committed_clean_repo()?;

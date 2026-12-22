@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use core_platform::{DiskDir, FsError, Presence, RawPath, ReadError, read_text};
+use core_platform::{DiskDir, FsError, Presence, RawPath, ReadError, Spelling, read_text};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -48,11 +48,36 @@ fn a_volume_that_ignores_case_gives_the_name_written_on_disk() -> Check {
     fs::write(tmp.path().join("crates/Core/Lib.rs"), "")?;
     let folded = RawPath::new(tmp.path().join("CRATES/CORE/LIB.RS")).file_ends()?;
     assert_eq!(asked.as_path().join("Lib.rs"), folded.here.as_path());
+    Ok(())
+}
+
+fn paths(spelled: &[Spelling]) -> Vec<&Path> {
+    spelled.iter().map(Spelling::as_path).collect()
+}
+
+/// 보호 판정이 보는 표기들. 요청한 글자와 디스크에 적힌 이름이 다르면 둘 다 든다. 기준 폴더는 디스크 표기로 바꿔 두고 견준다.
+/// 임시 폴더 경로에 링크나 짧은 이름(Windows 러너의 `RUNNER~1`)이 있어도 이 테스트는 이름의 대소문자만 본다(27차 리뷰 6번).
+#[test]
+fn every_spelling_of_a_file_is_given() -> Check {
+    let tmp = tempfile::tempdir()?;
+    let top = disk(tmp.path())?;
+    fs::write(top.as_path().join("Lib.rs"), "")?;
+    let exact = RawPath::new(top.as_path().join("Lib.rs")).spellings()?;
+    assert_eq!(vec![top.as_path().join("Lib.rs")], paths(&exact.here));
+    assert!(exact.here.iter().all(Spelling::is_pythons), "Python 판이 판정하던 표기다");
+    assert!(exact.there.is_empty(), "링크가 아니면 끝이 하나다");
+    let missing = RawPath::new(top.as_path().join("sub/../New.rs")).spellings()?;
+    assert_eq!(vec![top.as_path().join("New.rs")], paths(&missing.here));
+    if !top.as_path().join("LIB.RS").exists() {
+        return Ok(()); // 대소문자를 구분하는 파일시스템
+    }
+    let folded = RawPath::new(top.as_path().join("LIB.RS")).spellings()?;
     assert_eq!(
-        None,
-        folded.legacy_spelling(&folded.here),
-        "닮은 이름은 Python 판도 디스크의 이름으로 바꿨다"
+        vec![top.as_path().join("Lib.rs"), top.as_path().join("LIB.RS")],
+        paths(&folded.here),
+        "Python 판의 표기가 먼저고 요청한 글자가 뒤따른다"
     );
+    assert!(folded.there.is_empty());
     Ok(())
 }
 
@@ -77,17 +102,13 @@ fn long_path(path: &Path) -> Result<std::path::PathBuf, Box<dyn Error>> {
     Ok(Path::new(long.strip_prefix(r"\\?\").unwrap_or(&long)).to_path_buf())
 }
 
-/// 24차 리뷰 3번. 파일 이름 자체를 짧은 이름으로 적는다. 짧은 이름은 `cmd` 의 `%~sI` 로 얻는다. 볼륨이 짧은 이름을 만들지 않으면 긴 이름이 그대로 나온다.
+/// `path` 를 조각마다 8.3 짧은 이름으로 적은 경로. `cmd` 의 `%~sI` 로 얻는다. 볼륨이 짧은 이름을 만들지 않으면 긴 이름이 그대로 나온다.
 #[cfg(windows)]
-#[test]
-fn a_file_asked_by_its_short_name_gives_the_long_name() -> Check {
+fn short_path(path: &Path) -> Result<std::path::PathBuf, Box<dyn Error>> {
     use std::os::windows::process::CommandExt;
 
-    let tmp = tempfile::tempdir()?;
-    let file = tmp.path().join("settings.local.json");
-    fs::write(&file, "")?;
     let out = std::process::Command::new("cmd")
-        .raw_arg(format!(r#"/d /c for %I in ("{}") do @echo %~sI"#, file.display()))
+        .raw_arg(format!(r#"/d /c for %I in ("{}") do @echo %~sI"#, path.display()))
         .output()?;
     let short = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     // 25차 리뷰 9번. 명령이 실패해 아무것도 내지 않은 것을 짧은 이름이 없는 볼륨으로 읽지 않는다.
@@ -95,10 +116,47 @@ fn a_file_asked_by_its_short_name_gives_the_long_name() -> Check {
         let said = String::from_utf8_lossy(&out.stderr);
         return Err(format!("cmd 가 짧은 이름을 알려 주지 않았다({}): {said}", out.status).into());
     }
-    if Path::new(&short).file_name() == file.file_name() {
-        return Ok(()); // 짧은 이름을 만들지 않는 볼륨. 긴 이름이 그대로 나온다
+    Ok(short.into())
+}
+
+/// 24차 리뷰 3번. 파일 이름 자체를 짧은 이름으로 적는다.
+#[cfg(windows)]
+#[test]
+fn a_file_asked_by_its_short_name_gives_the_long_name() -> Check {
+    let tmp = tempfile::tempdir()?;
+    let file = tmp.path().join("settings.local.json");
+    fs::write(&file, "")?;
+    let short = short_path(&file)?;
+    if short.file_name() == file.file_name() {
+        return Ok(()); // 짧은 이름을 만들지 않는 볼륨
     }
-    assert_eq!(long_path(&file)?, RawPath::new(&short).file_ends()?.here.as_path(), "{short}");
+    assert_eq!(
+        long_path(&file)?,
+        RawPath::new(&short).file_ends()?.here.as_path(),
+        "{}",
+        short.display()
+    );
+    Ok(())
+}
+
+/// 27차 리뷰 1번. 폴더와 파일을 모두 짧은 이름으로 적는다(`GENERA~1\CONFIG~1.TOM`). Python 판은 폴더만 긴 이름으로 풀고
+/// 파일 이름은 요청한 글자로 둔 `generated\CONFIG~1.TOM` 으로 판정했다. 그 표기가 먼저 나오고, 긴 이름과 요청한 글자도 함께 나온다.
+#[cfg(windows)]
+#[test]
+fn a_file_asked_by_short_names_keeps_the_spelling_the_python_guard_judged() -> Check {
+    let tmp = tempfile::tempdir()?;
+    let long = long_path(tmp.path())?.join("generated").join("configuration.toml");
+    fs::create_dir(long.parent().ok_or("부모 없음")?)?;
+    fs::write(&long, "")?;
+    let short = short_path(&long)?;
+    let short_name = short.file_name().ok_or("이름 없음")?;
+    if Some(short_name) == long.file_name() {
+        return Ok(()); // 짧은 이름을 만들지 않는 볼륨
+    }
+    let spelled = RawPath::new(&short).spellings()?;
+    let here = paths(&spelled.here);
+    assert_eq!(Some(long.with_file_name(short_name).as_path()), here.first().copied(), "{here:?}");
+    assert!(here.contains(&long.as_path()) && here.contains(&short.as_path()), "{here:?}");
     Ok(())
 }
 
@@ -279,6 +337,54 @@ mod links {
             matches!(disk(&tmp.path().join("a/below")), Err(FsError::Loop { .. })),
             "폴더 자리의 순환은 풀 수 없는 오류다"
         );
+        Ok(())
+    }
+
+    /// 27차 리뷰 2번. 대상 없는 링크를 다른 대소문자로 가리키면 Python 판은 요청한 글자를 그대로 뒀다(`samefile` 이 실패한다).
+    /// 폴더에 적힌 이름만 내면 요청한 글자에 걸리던 패턴이 풀린다. 둘 다 낸다.
+    #[test]
+    fn a_dangling_link_asked_in_another_case_keeps_the_asked_name_too() -> Check {
+        let tmp = tempfile::tempdir()?;
+        let top = disk(tmp.path())?;
+        symlink("missing.txt", top.as_path().join("AUTO.ts"))?;
+        if top.as_path().join("auto.ts").symlink_metadata().is_err() {
+            return Ok(()); // 대소문자를 구분하는 파일시스템
+        }
+        let asked = RawPath::new(top.as_path().join("auto.ts")).spellings()?;
+        assert_eq!(
+            vec![top.as_path().join("auto.ts"), top.as_path().join("AUTO.ts")],
+            paths(&asked.here)
+        );
+        assert_eq!(vec![top.as_path().join("missing.txt")], paths(&asked.there));
+        Ok(())
+    }
+
+    /// 링크인 폴더를 거친 경로는 요청한 글자 그대로도, 링크를 푼 표기로도 든다. 링크인 파일은 가리키는 자리가 따로 든다.
+    #[test]
+    fn a_path_through_links_is_spelled_as_asked_and_as_resolved() -> Check {
+        let tmp = tempfile::tempdir()?;
+        let top = disk(tmp.path())?;
+        fs::create_dir(top.as_path().join("real"))?;
+        fs::write(top.as_path().join("real/a.py"), "")?;
+        symlink("real", top.as_path().join("alias"))?;
+        symlink("a.py", top.as_path().join("real/link.py"))?;
+        let asked = RawPath::new(top.as_path().join("alias/link.py")).spellings()?;
+        assert_eq!(
+            vec![top.as_path().join("real/link.py"), top.as_path().join("alias/link.py")],
+            paths(&asked.here)
+        );
+        assert_eq!(vec![top.as_path().join("real/a.py")], paths(&asked.there));
+        let up = RawPath::new(top.as_path().join("alias/../real/a.py")).spellings()?;
+        assert_eq!(
+            vec![top.as_path().join("real/a.py")],
+            paths(&up.here),
+            "`..` 는 링크를 푼 자리에서 올라간다"
+        );
+        let looped = top.as_path().join("loop.py");
+        symlink("loop.py", &looped)?;
+        let spelled = RawPath::new(&looped).spellings()?;
+        assert_eq!(vec![looped.as_path()], paths(&spelled.here));
+        assert!(spelled.there.is_empty(), "순환하는 링크는 가리키는 자리가 없다");
         Ok(())
     }
 

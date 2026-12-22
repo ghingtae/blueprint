@@ -301,6 +301,14 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     (svc / "archcheck.toml").write_bytes(b"\xef\xbb\xbf\xef\xbb\xbf" + (svc / "archcheck.toml").read_bytes())
     add("guard", "config-with-two-boms", file_event("Edit", svc / "src/a.ts", svc))
 
+    # 27차 리뷰 2번. 대상 없는 링크를 다른 대소문자로 가리키면 Python 판은 요청한 글자로 판정한다.
+    svc = sandbox / "guard-dangling-link-other-case"
+    svc.mkdir()
+    (svc / "archcheck.toml").write_text('generated = ["[!A]*.ts"]\n')
+    (svc / "AUTO.ts").symlink_to("missing.txt")
+    if os.path.lexists(svc / "auto.ts"):  # 대소문자를 구분하지 않는 볼륨에서만
+        add("guard", "dangling-link-in-other-case", file_event("Write", svc / "auto.ts", svc))
+
     add("post-edit", "python-violation", file_event("Edit", FX / "python/src/ordering/domain/order.py"))
     add("post-edit", "typescript-violation", file_event("Edit", FX / "typescript/src/ordering/domain/order.ts"))
     add("post-edit", "typescript-without-node", file_event("Edit", FX / "typescript/src/ordering/domain/order.ts"), without_node)

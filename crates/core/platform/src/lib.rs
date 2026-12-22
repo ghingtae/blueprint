@@ -1,4 +1,4 @@
-//! I/O 를 하는 공통 절차. 디스크 표기 경로, 심볼릭 링크의 양 끝, archcheck.toml 찾기, 폴더 훑기, 글 읽기. domain 은 이 crate 를 쓰지 않는다.
+//! I/O 를 하는 공통 절차. 디스크 표기 경로, 보호 판정이 보는 표기들, 심볼릭 링크의 양 끝, archcheck.toml 찾기, 폴더 훑기, 글 읽기. domain 은 이 crate 를 쓰지 않는다.
 //!
 //! 밖에서 들어온 경로([`RawPath`])와 디스크에 적힌 표기로 바꾼 경로([`DiskDir`], [`DiskFile`])는 타입이 다르다.
 //! 비교와 접두사 판정은 디스크 표기 경로끼리만 할 수 있다. 파일시스템 오류는 "없음"으로 바꾸지 않고 [`FsError`] 로 돌려준다.
@@ -75,27 +75,74 @@ impl RawPath {
     /// 심볼릭 링크를 풀고, 대소문자나 유니코드 정규화를 구분하지 않는 볼륨에서도 디스크에 적힌 표기로 바꾼다.
     /// 없는 경로는 있는 데까지 풀고 나머지를 그대로 붙인다.
     pub fn on_disk(&self) -> Result<DiskDir, FsError> {
-        resolve::on_disk(&self.0).map(|path| DiskDir(path.disk))
+        resolve::on_disk(&self.0).map(DiskDir)
     }
 
     /// 파일 경로의 양 끝. 폴더 부분만 풀고 파일 이름은 링크를 풀지 않은 자리가 `here`, 끝까지 푼 자리가 `there` 다.
     pub fn file_ends(&self) -> Result<FileEnds, FsError> {
-        let here = resolve::on_disk_file(&self.0)?;
-        let mut legacy = Vec::new();
-        let mut end = |path: resolve::Spelled| {
-            if path.legacy != path.disk {
-                legacy.push((DiskFile(path.disk.clone()), path.legacy));
-            }
-            DiskFile(path.disk)
-        };
+        let here = DiskFile(resolve::on_disk_file(&self.0)?);
         let there = match resolve::on_disk(&self.0) {
-            Ok(there) if there.disk == here.disk => LinkEnd::Same,
-            Ok(there) => LinkEnd::Other(end(there)),
+            Ok(there) if there == here.0 => LinkEnd::Same,
+            Ok(there) => LinkEnd::Other(DiskFile(there)),
             Err(FsError::Loop { .. }) => LinkEnd::Unresolved(Unresolved::Loop),
             Err(e) => return Err(e),
         };
-        let here = end(here);
-        Ok(FileEnds { here, there, legacy })
+        Ok(FileEnds { here, there })
+    }
+
+    /// 이 파일을 가리키는 표기 모두. 보호 판정이 쓴다. 표기를 하나라도 얻지 못하면 오류다.
+    pub fn spellings(&self) -> Result<Spellings, FsError> {
+        let ends = resolve::spellings(&self.0)?;
+        let wrap = |end: Vec<(PathBuf, bool)>| end.into_iter().map(|(path, python)| Spelling { path, python }).collect();
+        Ok(Spellings {
+            here: wrap(ends.here),
+            there: wrap(ends.there),
+        })
+    }
+}
+
+/// 파일을 가리키는 표기 하나. 절대 경로다. 보호 패턴에 대는 데만 쓴다. 디스크 표기가 아닐 수 있어 구조 검사의 경로와 견주지 않는다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Spelling {
+    path: PathBuf,
+    python: bool,
+}
+
+impl Spelling {
+    pub fn as_path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Python 판이 판정하던 표기인가(archcheck.py 의 `file_ends`).
+    pub fn is_pythons(&self) -> bool {
+        self.python
+    }
+
+    /// 이 표기의 폴더와 그 위 폴더들에서 가장 가까운 archcheck.toml. 같은 표기로 돌려준다.
+    pub fn config_above(&self) -> Result<Option<Self>, FsError> {
+        let Some(dir) = self.path.parent() else {
+            return Ok(None);
+        };
+        Ok(config_above(dir)?.map(|path| Self { path, python: self.python }))
+    }
+
+    pub fn read_text(&self) -> Result<String, ReadError> {
+        read_text_at(&self.path)
+    }
+}
+
+/// 파일 하나의 표기들. 끝마다 Python 판의 표기가 먼저다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Spellings {
+    /// 놓인 자리. 비어 있지 않다.
+    pub here: Vec<Spelling>,
+    /// 링크가 가리키는 자리. `here` 와 같은 표기는 담지 않는다. 링크가 아니거나 순환하면 비어 있다.
+    pub there: Vec<Spelling>,
+}
+
+impl Spellings {
+    pub fn each(&self) -> impl Iterator<Item = &Spelling> {
+        self.here.iter().chain(&self.there)
     }
 }
 
@@ -107,29 +154,21 @@ pub struct DiskDir(PathBuf);
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DiskFile(PathBuf);
 
-/// 파일의 양 끝. 보호 판정은 둘 중 하나라도, 구조 검사는 둘 다 본다.
+/// 파일의 양 끝. 구조 검사는 둘 다 본다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileEnds {
     pub here: DiskFile,
     pub there: LinkEnd,
-    /// 별칭으로 가리킨 끝과 그 끝을 Python 판이 적던 표기.
-    legacy: Vec<(DiskFile, PathBuf)>,
 }
 
 impl FileEnds {
-    /// 판정할 경로들. 놓인 자리가 먼저다.
+    /// 검사할 경로들. 놓인 자리가 먼저다.
     pub fn each(&self) -> impl Iterator<Item = &DiskFile> {
         let there = match &self.there {
             LinkEnd::Other(file) => Some(file),
             LinkEnd::Same | LinkEnd::Unresolved(_) => None,
         };
         std::iter::once(&self.here).chain(there)
-    }
-
-    /// `end` 를 Python 판이 적던 표기. 글자로 닮지 않은 별칭(8.3 짧은 이름, 끝의 점)을 요청한 글자 그대로 둔 경로다.
-    /// 디스크 표기와 같으면 `None` 이다. 조각의 수는 디스크 표기와 같다. 보호 판정은 이 표기로도 본다(26차 리뷰 3번).
-    pub fn legacy_spelling(&self, end: &DiskFile) -> Option<&Path> {
-        self.legacy.iter().find(|(of, _)| of == end).map(|(_, path)| path.as_path())
     }
 }
 
@@ -202,13 +241,7 @@ impl DiskDir {
 
     /// 이 폴더와 그 위 폴더들에서 archcheck.toml 을 찾는다. 가장 가까운 것을 돌려준다.
     pub fn find_config_upward(&self) -> Result<Option<DiskFile>, FsError> {
-        for dir in self.0.ancestors() {
-            let candidate = dir.join(CONFIG_NAME);
-            if presence_of(&candidate)? == Presence::File {
-                return Ok(Some(DiskFile(candidate)));
-            }
-        }
-        Ok(None)
+        Ok(config_above(&self.0)?.map(DiskFile))
     }
 
     /// 이 폴더 아래의 파일을 경로 순으로 돌려준다. 하위 폴더는 `descend` 가 참일 때만 들어간다(인자는 이 폴더 기준 조각).
@@ -278,6 +311,16 @@ impl DiskFile {
     }
 }
 
+fn config_above(dir: &Path) -> Result<Option<PathBuf>, FsError> {
+    for dir in dir.ancestors() {
+        let candidate = dir.join(CONFIG_NAME);
+        if presence_of(&candidate)? == Presence::File {
+            return Ok(Some(candidate));
+        }
+    }
+    Ok(None)
+}
+
 fn relative_parts(base: &Path, path: &Path) -> Option<Vec<String>> {
     let rel = path.strip_prefix(base).ok()?;
     Some(rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect())
@@ -295,10 +338,14 @@ pub enum ReadError {
 
 /// 파일의 글. UTF-8 로 읽고 맨 앞의 BOM 을 뗀다.
 pub fn read_text(file: &DiskFile) -> Result<String, ReadError> {
-    let bytes = match fs::read(&file.0) {
+    read_text_at(&file.0)
+}
+
+fn read_text_at(path: &Path) -> Result<String, ReadError> {
+    let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if is_absent(&e) => return Err(ReadError::Absent),
-        Err(e) => return Err(FsError::new(&file.0, e).into()),
+        Err(e) => return Err(FsError::new(path, e).into()),
     };
     let text = String::from_utf8(bytes).map_err(|e| ReadError::NotUtf8 {
         at: e.utf8_error().valid_up_to(),
