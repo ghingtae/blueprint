@@ -271,10 +271,17 @@ pub enum FsError {
 impl RawPath {
     pub fn on_disk(&self) -> Result<DiskDir, FsError>;
     pub fn file_ends(&self) -> Result<FileEnds, FsError>;
+    pub fn spellings(&self) -> Result<Spellings, FsError>;                // 이 파일을 가리키는 표기 모두. 보호 판정이 쓴다
 }
 impl FileEnds {
     pub fn each(&self) -> impl Iterator<Item = &DiskFile>;                // 놓인 자리, 그리고 다르면 대상
-    pub fn legacy_spelling(&self, end: &DiskFile) -> Option<&Path>;       // 그 끝을 Python 판이 적던 표기. 디스크 표기와 같으면 None
+}
+pub struct Spellings { pub here: Vec<Spelling>, pub there: Vec<Spelling> }   // 놓인 자리와 링크가 가리키는 자리. 끝마다 Python 판의 표기가 먼저다
+impl Spelling {
+    pub fn as_path(&self) -> &Path;                                       // 절대 경로
+    pub fn is_pythons(&self) -> bool;                                     // archcheck.py 의 file_ends 가 내던 표기인가
+    pub fn config_above(&self) -> Result<Option<Spelling>, FsError>;      // 이 표기의 위에서 가장 가까운 archcheck.toml
+    pub fn read_text(&self) -> Result<String, ReadError>;
 }
 impl DiskDir {
     pub fn contains_dir(&self, other: &DiskDir) -> bool;            // 루트 중첩 거부
@@ -297,10 +304,10 @@ pub enum ReadError { Absent, NotUtf8 { at: usize }, Fs(FsError) }
 - `NotFound` 와 `NotADirectory` 만 `Presence::Absent` 가 된다. 권한 오류와 그 밖의 I/O 오류는 `Err` 다. 6절에서 자리마다 어떻게 처리하는지 적는다.
 - **대상이 아직 없는 링크는 `Other` 다(2차 리뷰 4번).** 앞 판은 대상 없는 링크와 순환 링크를 함께 `Unresolved` 로 두었다. 그러면 `notes.txt` 가 아직 없는 `.env` 를 가리킬 때 `notes.txt` 에 쓰는 것을 보호 판정이 막지 못한다. 쓰면 `.env` 가 생기는데 대조할 대상 경로가 없기 때문이다. Python 판의 `Path.resolve()` 는 없는 경로도 끝까지 풀어 대상 경로를 돌려주고 `guard.py` 는 양쪽을 다 본다. Rust 판도 같게 했다. `Unresolved` 는 순환 링크뿐이다. 순환 링크는 운영체제도 열지 못하므로 그 링크로는 어떤 파일도 만들어지지 않는다. guard 는 `Unresolved` 에서 놓인 자리만 판정한다(Python 판과 같다). 테스트 `a_link_to_a_file_that_does_not_exist_yet_still_names_its_target`, `a_link_loop_is_a_named_state_and_not_an_error` 가 두 경우를 확인한다.
 - `disk_name` 의 일치 규칙은 그대로 옮겼다. 이름이 그대로 있으면 그 이름을 쓴다. 없으면 NFC 로 정규화하고 대소문자를 접은 키가 같으면서 같은 항목인 이름을 고른다. 같은 항목인지는 항목을 열지 않고 묻는다(24차 리뷰 3, 4번. 부록 X). unix 는 `lstat` 의 장치와 inode 를 견준다. Windows 는 목록에 그대로 없는 이름(대소문자, 8.3 짧은 이름, 끝의 점과 공백)을 `fs::canonicalize` 가 돌려준 경로의 마지막 이름으로 바꾼다. 링크는 `canonicalize` 가 따라가므로 닮은 이름이 하나일 때만 그 이름이고 그 밖에는 오류다. Python 의 `str.casefold` 와 Rust 의 `to_lowercase` 는 다르므로(`ß`) `caseless` 의 전체 대소문자 접기를 쓴다.
-- **경로는 두 표기로 풀린다(26차 리뷰 3번. 부록 Z).** 디스크 표기는 요청한 이름을 폴더에 적힌 이름으로 바꾼 것이다. 글자로 닮지 않은 별칭(8.3 짧은 이름 `CERTIF~1.pem`, 끝의 점)도 바꾼다. Python 판의 `disk_name` 은 닮은 이름으로만 바꾸고 닮지 않은 별칭은 요청한 글자 그대로 뒀다. 그 글자로 보호 경로를 판정했으므로 `CERTIF~1.pem` 은 `.pem` 으로 막혔다. 디스크 표기만 보면 긴 이름 `certificate.pemdata` 가 되어 풀린다. 그래서 `resolve.rs` 는 조각마다 두 이름을 함께 쌓는다(`Spelled { disk, legacy }`). 둘이 다른 끝만 `FileEnds::legacy_spelling` 이 돌려주고 guard 가 두 표기 모두로 판정한다(4.5절). 구조 검사는 디스크 표기만 쓴다. 닮은 이름 여럿이 같은 항목이면(대소문자만 구분하는 볼륨의 하드 링크 `é.rs` 와 `É.rs` 를 분해형 이름으로 가리킨다) 폴더 목록의 순서로 고르지 않고 오류다(26차 리뷰 10번).
+- **보호 판정은 경로를 표기 하나로 줄이지 않는다(27차 리뷰 1, 2번. 부록 AA).** 23차부터 26차까지는 경로를 표기 하나(26차에는 둘)로 정규화한 뒤 판정했고, 차례마다 그 표기가 Python 판이 판정하던 표기와 어긋나는 경우가 나왔다. 8.3 짧은 이름(23, 24차), 끝의 점(25차), 닮지 않은 별칭(26차), 폴더만 긴 이름으로 풀린 짧은 이름과 대상 없는 링크의 대소문자 별칭(27차)이다. 표기를 고르는 한 고른 표기와 Python 판의 표기가 다른 입력이 남는다. 그래서 고르지 않는다. `RawPath::spellings` 는 파일의 끝(놓인 자리, 링크가 가리키는 자리)마다 얻을 수 있는 표기를 모두 낸다. (가) Python 판의 표기. `archcheck.py` 의 `on_disk`, `on_disk_file`, `disk_name` 을 그대로 옮겼다(`resolve.rs` 의 `Rule::Python`). 링크를 풀고(`Path.resolve`), 폴더에 그대로 적히지 않은 이름은 닮은 이름 가운데 같은 파일을 여는 첫 이름으로 바꾸고, 그런 이름이 없거나 견줄 대상을 열지 못하면 요청한 글자를 둔다. Windows 에서 `Path.resolve` 는 운영체제가 답한 최종 경로라 `canonicalize` 로 얻는다. (나) 요청한 글자 그대로의 표기. 절대 경로로만 만들고 `..` 는 운영체제가 여는 것과 같게 지운다. (다) 디스크 표기. guard 는 표기마다 그 표기의 위에서 `archcheck.toml` 을 찾아 판정하고 하나라도 걸리면 막는다(4.5절). Python 판의 표기가 언제나 후보에 있고 같은 절차로 판정하므로 Python 판이 막던 호출은 막힌다. 표기를 얻다가 난 오류는 그 표기만 빼지 않고 호출을 막는다. Python 판은 `disk_name` 의 오류를 모두 요청한 글자로 바꿨다. Rust 판은 없다는 답(대상 없는 링크, 순환)만 그렇게 한다. 구조 검사는 경로끼리 견줘야 하므로 디스크 표기 하나만 쓴다(`file_ends`). 닮은 이름 여럿이 같은 항목이면(대소문자만 구분하는 볼륨의 하드 링크 `é.rs` 와 `É.rs` 를 분해형 이름으로 가리킨다) 디스크 표기는 폴더 목록의 순서로 고르지 않고 오류다(26차 리뷰 10번).
 - `Path.resolve()` 는 없는 경로도 풀 수 있는 데까지 푼다. `fs::canonicalize` 는 없는 경로에서 실패하고 Windows 에서는 `\\?\` 접두사를 붙인다. 그래서 링크를 직접 푼다(`resolve.rs`). 요소마다 `symlink_metadata` 로 묻고, 링크면 `read_link` 의 결과를 남은 요소 앞에 끼워 넣고, 없는 요소는 글자 그대로 붙인다. 링크를 40번 넘게 따라가면 순환이다(Linux 의 한도와 같다). 이전에서 가장 틀리기 쉬운 곳이다.
 - `walk` 는 폴더를 직접 훑는다. 하위 폴더는 부르는 쪽이 준 함수가 참일 때만 들어가므로 `node_modules` 같은 제외 폴더를 읽지 않는다(Python 판은 `rglob` 로 전부 읽은 뒤 걸렀다. 결과는 같다). 심볼릭 링크는 파일을 가리킬 때만 파일로 치고, 폴더를 가리키는 링크는 따라 들어가지 않는다. 대상이 없거나 순환하는 링크는 건너뛴다.
-- 테스트는 21개다(`crates/core/platform/tests/paths.rs`. 그 가운데 넷은 `cfg(windows)` 다). 임시 폴더에 실제 파일, 링크, 권한 000 폴더를 만든다. 대소문자와 정규화를 구분하지 않는 볼륨의 테스트는 그런 볼륨에서만 단언한다(이 장비의 APFS 에서 돈다). 링크와 권한 테스트는 `cfg(unix)` 다. Windows 에서는 한 번도 돌리지 않았다.
+- 테스트는 25개다(`crates/core/platform/tests/paths.rs`. 그 가운데 다섯은 `cfg(windows)` 다). 임시 폴더에 실제 파일, 링크, 권한 000 폴더를 만든다. 대소문자와 정규화를 구분하지 않는 볼륨의 테스트는 그런 볼륨에서만 단언한다(이 장비의 APFS 에서 돈다). 링크와 권한 테스트는 `cfg(unix)` 다. Windows 에서는 한 번도 돌리지 않았다.
 
 ### 4.3 structure-domain
 
@@ -463,8 +470,8 @@ pub enum ToolCall {
 }
 pub enum Dialect { Posix, PowerShell }
 pub enum Access { Read, Edit }                         // Write, Edit, MultiEdit, NotebookEdit 만 Edit
-pub struct Target { pub disk: Spelling, pub legacy: Option<Spelling>, pub generated: Generated }   // 디스크 표기, 그리고 다르면 Python 판이 적던 표기. 하나라도 걸리면 막는다
-pub struct Spelling { pub rel: String, pub full: String }   // 설정 폴더 기준 경로와 전체 경로, `/` 구분
+pub struct Target { pub spellings: Vec<Spelling> }   // 파일의 한 끝을 가리키는 표기 모두. 하나라도 걸리면 막고 처음 걸린 표기로 한 번 보고한다
+pub struct Spelling { pub rel: String, pub full: String, pub generated: Generated }   // 설정 폴더 기준 경로와 전체 경로(`/` 구분), 그 표기의 위에서 찾은 설정의 것
 pub enum Generated { NoConfig, Known(Vec<String>), Unreadable { target_is_the_config: bool } }
 pub fn judge(call: &ToolCall, protected: &[&str]) -> Vec<Violation>;
 
@@ -493,7 +500,7 @@ guard 가 Python 판과 일부러 다른 점은 넷이다. 넷 다 더 많이 �
 
 scaffold 가 만드는 글(설정, `CLAUDE.md`, 워크플로, 권한 파일)은 Python 판이 만들던 것과 바이트까지 같다(실측. `diff_cli.py` 의 `new-service` 시나리오 14개가 만든 파일의 sha256 을 견준다). 문구도 같게 두었다(`new_service:` 접두사, "이 스크립트를", `CLAUDE.md` 의 `python3 <blueprint>/archcheck/archcheck.py`). 3단계에서 스킬과 함께 바꾼다.
 
-scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다(4차 리뷰 9~12번). 만들 자리에 이미 있는 것은 일반 파일일 때만 읽는다. FIFO 나 장치를 읽으면 끝나지 않을 수 있다(Python 판도 일반 파일만 읽었고, 앞 판의 Rust 가 이것을 놓쳤다). 링크가 가리키는 파일을 읽지 못하면 "내용이 다르다"가 아니라 읽기 실패로 알린다. **만들 폴더 아래의 중간 폴더가 심볼릭 링크면 만들지 않는다.** `.github` 나 소스 루트가 레포 밖을 가리키는 링크면 Python 판은 그 밖에 파일을 만들었다. 만들 폴더 자체는 사용자가 준 경로라 링크여도 따라간다. 25차 리뷰 뒤에는 되돌리지 않는다. 이번 실행만 쓰는 임시 폴더에 전부 만든 뒤 제자리에 놓고, 놓은 것은 다시 지우지 않는다(부록 Y 1번, 12절). 임시 폴더는 놓을 자리(이미 있는 폴더)마다 그 안에 만든다(부록 Z 6, 8번). 링크를 따라가지 않는 것은 Python 판과 다른 동작이고 사용자가 승인하지 않았다(열린 결정 16).
+scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다(4차 리뷰 9~12번). 만들 자리에 이미 있는 것은 일반 파일일 때만 읽는다. FIFO 나 장치를 읽으면 끝나지 않을 수 있다(Python 판도 일반 파일만 읽었고, 앞 판의 Rust 가 이것을 놓쳤다). 링크가 가리키는 파일을 읽지 못하면 "내용이 다르다"가 아니라 읽기 실패로 알린다. **만들 폴더 아래의 중간 폴더가 심볼릭 링크면 만들지 않는다.** `.github` 나 소스 루트가 레포 밖을 가리키는 링크면 Python 판은 그 밖에 파일을 만들었다. 만들 폴더 자체는 사용자가 준 경로라 링크여도 따라간다. 25차 리뷰 뒤에는 되돌리지 않는다. 만든 것은 다시 지우지 않는다(부록 Y 1번, 12절). 27차 리뷰 뒤에는 임시 폴더를 거치지 않고 만들 자리에 바로 만든다(부록 AA 3, 4, 7번). 없는 폴더는 위에서부터 `create_dir` 로, 파일은 `create_new` 로 만든다. 만들기 전에 알 수 있는 실패(거칠 자리에 파일이나 링크가 있다, 만들 자리에 무엇이 있다)는 먼저 모두 살펴 아무것도 만들지 않고 알린다. 링크를 따라가지 않는 것은 Python 판과 다른 동작이고 사용자가 승인하지 않았다(열린 결정 16).
 
 ## 5. 포트 목록
 
@@ -508,7 +515,7 @@ scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다
 | structure | `ChangedFilesPort` | git 으로 바뀐 파일 목록. 모르면 `Unknown` | outbound(`git` 실행) | 구현됨 |
 | guard | `GeneratedPatternsPort` | `generated` 만 읽는다. 못 읽으면 `Unreadable` | outbound(`toml`) | 구현됨 |
 | scaffold | `TemplatePort` | `templates/arch.yml`, `settings.json` 을 채운 글과 템플릿에 적힌 기본 버전 | outbound(`include_str!` 로 넣은 템플릿, `serde_json`) | 구현됨 |
-| scaffold | `ServiceFilesPort` | 이미 있는 파일과 비교, 임시 폴더에 만든 뒤 덮어쓰지 않고 제자리에 놓기, 놓는 도중 실패하면 놓은 것을 알리기 | outbound | 구현됨 |
+| scaffold | `ServiceFilesPort` | 이미 있는 파일과 비교, 덮어쓰지 않고 만들 자리에 바로 만들기, 만드는 도중 실패하면 만든 것과 덜 찬 파일을 알리기 | outbound | 구현됨 |
 | scaffold | `ConfigRulePort` | 만들 설정 글이 규칙에 맞는가(루트 폴더는 아직 없어도 된다) | app 이 structure 의 `validate_config_text` 로 | 구현됨 |
 | scaffold | `StructureCheckPort` | 만든 레포가 검사를 통과하는가. `bcode check --config` 한 번의 기록(종료 코드, stdout, stderr)을 돌려준다 | app 이 `Structure::check` 로 | 구현됨 |
 
@@ -1054,7 +1061,7 @@ rust = [
 | git 정보를 못 얻으면 레포 전체를 검사한다 | `post_bash.py` | `test_hooks.py` |
 | 종료 코드. CLI 는 0, 1, 3. 훅은 0, 2 | `main`, 훅 | `CliTest`, `test_hooks.py` |
 | `new-service` 는 다시 돌려도 같은 결과이고, 내용이 다른 파일이 있으면 아무것도 만들지 않는다 | `new_service.py` | `tests/test_new_service.py` |
-| `new-service` 가 파일을 만들다 실패하면(쓰기 오류) 이번에 만든 파일을 지운다. Rust 판은 25차 리뷰 뒤 임시 폴더에 쓰므로 쓰기 오류에서는 제자리에 아무것도 없다. 제자리에 놓는 도중의 실패에서는 놓은 것을 남기고 알린다(Python 판과 다르다. 부록 Y 1번) | `new_service.py` 155~173줄의 `except OSError` | `tests/test_new_service.py` 의 쓰기 실패 주입 |
+| `new-service` 가 파일을 만들다 실패하면(쓰기 오류) 이번에 만든 파일을 지운다. Rust 판은 지우지 않는다. 만든 것을 남기고 알리며, 쓰다가 실패한 파일은 덜 찬 채 남았다고 따로 알린다(Python 판과 다르다. 부록 Y 1번, 부록 AA 7번). 만들기 전에 알 수 있는 실패에서는 두 판 모두 아무것도 남기지 않는다 | `new_service.py` 155~173줄의 `except OSError` | `tests/test_new_service.py` 의 쓰기 실패 주입 |
 | `new-service` 가 파일을 다 만든 뒤의 구조 검사에서 위반이 나오면 만든 파일을 남기고 위반을 보고하며 0 이 아닌 코드로 끝난다 | `new_service.py` 178줄(`ac.main` 호출은 되돌리기 범위 밖이다) | 두 판에 함께 더했다. `test_a_failing_structure_check_after_creation_keeps_the_files`, `a_failing_structure_check_after_creation_keeps_the_files` |
 
 **`new-service` 의 되돌리기는 실패 종류마다 다르다(2차 리뷰 16번).** 앞 판은 "실패하면 이번에 만든 파일을 지운다"고 한 줄로 적었다. Python 판은 그렇게 하지 않는다. 파일을 쓰다 난 `OSError` 에서만 지우고, 마지막 구조 검사가 실패하면 파일을 남긴다. 기존 소스에 위반이 있는 레포에 설정과 워크플로를 만들면 그 경우가 된다. 남기는 쪽이 맞다고 본다. 그때 고칠 것은 기존 소스의 위반이고, 그 위반을 보여 주는 것이 방금 만든 설정이다. 지우면 사용자는 같은 명령을 다시 돌려 같은 실패를 본다. 그래서 Python 판의 동작을 계약으로 적고 두 경로를 갈랐다. `ServiceFilesPort` 의 되돌리기는 파일을 만드는 동안의 실패에만 쓴다.
@@ -1191,16 +1198,15 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 - **musl 정적 빌드와 일곱 대상의 교차 빌드를 해 보지 않았다.**
 - **crate 18개의 빌드 시간.** 뼈대의 `cargo check` 는 1.7초였다(코드가 없을 때). 의존 crate 를 개발 빌드에서도 최적화하게 한 뒤(7.5절) 파서 crate 들을 다시 빌드하는 데 47초가 걸렸다(실측. `cargo test -p structure-outbound` 한 번). 그 뒤의 증분 빌드는 1초 안팎이다. 빈 target 에서 workspace 전체를 빌드하는 시간은 재지 않았다.
 - **PowerShell 명령의 낱말 가르기는 근사다(4.5절).** 따옴표와 백틱, 연산자 글자만 안다. Windows 에서 돌려 보지 않았다.
-- **훅 시나리오 가운데 쓰는 도중의 실패는 실행 파일 수준에서 확인하지 못했다.** `new-service` 가 파일을 연 뒤 `write` 가 실패하는 경우다. 25차 리뷰 뒤 그 쓰기는 임시 폴더 안에서 일어나고, 실패하면 임시 폴더만 지운다. 제자리에 놓기 전에 실패하는 다른 경우(폴더 자리에 파일이 있다)로 같은 경로를 확인했다(`Design/test-mapping.md`).
+- **`new-service` 가 쓰는 도중에 실패하는 경우는 실행 파일 수준에서 확인하지 못했다.** 파일을 연 뒤 `write` 가 실패하는 경우다. 그때 덜 찬 파일이 남고 그 자리를 알린다. 쓰기 실패를 넣어 보는 단위 테스트(`a_file_that_could_not_be_filled_is_reported_as_left_partial`)와 잠긴 폴더로 만드는 실제 실패(`a_folder_that_cannot_be_written_keeps_what_was_made_before_it`)로 나눠 확인했다(`Design/test-mapping.md`).
 - **`release.yml` 은 초안이고 한 번도 돌리지 않았다.** 3단계에 만들 파일 셋(선택 스크립트, 선택기 crate, `verify_release.sh`)이 없으면 첫 작업에서 실패하게 했다.
 - **`toml` crate 는 TOML 1.1 을 읽는다.** Python 3.14 이하의 Python 판보다 느슨하다(7.7절, 열린 결정 15). Python 3.15.0 의 `tomllib` 도 1.1 을 읽는다(실측).
 - **guard 가 Python 판을 품는다는 것은 무작위 명령 6000개, 문자 범위가 든 무작위 패턴 6000개와 손으로 고른 시나리오로 본 것이다.** 증명이 아니다. 패턴 일치는 CPython 의 `fnmatch.translate` 를 따라 적은 것이라 CPython 이 그 변환을 바꾸면 어긋난다(잰 버전은 3.15.0. 부록 I 10번). 명령을 만드는 낱말 목록(`Parity/fuzz_guard.py` 의 `ATOMS`)에 없는 글자 조합은 보지 못했다. Bash 가 기준인 검사(부록 Y 4번)도 그 재료(`BASH_PATHS`, `BASH_DECOYS`, `BASH_JOINTS`)로 지은 명령만 본다. 값을 계산해야 아는 인자(변수와 명령 치환의 값, 와일드카드, `$'\x2e'` 같은 이스케이프 표기)는 guard 가 보지 않는다.
-- **`new-service` 는 같은 대상 경로를 다른 프로세스가 동시에 바꾸는 상황을 지원하지 않는다. 그런 경우의 결과는 정의하지 않는다(부록 Z).** 이 명령은 한 사용자가 한 번 실행하는 생성 명령이고 막는 검사가 아니다. Python 판에는 동시 작업자에 대한 보호가 없다. 22차부터 26차까지 "실행 중에 다른 프로세스가 임시 폴더나 중간 폴더를 바꿔치기한다"는 지적은 고칠 때마다 다음 지적을 낳았다. 26차의 셋도 이 부류다. 임시 폴더가 다른 폴더로 바뀌면 정리 단계가 그 폴더를 지운다(1번). 중간 폴더가 링크인지 본 뒤에 링크로 바뀌면 따라간다(2번). 놓기 직전에 생긴 빈 폴더는 Unix 의 이름 바꾸기가 갈아 치워 그 폴더의 권한이 사라진다(9번). 틈을 없애려면 폴더 핸들을 기준으로 여는 방식(`openat`)이 필요하고 표준 라이브러리에 없다. 이미 있는 단순한 보호는 그대로 둔다. 있던 파일은 덮어쓰지 않고, 링크인 중간 폴더는 거치지 않고, 제자리에 놓은 것은 다시 지우지 않는다.
-- **Windows 에서 `new-service` 의 임시 폴더는 실행자 전용이 아니다(부록 Z 5번).** Unix 는 0700 으로 만든다. Windows 는 놓을 폴더의 접근 권한을 물려받는다. 그 폴더에 쓸 수 있는 다른 사용자는 놓기 전의 파일을 바꿀 수 있다. 그 사용자는 놓인 뒤의 파일도 바꿀 수 있으므로 위의 범위 밖 상황과 같은 부류다.
+- **`new-service` 는 같은 대상 경로를 다른 프로세스가 동시에 바꾸는 상황을 지원하지 않는다. 그런 경우의 결과는 정의하지 않는다(부록 Z).** 이 명령은 한 사용자가 한 번 실행하는 생성 명령이고 막는 검사가 아니다. Python 판에는 동시 작업자에 대한 보호가 없다. 22차부터 26차까지 "실행 중에 다른 프로세스가 임시 폴더나 중간 폴더를 바꿔치기한다"는 지적은 고칠 때마다 다음 지적을 낳았다. 26차의 셋도 이 부류였다. 27차 리뷰 뒤 임시 폴더가 없어져 남은 것은 하나다. 중간 폴더가 링크인지 본 뒤에 링크로 바뀌면 따라간다(26차 2번). 틈을 없애려면 폴더 핸들을 기준으로 여는 방식(`openat`)이 필요하고 표준 라이브러리에 없다. 이미 있는 단순한 보호는 그대로 둔다. 있던 파일은 덮어쓰지 않고, 링크인 중간 폴더는 거치지 않고, 제자리에 놓은 것은 다시 지우지 않는다.
 - **`build.rs` 는 git 의 reftable 저장 방식을 모른다.** 브랜치 파일도 그 위 폴더도 없으면 git 폴더 전체를 지켜본다. 다시 도는 횟수가 늘 뿐 낡은 커밋을 말하지는 않는다(추정. reftable 저장소에서 돌려 보지 않았다).
 - **짝 없는 서로게이트가 든 모듈 이름은 파일을 막는다(7.3절).** tsc 가 읽은 모듈 이름에 `\uD800` 같은 값이 짝 없이 있으면 두 판 모두 그 파일을 A12 로 알린다(17차 리뷰 전에는 Rust 판만). tsc 가 의존으로 읽는 자리의 문자열만 해당한다. 설명 글이나 예제의 문자열은 걸리지 않는다. JS 라이브러리 말뭉치 12,113개 파일에서 두 판의 출력이 같았으므로 0건이다(실측).
 - **승인 기록은 형식만 검사한다(9.3절, 열린 결정 14).** 브랜치 보호와 CODEOWNERS 가 없는 동안에는 `approved` 를 누가 고쳐 적었는지 아무것도 확인하지 않는다.
-- **`new-service` 는 제자리에 놓은 것을 되돌리지 않는다(부록 Y 1번).** 22차부터 25차까지 차례마다 되돌리기가 다른 작업자의 파일을 지우는 경우가 나왔다. 여럿이 쓰는 폴더에서 이번 실행이 만든 것만 골라 지울 수 있다는 전제를 버렸다. 이번 실행만 쓰는 임시 폴더(`.bcode-new-service-<pid>-<번호>`)에 전부 만든다. 임시 폴더는 놓을 자리마다, 곧 놓을 것의 바로 위에 이미 있는 폴더마다 그 안에 하나씩 만든다(부록 Z 6, 8번). 만들 폴더가 아직 없으면 그 위의 없는 폴더째로 한 번의 이름 바꾸기로 놓는다. 이미 있는 레포에 더할 때는 없는 폴더는 이름 바꾸기로, 파일은 하드 링크로 하나씩 놓는다. 둘 다 그 자리에 무엇이 있으면 실패한다(Unix 의 폴더 이름 바꾸기는 그 자리의 빈 폴더만 갈아 치운다). 남는 것은 넷이다. 첫째, 이미 있는 레포에 더할 때 놓는 도중에 실패하면(그 사이에 누가 같은 이름을 만들었다, 한 폴더만 쓸 수 없다) 앞서 놓은 것이 남는다. 그 자리를 알리고 1 로 끝난다. 같은 입력으로 다시 돌리면 남은 것만 만든다. Python 판은 이 경우 만든 것을 경로로 지운다. 둘째, 하드 링크가 없는 파일시스템(FAT, exFAT)에서는 파일을 `create_new` 로 새로 열어 내용을 옮긴다(부록 Z). 있던 파일은 덮어쓰지 않는다. 옮기다 실패하면 덜 찬 파일이 제자리에 남고, 오류가 그 파일을 지우고 다시 돌리라고 알린다. 셋째, 실행이 죽으면 임시 폴더가 남는다. 놓을 자리마다 하나라 여러 폴더에 남을 수 있다. 이름으로 알아볼 수 있고 다음 실행은 건드리지 않는다. 넷째, 임시 폴더를 지우지 못하면 파일을 다 놓았어도 1 로 끝나고 그 자리를 알린다. Windows 에서는 돌려 보지 않았다(`x86_64-pc-windows-msvc` 대상 clippy 까지).
+- **`new-service` 는 만든 것을 되돌리지 않는다(부록 Y 1번, 부록 AA 3, 4, 7번).** 22차부터 25차까지 차례마다 되돌리기가 다른 작업자의 파일을 지우는 경우가 나왔다. 여럿이 쓰는 폴더에서 이번 실행이 만든 것만 골라 지울 수 있다는 전제를 버렸다. 25, 26차에는 이번 실행만 쓰는 임시 폴더에 만들어 이름 바꾸기와 하드 링크로 놓았다. 27차에 그 구조에서 셋이 더 나왔다. 하드 링크의 실패를 까닭을 가리지 않고 복사로 넘겼고, 복사하다 실패하면 덜 찬 파일을 남긴 채 지웠다고 알렸고, 하위 폴더에서 만들어 옮긴 파일에는 폴더가 한 세대만 물려주는 ACL 이 붙지 않았다. 마지막 것은 옮겨 놓는 구조로는 고칠 수 없다. 파일이 물려받는 것은 만든 자리에서 정해진다(macOS 에서 `chmod +a "everyone deny chown,file_inherit"` 로 재현했다. 그 폴더에 바로 만든 파일에는 붙고 하위 폴더에서 만들어 하드 링크로 놓은 파일에는 붙지 않는다). 그래서 Python 판처럼 만들 자리에 바로 만든다. 없는 폴더는 위에서부터 `create_dir` 로, 파일은 `create_new` 로 만들어 있던 것을 덮어쓰지 않는다. 남는 것은 셋이다. 첫째, 만드는 도중에 실패하면(한 폴더만 쓸 수 없다, 공간이 없다, 그 사이에 누가 같은 이름을 만들었다) 앞서 만든 것이 남는다. 그 자리를 알리고 1 로 끝난다. 같은 입력으로 다시 돌리면 남은 것만 만든다. Python 판은 이 경우 만든 것을 경로로 지운다. 둘째, 파일을 새로 연 뒤 쓰다가 실패하면 덜 찬 파일이 남는다. 그 자리를 따로 알린다. 지워야 다시 돌릴 수 있다(내용이 다른 파일로 보인다). 셋째, 새 레포의 폴더가 한 번에 나타나지 않는다. 만드는 동안 다른 프로세스가 덜 만들어진 폴더를 볼 수 있다. Windows 에서는 돌려 보지 않았다(`x86_64-pc-windows-msvc` 대상 clippy 까지).
 - **CI 는 이 장비에서 돌려 보지 못했다.** `test.yml` 에 세 운영체제 러너의 fmt, clippy, test, 자기 검사와 동등성 비교를 넣었지만 결과를 보지 못했다. 동등성 비교는 Python 3.15.0 을 고정해 쓴다. 러너에 그 버전이 없으면 그 작업은 시작하지 못한다(미확인). Linux 러너에서 권한 000 테스트는 root 로 돌면 건너뛴다(테스트가 스스로 확인한다).
 
 ## 부록 A. 1차 독립 리뷰 지적 23건 처리
@@ -1914,3 +1920,37 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 - 6번의 기본 ACL 은 Linux 의 규칙(새 폴더는 부모의 기본 ACL 을 물려받고 그 안의 새 파일에 물려준다)에서 읽은 것이다(추정). 잰 것은 그룹뿐이다.
 - 7번의 `sync_all` 은 파일마다 디스크에 쓰기를 기다린다. 다섯 파일이라 재지 않았다. `fsync` 를 받지 않는 파일시스템에서는 Python 판이 만들던 파일을 만들지 못할 수 있다(추정).
 - 6, 8번 뒤 임시 폴더가 놓을 자리마다 생긴다. 실행이 죽으면 여러 폴더에 `.bcode-new-service-<pid>-<번호>` 가 남는다(12절).
+
+## 부록 AA. 27차 독립 리뷰 지적 9건 처리
+
+대상은 361f4b9..fddf324 다. 리뷰는 Codex(GPT)가 보았고 판정은 병합 보류였다. 아홉 건을 모두 받아들였다. 1, 2번과 3, 4, 7번은 하나씩 막지 않고 그 지적들이 함께 딛고 있던 전제를 버렸다.
+
+**버린 전제 하나. 보호 판정은 경로를 표기 하나로 정규화한 뒤에 한다(1, 2번).** 23차부터 다섯 차례 이 전제 위에서 고쳤고 차례마다 정규화한 표기가 Python 판의 표기와 어긋나는 입력이 나왔다. 26차에 표기를 둘로 늘렸지만 고르는 것은 그대로였다. 이제 고르지 않는다. 파일의 끝마다 얻을 수 있는 표기를 모두 내고 하나라도 걸리면 막는다(4.2절, 4.5절). Python 판의 표기는 `archcheck.py` 의 함수를 그대로 옮겨 얻는다. 그 표기가 언제나 후보에 있으므로 이 판정이 Python 판보다 덜 막으려면 옮긴 절차가 Python 판과 달라야 한다. `Spelled`, `legacy_name`, `FileEnds::legacy_spelling`, `Target::legacy` 와 조각 수를 맞춰 상대 경로를 잘라 내던 계산을 지웠다.
+
+**버린 전제 둘. `new-service` 는 임시 폴더에 만든 뒤 제자리에 놓는다(3, 4, 7번).** 25차에 넣었고 26차에 임시 폴더의 자리를 옮겼다. 27차의 셋이 모두 이 구조에서 나왔다. 4번은 구조의 한계다. 파일이 폴더에서 물려받는 것은 만든 자리에서 정해지고, 하드 링크나 이름 바꾸기는 그것을 다시 계산하지 않는다. Windows 만의 일도 아니다. macOS 에서 재현했다(12절). 표준 라이브러리에는 놓인 파일의 권한을 놓인 폴더 기준으로 다시 계산시키는 호출이 없다. 부모가 든 대안은 "Windows 에서, 이미 있는 폴더에 파일을 놓을 때만 그 자리에 바로 만든다"였다. 모든 운영체제에서, 폴더까지 바로 만드는 쪽을 골랐다. 까닭은 셋이다. macOS 에서도 같은 결함이 재현된다. 새 폴더도 부모가 한 세대만 물려주는 것을 임시 폴더를 거치며 잃는다(추정. 파일로만 쟀다). Windows 에서만 다른 길을 타면 그 길은 이 장비에서 돌려 볼 수 없다. 잃는 것은 둘이다. 쓰기 오류가 나도 제자리에 아무것도 없던 성질, 그리고 새 레포의 폴더가 한 번에 나타나던 성질이다. 만들기 전에 알 수 있는 실패는 먼저 모두 살펴 전처럼 아무것도 남기지 않는다. 임시 폴더, 하드 링크, 대체 복사, `CreateFailure::staging_left` 를 지웠다.
+
+| # | 지적 | Python 판 | 처리 | 확인 |
+|---|---|---|---|---|
+| 1 | Windows 에서 폴더와 파일을 모두 8.3 별칭으로 적으면 A09 를 놓친다(`GENERA~1/CONFIG~1.TOM`, `generated = ["generated/*.tom"]`) | 폴더는 긴 이름으로 풀고 파일은 요청한 글자로 둔 `generated/CONFIG~1.TOM` 으로 막는다 | 고침(위). 그 표기가 Python 판의 표기로 먼저 나온다 | `a_file_is_blocked_when_any_of_its_spellings_is`(판정), `a_file_asked_by_short_names_keeps_the_spelling_the_python_guard_judged`(`cfg(windows)`. 돌려 보지 못했다) |
+| 2 | 대소문자를 구분하지 않는 볼륨에서 대상 없는 링크 `AUTO.ts` 를 `auto.ts` 로 고치면 A09 를 놓친다(`generated = ["[!A]*.ts"]`) | `samefile` 이 실패해 요청한 `auto.ts` 로 막는다 | 고침(위) | 고치기 전에 Python 판 2, Rust 판 0 으로 끝나는 것을 보았다(실측). `a_dangling_link_asked_in_another_case_is_judged_by_the_asked_name_too`(실행 파일), `a_dangling_link_asked_in_another_case_keeps_the_asked_name_too`(표기), `hook:guard:dangling-link-in-other-case`(두 판 비교) |
+| 3 | 하드 링크가 지원되지 않는다는 것 밖의 I/O 오류도 복사 성공으로 숨긴다 | 하드 링크를 쓰지 않는다 | 없어졌다(위). 하드 링크도 대체 복사도 없다 | 없음 |
+| 4 | Windows 에서 한 세대만 상속하는 ACL 이 최종 파일에 적용되지 않는다 | 최종 폴더에 바로 만든다 | 고침(위). 만들 자리에 바로 만든다 | `a_file_gets_the_acl_its_folder_gives_only_to_its_own_files`(macOS). Windows 에서는 돌려 보지 못했다 |
+| 5 | `release.yml` 이 같은 id 의 초안이 공개된 뒤에도 첨부를 지우고 바꾼다 | 해당 없음 | 고침. 첨부를 하나 지우거나 올릴 때마다 바로 앞에서 붙든 id 가 아직 이 태그의 초안인지 본다. 아니면 멈춘다 | `test_a_draft_published_by_someone_else_midway_keeps_its_files`. 가짜 `gh` 가 몇 번째 조회 앞에서 초안을 공개한다. 지우기와 올리기마다 바로 앞에 조회가 있는지는 모든 시나리오에서 본다 |
+| 6 | Windows 의 임시 경로에 8.3 이름이 있으면 대소문자 테스트가 실패한다 | 해당 없음 | 없어졌다. 실패한 단언은 `legacy_spelling` 의 것이고 1, 2번으로 지워졌다. 그 자리에 넣은 `every_spelling_of_a_file_is_given` 은 기준 폴더를 디스크 표기로 바꾼 뒤 견준다 | fddf324 의 Windows CI 가 이 단언에서 실패했다. 고친 뒤에는 Windows 에서 돌려 보지 못했다 |
+| 7 | 대체 복사가 도중에 실패하면 남은 파일과 안내가 다르다 | 만든 파일을 경로로 지운다 | 고침. 대체 복사는 없어졌다. 같은 일이 쓰기 실패에서 생긴다. 덜 찬 파일을 `CreateFailure::partial` 로 알리고 지운 뒤 다시 돌리라고 적는다 | `a_file_that_could_not_be_filled_is_reported_as_left_partial` |
+| 8 | 따옴표 중복 제거가 한 경로를 두 번 보고하고 다른 경로를 합친다 | 낱말마다 한 번 보고한다 | 고침. 낱말이 명령에서 차지한 바이트 범위를 함께 내고 범위가 겹치는 낱말만 같은 것으로 본다. 막는지 여부는 그대로다 | `a_path_is_reported_once_however_many_ways_it_was_read`, `two_protected_paths_at_different_places_are_both_reported`. `fuzz_guard.py` 놓침 0 |
+| 9 | 그룹 상속 테스트가 `id` 의 실패를 생략으로 처리한다 | 해당 없음 | 고침. 종료 상태를 보고, 읽을 수 없는 것을 내거나 아무것도 내지 않으면 실패한다 | 테스트 자신 |
+
+**Python 판보다 더 막는 곳.** 모두 표기를 더 보아 생긴다. 승인받지 않았다. 두 판 비교의 시나리오 296개에서는 새 차이가 나오지 않아 예외 파일에 더한 것은 없다(실측).
+
+- 요청한 글자 그대로의 표기로도 판정한다. 링크인 폴더를 거친 경로(`gen -> real` 일 때 `gen/x.ts`)는 Python 판이 링크를 푼 `real/x.ts` 로만 보았다. Rust 판은 `gen/x.ts` 로도 본다. `generated = ["gen/**"]` 이면 막는다. 그 표기의 위에서 찾은 `archcheck.toml` 이 링크를 푼 자리의 것과 다른 파일일 수 있고, 그 파일이 깨져 있으면 A09 로 막는다.
+- 표기를 얻다가 난 오류(권한, 그 밖의 I/O)는 호출을 막는다. Python 판은 `disk_name` 안의 오류를 요청한 글자로 바꾸고 판정을 이어 갔다.
+- 깨진 `archcheck.toml` 자신을 고치는 호출은 Python 판의 표기가 Python 판의 규칙으로 설정 파일일 때, 그리고 나머지 표기가 설정 파일의 어느 표기와 겹칠 때만 통과한다.
+
+**남은 위험.**
+
+- Windows 쪽 코드는 한 줄도 돌려 보지 못했다(`x86_64-pc-windows-msvc` 대상 clippy 까지). `resolve.rs` 의 `final_path`(Python 의 `Path.resolve` 를 `canonicalize` 로 옮긴 것), `same_target`(파일 번호 대신 최종 경로를 견준다), `unprefixed` 가 그렇다. Python 의 `ntpath.realpath` 는 접근 거부를 "없다"와 같이 다루고 윗 폴더로 넘어간다. Rust 판은 그때 호출을 막는다(추정. Python 의 소스를 기억으로 읽었다).
+- Python 판의 표기를 옮긴 절차가 Python 판과 같다는 것은 코드를 맞대어 읽은 것과 두 판 비교(296개 시나리오)로만 확인했다. 대소문자를 접는 법이 볼륨과 다른 이름(`ß` 와 `ss`)에서 두 판이 같은 이름을 고르는지는 돌려 보지 않았다.
+- 5번의 확인과 동작 사이에는 틈이 남는다. 본 직후에 초안이 공개되면 그 지우기나 올리기 하나는 공개본에 닿는다. GitHub API 에는 초안일 때만 바꾸는 호출이 없다. `release.yml` 은 여전히 한 번도 돌리지 않은 초안이다.
+- `new-service` 가 만드는 도중에 실패하면 덜 만들어진 레포가 남는다(12절). Python 판은 만든 파일을 지운다.
+- 8번의 자리 견주기는 따옴표를 읽지 않고 가른 낱말끼리는 쓰지 못한다. 한 자리에서 여러 꼴이 나오기 때문이다. 그 낱말들만으로 걸린 같은 글의 인자 둘은 한 번만 보고한다. 막는 것은 같다.
