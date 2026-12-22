@@ -116,11 +116,14 @@ claude plugin install bcode@blueprint --scope project
 
 **저절로.** 마켓플레이스를 `stable` 로 등록하고 자동 업데이트를 켰다면 할 일이 없습니다. 대화형 세션에서 첫 메시지를 보내면 최대 10분을 무작위로 기다린 뒤 새 버전을 받기 시작하고, 다음에 Claude Code 를 켤 때 적용합니다. 바로 적용하려면 `/reload-plugins` 를 입력합니다. 환경 변수 `DISABLE_UPDATES`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` 가운데 하나를 켰다면 자동으로 받지 않습니다(`FORCE_AUTOUPDATE_PLUGINS=1` 을 함께 켜면 받습니다).
 
-**직접.** 지금 바로 받으려면 터미널에서 실행하고 Claude Code 를 다시 시작합니다. 레포 폴더에 `--scope project` 로 설치했다면 그 폴더에서 `--scope project` 를 붙여 실행합니다.
+**직접.** 지금 바로 받으려면 터미널에서 실행하고 Claude Code 를 다시 시작합니다. 레포 폴더에 `--scope project` 로 설치했다면 그 폴더에서 둘째 줄에 `--scope project` 를 붙입니다.
 
 ```bash
+claude plugin marketplace update blueprint
 claude plugin update bcode@blueprint
 ```
+
+첫 줄을 빼면 새 버전이 있어도 "이미 최신"이라고 나옵니다. 둘째 줄은 컴퓨터에 받아 둔 목록만 보기 때문입니다.
 
 **v0.2.2 까지 설치한 컴퓨터는 한 번만 바꿉니다.** 예전 안내는 `#v0.2.2` 처럼 태그로 등록하거나 `#` 없이 등록했습니다. 태그는 새 버전으로 넘어가지 않고, `#` 이 없으면 배포 전의 `main` 을 받습니다.
 

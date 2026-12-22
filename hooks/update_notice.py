@@ -103,7 +103,7 @@ def main(argv: list[str]) -> int:
     current = parse(mine)
     if current and new and (parse(new) or ()) > current:
         print(json.dumps({
-            "systemMessage": f"bcode 새 버전 {new} 이 있습니다(지금 {mine}). 터미널에서 claude plugin update bcode@blueprint 를 실행하세요. "
+            "systemMessage": f"bcode 새 버전 {new} 이 있습니다(지금 {mine}). 터미널에서 claude plugin marketplace update blueprint 를 실행한 뒤 claude plugin update bcode@blueprint 를 실행하세요. "
             f"그래도 그대로면 {GUIDE} 의 업데이트 절을 봅니다."
         }))
     return 0

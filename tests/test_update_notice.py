@@ -59,6 +59,7 @@ class UpdateNoticeTest(unittest.TestCase):
         said = self.session('{"version": "99.10.0"}')
         self.assertIn("99.10.0", said)
         self.assertIn(MINE, said)
+        self.assertLess(said.index("claude plugin marketplace update blueprint"), said.index("claude plugin update bcode@blueprint"))
 
     def test_the_same_or_an_older_version_says_nothing(self):
         for version in (MINE, "0.0.9"):
