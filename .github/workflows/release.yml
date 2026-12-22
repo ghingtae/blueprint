@@ -1,0 +1,339 @@
+# 초안이다. 한 번도 돌리지 않았다(설계 Design/bcode-rust.md 8절, 11절의 3단계에서 시험판 태그로 확인한다).
+# 소스 태그 src-v* 의 커밋에서만 빌드한다. 리뷰가 끝난 main 의 커밋에 사람이 그 태그를 붙인다.
+# 아직 없는 것: launcher/bcode.sh(선택 스크립트), launcher/windows-selector(32비트 x86 선택기 crate), scripts/verify_release.sh.
+# 셋 다 3단계에서 만든다. 없으면 아래 "3단계 준비물" 단계가 이유를 쓰고 실패한다. 반쯤 된 배포를 내지 않는다.
+#
+# 공개하는 순서(설계 8.4절). 받은 실행 파일을 빌드 작업이 남긴 해시와 대조한다 → 출처 증명을 만든다 → 배포 트리를 러너 안에서 커밋으로 만든다
+# → verify_release.sh --local 이 그 커밋과 bin/ 을 소스 태그와 대조한다 → 통과한 뒤에만 배포 태그를 밀고 Release 를 초안으로 만들어 채운 뒤 공개한다
+# → 공개된 것을 verify_release.sh 로 한 번 더 본다.
+# 태그를 민 뒤에 실패하면 publish 작업만 다시 돌린다(Re-run failed jobs). 같은 산출물로 같은 커밋을 만들므로 태그가 부딪히지 않고, 멈춘 자리부터 잇는다.
+# verify_release.sh 가 받는 인자: `--local <버전>` 은 이 작업 폴더의 태그 <버전> 과 bin/ 을 보고, `<버전>` 만 주면 원격의 태그와 Release 를 본다.
+name: release
+
+on:
+  push:
+    tags: ["src-v*"]
+
+permissions:
+  contents: read
+
+# shell 을 적지 않으면 Linux 와 macOS 는 `bash -e {0}` 로 돌아 파이프 앞쪽의 실패를 마지막 명령의 성공이 가린다. Windows 는 pwsh 로 돈다.
+# bash 라고 적으면 어느 러너에서나 `bash --noprofile --norc -eo pipefail {0}` 로 돈다. 단계마다 따로 적지 않는다.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 3단계 준비물이 있는가
+        run: |
+          missing=""
+          for path in launcher/bcode.sh launcher/windows-selector/Cargo.toml scripts/verify_release.sh; do
+            [ -e "$path" ] || missing="$missing $path"
+          done
+          if [ -n "$missing" ]; then
+            echo "배포에 필요한 파일이 없다:$missing" >&2
+            exit 1
+          fi
+      - name: 태그가 main 에 든 커밋인가
+        run: |
+          git fetch --quiet origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      # 같은 버전을 두 번 내지 않는다. 빌드와 증명을 만든 뒤에 태그가 겹쳐 실패하면 반쯤 된 배포가 남는다.
+      - name: 이 버전의 배포 태그가 아직 없는가
+        run: |
+          version="${GITHUB_REF_NAME#src-}"
+          # git ls-remote --exit-code 는 맞는 태그가 없으면 2, 조회 자체가 실패하면(통신, 인증) 다른 값으로 끝난다.
+          # 조회하지 못한 것을 태그가 없는 것으로 읽지 않는다.
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null || status=$?
+          case "$status" in
+            0)
+              echo "배포 태그 $version 이 이미 있다. 같은 버전을 다시 빌드하지 않는다. Release 가 끝나지 않았으면 그 실행의 publish 작업만 다시 돌린다(Re-run failed jobs). 아니면 새 소스 태그로 새 버전을 낸다" >&2
+              exit 1
+              ;;
+            2) ;;
+            *)
+              echo "원격의 배포 태그를 조회하지 못했다(git ls-remote 종료 코드 $status). 태그가 없다고 볼 수 없어 멈춘다" >&2
+              exit 1
+              ;;
+          esac
+
+  build:
+    needs: preflight
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest, name: bcode-Darwin-arm64 }
+          - { target: x86_64-apple-darwin, os: macos-latest, name: bcode-Darwin-x86_64 }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, name: bcode-Linux-x86_64 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, name: bcode-Linux-aarch64 }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, name: bcode-Windows-x64.exe }
+          - { target: aarch64-pc-windows-msvc, os: windows-latest, name: bcode-Windows-arm64.exe }
+    runs-on: ${{ matrix.os }}
+    # 빌드한 파일의 SHA-256. 대상마다 그 대상의 작업만 자기 값을 채운다. publish 와 reproduce 가 받은 파일을 이 값과 대조한다.
+    # 산출물 저장소를 거치지 않는 값이다. download-artifact 는 받은 것이 올린 것과 달라도 경고만 낸다.
+    outputs:
+      aarch64-apple-darwin: ${{ steps.sha256.outputs.aarch64-apple-darwin }}
+      x86_64-apple-darwin: ${{ steps.sha256.outputs.x86_64-apple-darwin }}
+      x86_64-unknown-linux-musl: ${{ steps.sha256.outputs.x86_64-unknown-linux-musl }}
+      aarch64-unknown-linux-musl: ${{ steps.sha256.outputs.aarch64-unknown-linux-musl }}
+      x86_64-pc-windows-msvc: ${{ steps.sha256.outputs.x86_64-pc-windows-msvc }}
+      aarch64-pc-windows-msvc: ${{ steps.sha256.outputs.aarch64-pc-windows-msvc }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust 도구와 대상
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+      - name: musl 링커
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools
+      - run: cargo build --release --locked -p bcode --target ${{ matrix.target }}
+      - name: 배포 이름으로 옮긴다
+        run: |
+          mkdir -p out
+          built="target/${{ matrix.target }}/release/bcode"
+          [ -f "$built.exe" ] && built="$built.exe"
+          cp "$built" "out/${{ matrix.name }}"
+      - name: 빌드한 파일의 해시를 작업 출력으로 남긴다
+        id: sha256
+        run: |
+          # macOS 러너에 sha256sum 이 없을 수 있다. 둘 다 "해시 이름" 꼴로 낸다.
+          sum="$(sha256sum "out/${{ matrix.name }}" || shasum -a 256 "out/${{ matrix.name }}")"
+          echo "${{ matrix.target }}=${sum%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: out/${{ matrix.name }}
+          if-no-files-found: error
+
+  # Windows 에서 장비를 보고 x64 나 ARM64 실행 파일을 고르는 선택기. 32비트 x86 은 두 아키텍처의 Windows 10, 11 에서 모두 돈다.
+  selector:
+    needs: preflight
+    runs-on: windows-latest
+    outputs:
+      sha256: ${{ steps.sha256.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust 도구와 대상
+        run: |
+          rustup toolchain install
+          rustup target add i686-pc-windows-msvc
+      - run: cargo build --release --locked --manifest-path launcher/windows-selector/Cargo.toml --target i686-pc-windows-msvc
+      - run: mkdir -p out && cp launcher/windows-selector/target/i686-pc-windows-msvc/release/bcode.exe out/bcode.exe
+      - name: 빌드한 파일의 해시를 작업 출력으로 남긴다
+        id: sha256
+        run: |
+          sum="$(sha256sum out/bcode.exe)"
+          echo "sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bcode.exe
+          path: out/bcode.exe
+          if-no-files-found: error
+
+  # Linux 두 대상은 한 번 더 빌드해 해시가 같은지 본다(보조 수단. 주된 보증은 출처 증명이다).
+  reproduce:
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, name: bcode-Linux-x86_64 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, name: bcode-Linux-aarch64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+          sudo apt-get update && sudo apt-get install --yes musl-tools
+      - run: cargo build --release --locked -p bcode --target ${{ matrix.target }}
+      # 처음 빌드한 파일을 내려받아 견주지 않는다. publish 가 받은 파일을 대조하는 바로 그 해시와 견준다.
+      - name: 다시 빌드한 파일이 처음 빌드한 파일과 같은가
+        env:
+          FIRST: ${{ needs.build.outputs[matrix.target] }}
+        run: |
+          [ -n "$FIRST" ]
+          echo "$FIRST  target/${{ matrix.target }}/release/bcode" | sha256sum --check --strict
+
+  publish:
+    needs: [build, selector, reproduce]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: bin
+          merge-multiple: true
+      # 이 단계가 실패하면 그 뒤의 증명, 커밋, 공개는 돌지 않는다. 뒤의 단계에 always() 나 continue-on-error 를 두지 않는다.
+      - name: 받은 파일이 빌드한 파일인가(빌드 작업이 남긴 해시와 대조한다)
+        env:
+          EXPECTED: |
+            ${{ needs.build.outputs.aarch64-apple-darwin }}  bcode-Darwin-arm64
+            ${{ needs.build.outputs.x86_64-apple-darwin }}  bcode-Darwin-x86_64
+            ${{ needs.build.outputs.x86_64-unknown-linux-musl }}  bcode-Linux-x86_64
+            ${{ needs.build.outputs.aarch64-unknown-linux-musl }}  bcode-Linux-aarch64
+            ${{ needs.build.outputs.x86_64-pc-windows-msvc }}  bcode-Windows-x64.exe
+            ${{ needs.build.outputs.aarch64-pc-windows-msvc }}  bcode-Windows-arm64.exe
+            ${{ needs.selector.outputs.sha256 }}  bcode.exe
+        run: |
+          printf '%s' "$EXPECTED" > "$RUNNER_TEMP/built.sha256"
+          # 해시를 남기지 않은 작업이 있으면 그 줄은 해시 없이 이름만 남는다. 대조할 줄이 일곱이 아니면 멈춘다.
+          # 명령 치환은 대입문으로 따로 받는다. `[ ... "$(명령)" ]` 안에서는 명령이 실패해도 대괄호의 결과만 남는다.
+          hashed="$(grep --count --extended-regexp '^[0-9a-f]{64}  [A-Za-z0-9._-]+$' "$RUNNER_TEMP/built.sha256")"
+          [ "$hashed" -eq 7 ]
+          cd bin
+          # 받은 것의 이름이 기대한 일곱과 정확히 같은가를 먼저 본다. 숨김 파일과 하위 폴더까지 센다(ls 와 * 는 숨김 파일을 빼지만 증명과 git add 는 넣는다).
+          cut -c67- "$RUNNER_TEMP/built.sha256" | LC_ALL=C sort > "$RUNNER_TEMP/expected.names"
+          find . -mindepth 1 | cut -c3- | LC_ALL=C sort > "$RUNNER_TEMP/received.names"
+          diff "$RUNNER_TEMP/expected.names" "$RUNNER_TEMP/received.names"
+          not_files="$(find . -mindepth 1 ! -type f)"
+          [ -z "$not_files" ]
+          sha256sum --check --strict "$RUNNER_TEMP/built.sha256"
+      - name: 선택 스크립트는 리뷰한 원본을 그대로 복사한다
+        run: |
+          cp launcher/bcode.sh bin/bcode
+          chmod +x bin/bcode bin/bcode-Darwin-* bin/bcode-Linux-*
+          ls -lA bin
+          count="$(find bin -mindepth 1 | wc -l)"
+          [ "$count" -eq 8 ]
+      - name: bin/ 의 모든 파일에 빌드 출처 증명을 만든다
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: bin/*
+      # SHA256SUMS 는 Release 에만 올린다. 배포 트리에 넣으면 bin/ 밖에 소스 태그에 없는 파일이 생긴다(설계 8.4절).
+      - name: 배포 트리를 부모 없는 커밋으로 만든다(아직 올리지 않는다)
+        run: |
+          version="${GITHUB_REF_NAME#src-}"
+          (cd bin && sha256sum * > "$RUNNER_TEMP/SHA256SUMS")
+          # 배포 트리의 마켓플레이스는 자기 자신("./")을 가리킨다. 소스 태그와 다른 값은 이 하나뿐이고 검증이 그것을 확인한다.
+          python3 - <<'PY'
+          import json, pathlib
+          path = pathlib.Path(".claude-plugin/marketplace.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+          for plugin in data["plugins"]:
+              plugin["source"] = "./"
+          path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # 커밋의 날짜는 소스 커밋의 것으로 고정한다. publish 를 다시 돌려도 같은 산출물에서 같은 커밋이 나와, 이미 민 태그와 부딪히지 않는다.
+          when="$(git show --no-patch --format=%cI "$GITHUB_SHA")"
+          export GIT_AUTHOR_DATE="$when" GIT_COMMITTER_DATE="$when"
+          git checkout --orphan "release-$version"
+          git add --force bin
+          git add --all
+          git commit --quiet --message "bcode $version (소스 $GITHUB_REF_NAME, $GITHUB_SHA)"
+          git tag "$version"
+      - name: 올리기 전에 배포 트리와 리뷰한 소스의 대응을 확인한다
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/verify_release.sh --local "${GITHUB_REF_NAME#src-}"
+      - name: 검증을 통과한 배포 태그와 Release 를 공개한다
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#src-}"
+          # 다시 돌린 실행에서는 태그가 이미 같은 커밋을 가리킨다. 다른 커밋이면 git 이 거절한다.
+          git push origin "refs/tags/$version"
+          # Release 는 초안으로 만들어 파일을 다 올린 뒤에 공개한다. 중간에 실패하면 초안이 남고, 다시 돌리면 거기서 잇는다.
+          # 없다는 것은 목록 조회가 성공하고 그 안에 이 태그가 없을 때만 안다. 조회가 실패하면(통신, 인증) 여기서 멈춘다.
+          # 태그 하나를 묻는 조회는 없는 것과 실패를 같은 종료 코드로 알려 쓰지 않는다. 초안은 태그로 찾는 API 에 나오지 않아 목록에서 고른다.
+          # 태그는 jq 식에 끼워 넣지 않고 --arg 로 넘긴다. 태그에는 큰따옴표도 들 수 있다.
+          api="repos/$GITHUB_REPOSITORY/releases"
+          found="$(gh api --paginate "$api?per_page=100" | jq --raw-output --arg tag "$version" '.[] | select(.tag_name == $tag) | "\(.id) \(.draft)"')"
+          # 초안은 id 로 붙든다. 태그로 다시 찾으면 그 사이에 같은 태그로 바꿔 놓은 다른 초안을 공개할 수 있다.
+          case "$found" in
+            "")
+              git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null
+              id="$(gh api --method POST "$api" -f "tag_name=$version" -F draft=true -f "name=bcode $version" -f "body=소스 태그 $GITHUB_REF_NAME ($GITHUB_SHA) 에서 빌드했다." | jq --raw-output '.id')" ;;
+            *$'\n'*)
+              echo "태그 $version 의 Release 가 하나가 아니다. 공개하지 않는다: $found" >&2
+              exit 1 ;;
+            *" true") id="${found% true}" ;;
+            *" false")
+              echo "Release $version 은 이미 공개돼 있다. 파일을 바꾸지 않고 아래 단계의 검증만 한다"
+              exit 0 ;;
+            *)
+              echo "Release 목록을 읽지 못했다: $found" >&2
+              exit 1 ;;
+          esac
+          case "$id" in
+            "" | *[!0-9]*)
+              echo "Release 의 id 를 얻지 못했다: $id" >&2
+              exit 1 ;;
+          esac
+          # 첨부를 지우고 올리는 것도 붙든 id 로 한다. 태그로 올리면(gh release upload --clobber) 그 사이에 같은 태그로 바뀌어 들어온
+          # 다른 Release 의 첨부를 지우고 덮어쓴다.
+          # 붙든 것이 아직 이 태그의 초안인지는 첨부를 하나 지우거나 올릴 때마다 바로 앞에서 본다. 같은 id 의 초안이 그 사이에
+          # 공개됐으면 공개본의 첨부를 건드리지 않고 멈춘다. 확인과 동작 사이의 틈은 남는다. GitHub API 에는 "초안일 때만 바꾼다"가 없다.
+          still_the_draft() {
+            release="$(gh api "$api/$id")" || return 1
+            held="$(jq --raw-output '"\(.draft) \(.tag_name)"' <<< "$release")" || return 1
+            if [ "$held" != "true $version" ]; then
+              echo "붙든 Release $id 가 더는 $version 의 초안이 아니다($held). 첨부를 바꾸지 않고 멈춘다" >&2
+              return 1
+            fi
+          }
+          still_the_draft || exit 1
+          upload="$(jq --raw-output '.upload_url' <<< "$release")"
+          upload="${upload%%\{*}"
+          case "$upload" in
+            https://*"/releases/$id/assets") ;;
+            *)
+              echo "첨부를 올릴 주소가 붙든 Release 의 것이 아니다: $upload" >&2
+              exit 1 ;;
+          esac
+          # 같은 이름의 첨부가 있으면 올리기가 거절된다. 이전 실행이 올리다 만 것이므로 그 첨부만 지운다. 첨부의 id 는 붙든 초안의 목록에서 얻는다.
+          gh api --paginate "$api/$id/assets?per_page=100" | jq --raw-output '.[] | "\(.id) \(.name)"' > "$RUNNER_TEMP/draft.before"
+          : > "$RUNNER_TEMP/uploaded"
+          for file in bin/* "$RUNNER_TEMP/SHA256SUMS"; do
+            name="${file##*/}"
+            while read -r asset_id asset_name; do
+              if [ "$asset_name" = "$name" ]; then
+                still_the_draft || exit 1
+                gh api --method DELETE "$api/assets/$asset_id" > /dev/null
+              fi
+            done < "$RUNNER_TEMP/draft.before"
+            # 이름은 앞 단계가 확인한 여덟 파일과 SHA256SUMS 뿐이라 주소에 그대로 붙인다.
+            still_the_draft || exit 1
+            # 올리기 응답은 JSON 값 하나, 방금 올린 그 이름의 첨부(id 는 양의 JSON 정수)여야 한다. 판정은 scripts/upload_answer.py 가 한다(30~33차 리뷰).
+            posted="$(gh api --method POST "$upload?name=$name" -H "Content-Type: application/octet-stream" --input "$file" | python3 scripts/upload_answer.py "$name")"
+            if [ -z "$posted" ]; then
+              echo "올리기 응답이 $name 의 첨부가 아니다" >&2
+              exit 1
+            fi
+            echo "$posted" >> "$RUNNER_TEMP/uploaded"
+          done
+          # 올린 첨부의 이름이 올려야 할 아홉과 정확히 같은지 본다. 응답이 빠진 파일이 있으면 공개하기 전에 여기서 멈춘다.
+          cut -d' ' -f2- "$RUNNER_TEMP/uploaded" | LC_ALL=C sort > "$RUNNER_TEMP/uploaded.names"
+          { find bin -mindepth 1 | cut -c5-; echo SHA256SUMS; } | LC_ALL=C sort | diff - "$RUNNER_TEMP/uploaded.names"
+          # 붙든 초안 안에 든 것이 방금 올린 아홉 파일과 정확히 같고, 그것을 확인한 뒤에도 아직 이 태그의 초안일 때만 공개한다.
+          # 이전 작업이 남긴 다른 첨부가 있으면 무엇인지 모르므로 지우지 않고 멈춘다. 사람이 초안을 보고 지운 뒤 publish 를 다시 돌린다.
+          # 초안인지는 공개 바로 앞에서 본다. 첨부 목록을 쪽마다 받는 동안 태그가 바뀌면 바뀐 태그의 Release 를 공개하게 된다(28차 리뷰 5번).
+          { find bin -mindepth 1 | cut -c5-; echo SHA256SUMS; } | LC_ALL=C sort > "$RUNNER_TEMP/expected.assets"
+          gh api --paginate "$api/$id/assets?per_page=100" | jq --raw-output '.[].name' | LC_ALL=C sort > "$RUNNER_TEMP/draft.assets"
+          diff "$RUNNER_TEMP/expected.assets" "$RUNNER_TEMP/draft.assets"
+          still_the_draft || exit 1
+          # 공개 직전 조회의 첨부도 이번에 올린 첨부와 id 까지 같아야 한다. 세고 난 뒤 더하거나 지운 첨부, 같은 이름으로 바꿔 올린 첨부를
+          # 여기서 본다(29차 리뷰 1번). 첨부의 내용은 새 id 로만 바뀌므로 id 가 같으면 올린 파일 그대로다. 이 조회 뒤의 틈은 남는다.
+          LC_ALL=C sort "$RUNNER_TEMP/uploaded" > "$RUNNER_TEMP/uploaded.sorted"
+          jq --raw-output '.assets[] | "\(.id) \(.name)"' <<< "$release" | LC_ALL=C sort > "$RUNNER_TEMP/final.assets"
+          diff "$RUNNER_TEMP/uploaded.sorted" "$RUNNER_TEMP/final.assets"
+          gh api --method PATCH "$api/$id" -F draft=false > /dev/null
+      - name: 공개된 태그와 Release 를 받아 한 번 더 확인한다
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/verify_release.sh "${GITHUB_REF_NAME#src-}"
+      # main 의 marketplace.json 이 새 배포 태그와 커밋을 가리키게 하는 PR 은 사람이 verify_release.sh 를 다시 돌려 본 뒤 병합한다(설계 8.4절).
+      # 그 PR 을 여는 단계는 3단계에서 더한다.

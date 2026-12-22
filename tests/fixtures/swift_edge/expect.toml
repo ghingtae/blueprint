@@ -1,4 +1,5 @@
 violations = [
   ["A06", "Sources/ordering/adapter/outbound/OrderApi.swift", 3],
   ["A03", "Sources/ordering/domain/Ids.swift", 3],
+  ["A03", "Sources/ordering/domain/CrOnly.swift", 2],
 ]

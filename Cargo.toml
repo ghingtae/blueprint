@@ -1,0 +1,87 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/core/types",
+    "crates/core/platform",
+    "crates/structure/domain",
+    "crates/structure/application",
+    "crates/structure/adapter/inbound",
+    "crates/structure/adapter/outbound",
+    "crates/structure/infrastructure",
+    "crates/guard/domain",
+    "crates/guard/application",
+    "crates/guard/adapter/inbound",
+    "crates/guard/adapter/outbound",
+    "crates/guard/infrastructure",
+    "crates/scaffold/domain",
+    "crates/scaffold/application",
+    "crates/scaffold/adapter/inbound",
+    "crates/scaffold/adapter/outbound",
+    "crates/scaffold/infrastructure",
+    "crates/app",
+]
+
+[workspace.package]
+version = "0.3.0-dev"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+core-types = { path = "crates/core/types" }
+core-platform = { path = "crates/core/platform" }
+structure-domain = { path = "crates/structure/domain" }
+structure-application = { path = "crates/structure/application" }
+structure-inbound = { path = "crates/structure/adapter/inbound" }
+structure-outbound = { path = "crates/structure/adapter/outbound" }
+structure-infrastructure = { path = "crates/structure/infrastructure" }
+guard-domain = { path = "crates/guard/domain" }
+guard-application = { path = "crates/guard/application" }
+guard-inbound = { path = "crates/guard/adapter/inbound" }
+guard-outbound = { path = "crates/guard/adapter/outbound" }
+guard-infrastructure = { path = "crates/guard/infrastructure" }
+scaffold-domain = { path = "crates/scaffold/domain" }
+scaffold-application = { path = "crates/scaffold/application" }
+scaffold-inbound = { path = "crates/scaffold/adapter/inbound" }
+scaffold-outbound = { path = "crates/scaffold/adapter/outbound" }
+scaffold-infrastructure = { path = "crates/scaffold/infrastructure" }
+
+# 외부 crate. 파서는 내부 API 라 `=` 로 고정한다. 올릴 때마다 Parity/compare.py 를 돌린다.
+toml = "1.2"
+regex = "1.13"
+thiserror = "2"
+# Windows 에서 파일의 신원(볼륨 일련번호와 파일 번호)을 unsafe 없이 얻는다. Python 의 os.path.samefile 과 같은 판정이다.
+winapi-util = "0.1"
+unicode-normalization = "0.1"
+caseless = "0.2"
+lexopt = "0.3"
+# derive: TypeScript 컴파일러의 출력을 약속한 꼴로만 읽는다.
+serde = { version = "1", features = ["derive"] }
+# preserve_order: 템플릿 settings.json 의 키 순서를 지킨다. raw_value: TypeScript 컴파일러의 결과를 파일마다 따로 읽는다.
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+tempfile = "3"
+sha2 = "0.10"
+ruff_python_parser = "=0.0.25"
+ruff_python_ast = "=0.0.25"
+ruff_text_size = "=0.0.25"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+let_underscore_must_use = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# 의존 crate 는 개발 빌드에서도 최적화한다. 파서의 재귀가 쓰는 스택이 release 와 같아야
+# "백만 겹에 죽지 않는다"는 테스트가 배포판의 동작을 말한다.
+[profile.dev.package."*"]
+opt-level = 3

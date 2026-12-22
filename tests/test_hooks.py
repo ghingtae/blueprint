@@ -158,8 +158,21 @@ class PostEditTest(unittest.TestCase):
         self.assertEqual("", r.stderr)
 
     def test_file_outside_any_service_is_ignored(self):
+        # 위로 올라가도 archcheck.toml 이 없는 자리여야 "설정 없음" 분기를 탄다. 이 레포 안의 파일은 최상위 archcheck.toml 에 걸린다.
+        with tempfile.TemporaryDirectory() as d:
+            lone = Path(d).resolve() / "ordering" / "domain" / "order.py"
+            lone.parent.mkdir(parents=True)
+            lone.write_text("import requests\n")
+            if any((up / "archcheck.toml").is_file() for up in lone.parents):
+                self.skipTest("임시 폴더 위에 archcheck.toml 이 있다")
+            r = hook("PostToolUse", "Write", lone, cwd=d)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("", r.stderr)
+
+    def test_file_outside_every_root_of_a_service_is_ignored(self):
         r = hook("PostToolUse", "Write", HERE / "test_hooks.py")
         self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("", r.stderr)
 
     def test_adding_an_exception_to_config_is_reported(self):
         r = hook("PostToolUse", "Edit", FX / "config_exception/archcheck.toml")
@@ -225,6 +238,46 @@ class SessionStartTest(unittest.TestCase):
         outside = hook("SessionStart", "", "", cwd="/")
         self.assertIn("arch 스킬", inside.stdout)
         self.assertEqual("", outside.stdout)
+
+
+# 공유 스크립트 ts_reader.js 를 읽으면 PermissionError 가 나는 환경에서 훅을 돌린다.
+WITHOUT_TS_READER = """
+import pathlib, runpy, sys
+real = pathlib.Path.read_text
+def read_text(self, *args, **kwargs):
+    if self.name == "ts_reader.js":
+        raise PermissionError(13, "Permission denied", str(self))
+    return real(self, *args, **kwargs)
+pathlib.Path.read_text = read_text
+sys.argv = sys.argv[1:]
+sys.path.insert(0, str(pathlib.Path(sys.argv[0]).parent))
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+class UnreadableTsReaderTest(unittest.TestCase):
+    """14차 리뷰 2번. 공유 스크립트를 읽지 못해도 TypeScript 와 무관한 훅은 그대로 일하고, TypeScript 루트만 검사하지 못했다고 알린다."""
+
+    def hook(self, name, tool, file_path):
+        event = {"hook_event_name": name, "tool_name": tool, "cwd": str(FX), "tool_input": {"file_path": str(file_path)}}
+        script = {"PreToolUse": "guard.py", "PostToolUse": "post_edit.py"}[name]
+        return subprocess.run([sys.executable, "-c", WITHOUT_TS_READER, str(HOOKS / script)], input=json.dumps(event), capture_output=True, text=True)
+
+    def test_guard_still_blocks_a_secret_file(self):
+        r = self.hook("PreToolUse", "Write", FX / "python" / ".env")
+        self.assertEqual(2, r.returncode, r.stderr)
+        self.assertIn("[A10]", r.stderr)
+
+    def test_python_file_is_still_checked(self):
+        r = self.hook("PostToolUse", "Edit", FX / "python/src/ordering/application/place_order.py")
+        self.assertEqual(2, r.returncode, r.stderr)
+        self.assertIn("[A04]", r.stderr)
+
+    def test_typescript_file_is_reported_unchecked(self):
+        r = self.hook("PostToolUse", "Edit", FX / "typescript/src/ordering/domain/order.ts")
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("검사하지 못했다", r.stderr)
+        self.assertIn("ts_reader.js", r.stderr)
 
 
 if __name__ == "__main__":

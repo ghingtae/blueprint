@@ -1,0 +1,162 @@
+//! 설정을 디스크에 놓는다. archcheck.toml 이 선언한 것에 디스크 표기 경로와 루트 폴더의 모양을 붙인다.
+
+use std::path::PathBuf;
+
+use core_platform::{DiskDir, DiskFile, FsError, Presence, read_text};
+use core_types::Lang;
+use structure_domain::{ConfigError, Declared, RawConfig, RootPresence, RootShape, declare_head, declare_root, nested_roots, no_roots};
+
+use crate::port::ConfigPort;
+
+/// 검사하지 못한 것. 하나라도 있으면 통과가 아니다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gap {
+    pub kind: GapKind,
+    pub path: PathBuf,
+    /// 무엇 때문에 못 했는지 적은 문장.
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GapKind {
+    /// 폴더를 읽지 못해 그 아래 파일을 검사하지 못했다.
+    Unlistable,
+    /// 있는지 없는지 알 수 없었다.
+    Unknowable,
+    /// 바깥 도구(node, typescript)가 없거나 실패해 TypeScript 루트의 파일을 읽지 못했다.
+    Tool,
+}
+
+impl Gap {
+    pub fn unlistable(error: &FsError) -> Self {
+        Self::new(GapKind::Unlistable, error)
+    }
+
+    pub fn unknowable(error: &FsError) -> Self {
+        Self::new(GapKind::Unknowable, error)
+    }
+
+    /// `root` 는 읽지 못한 파일이 든 소스 루트다.
+    pub fn tool(root: &DiskDir, reason: String) -> Self {
+        Self {
+            kind: GapKind::Tool,
+            path: root.as_path().to_path_buf(),
+            reason,
+        }
+    }
+
+    fn new(kind: GapKind, error: &FsError) -> Self {
+        Self {
+            kind,
+            path: error.path().to_path_buf(),
+            reason: error.to_string(),
+        }
+    }
+}
+
+/// 디스크에 놓인 설정.
+#[derive(Debug)]
+pub struct Workspace {
+    pub config_dir: DiskDir,
+    pub declared: Declared,
+    /// `declared.roots` 와 같은 순서. 서로 겹치지 않는다.
+    pub roots: Vec<DiskDir>,
+    /// `declared.roots` 와 같은 순서. 같은 언어의 루트끼리 합친 값이다.
+    pub shapes: Vec<RootShape>,
+    /// 루트의 모양을 묻다가 답을 얻지 못한 것. 모든 보고에 실린다.
+    pub gaps: Vec<Gap>,
+}
+
+impl Workspace {
+    pub fn rust_roots(&self) -> Vec<DiskDir> {
+        let rust = self
+            .declared
+            .roots
+            .iter()
+            .zip(&self.roots)
+            .filter(|(decl, _)| decl.lang.lang() == Lang::Rust);
+        rust.map(|(_, dir)| dir.clone()).collect()
+    }
+}
+
+/// 설정 파일을 읽어 디스크에 놓는다. 실패는 전부 A11 이다.
+pub fn load(config: &dyn ConfigPort, config_file: &DiskFile) -> Result<Workspace, ConfigError> {
+    let name = config_file.file_name().to_string_lossy().into_owned();
+    let text = read_text(config_file).map_err(|e| ConfigError(format!("{name} 를 읽을 수 없다: {e}")))?;
+    place(config, &text, &config_file.parent(), &name, true)
+}
+
+/// 설정의 글이 규칙에 맞는가. 아직 만들지 않은 레포의 설정을 검증할 때 쓴다. 루트 폴더는 없어도 된다.
+pub fn validate_config_text(config: &dyn ConfigPort, text: &str, config_dir: &DiskDir, name: &str) -> Result<(), ConfigError> {
+    place(config, text, config_dir, name, false).map(|_| ())
+}
+
+fn place(config: &dyn ConfigPort, text: &str, config_dir: &DiskDir, name: &str, require_roots: bool) -> Result<Workspace, ConfigError> {
+    let raw: RawConfig = config
+        .parse(text)
+        .map_err(|e| ConfigError(format!("{name} 를 읽을 수 없다: {e}")))?;
+    let (contexts, generated) = declare_head(&raw, name)?;
+    let mut decls = Vec::new();
+    let mut roots = Vec::new();
+    for raw_root in &raw.roots {
+        let presence = match (&raw_root.path, require_roots) {
+            (Some(path), true) => match config_dir.presence(path) {
+                Ok(Presence::Dir) => RootPresence::Dir,
+                Ok(_) => RootPresence::Missing,
+                Err(e) => RootPresence::Unknown(e.to_string()),
+            },
+            _ => RootPresence::NotRequired,
+        };
+        let decl = declare_root(raw_root, &presence)?;
+        let dir = config_dir.join_raw(&decl.path).on_disk();
+        roots.push(dir.map_err(|e| ConfigError(format!("[[root]] path '{}' 폴더를 확인할 수 없다: {e}", decl.path)))?);
+        decls.push(decl);
+    }
+    if roots.is_empty() {
+        return Err(no_roots(name));
+    }
+    for (a, outer) in roots.iter().enumerate() {
+        for (b, inner) in roots.iter().enumerate() {
+            if a != b && outer.contains_dir(inner) {
+                let shown = |dir: &DiskDir| config_dir.report_path(dir.as_path()).to_string();
+                return Err(nested_roots(&shown(inner), &shown(outer)));
+            }
+        }
+    }
+    let mut gaps = Vec::new();
+    let own_shapes: Vec<RootShape> = roots.iter().map(|root| shape_of(root, &mut gaps)).collect();
+    let lang_of = |i: usize| decls.get(i).map(|d| d.lang.lang());
+    let shapes = (0..roots.len())
+        .map(|i| {
+            let same_lang = own_shapes.iter().enumerate().filter(|(j, _)| lang_of(*j) == lang_of(i));
+            same_lang.fold(RootShape::default(), |all, (_, shape)| all.or(*shape))
+        })
+        .collect();
+    Ok(Workspace {
+        config_dir: config_dir.clone(),
+        declared: Declared {
+            contexts,
+            generated,
+            roots: decls,
+        },
+        roots,
+        shapes,
+        gaps,
+    })
+}
+
+/// 루트에 공통 폴더가 있는가. 답을 얻지 못하면 있다고 보고(더 엄격한 쪽) 검사하지 못한 것으로 남긴다.
+fn shape_of(root: &DiskDir, gaps: &mut Vec<Gap>) -> RootShape {
+    let mut is_dir = |rel: &str| match root.presence(rel) {
+        Ok(presence) => presence == Presence::Dir,
+        Err(e) => {
+            gaps.push(Gap::unknowable(&e));
+            true
+        }
+    };
+    RootShape {
+        has_app: is_dir("app"),
+        has_core: is_dir("core"),
+        has_core_platform: is_dir("core/platform"),
+    }
+}

@@ -359,46 +359,62 @@ def blank_block_comments(text: str) -> str:
     return LINE_START_BLOCK_COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
 
 
-TS_READER = r"""
-const fs = require("fs");
-const bases = process.argv.slice(1);
-let ts = null;
-for (const base of bases) {
-  try { ts = require(require.resolve("typescript", { paths: [base] })); break; } catch (e) {}
-}
-if (!ts) {
-  process.stdout.write(JSON.stringify({ error: "missing" }));
-} else {
-  const out = {};
-  const K = ts.SyntaxKind;
-  for (const f of JSON.parse(fs.readFileSync(0, "utf8"))) {
-    const kind = f.endsWith(".tsx") ? ts.ScriptKind.TSX : f.endsWith(".jsx") ? ts.ScriptKind.JSX : /\.(js|mjs|cjs)$/.test(f) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
-    let text;
-    try { text = fs.readFileSync(f, "utf8"); } catch (e) { out[f] = { error: String(e.message || e) }; continue; }
-    const sf = ts.createSourceFile(f, text, ts.ScriptTarget.Latest, true, kind);
-    const found = [];
-    const emptyCatches = [];
-    const add = lit => { if (lit && ts.isStringLiteralLike(lit)) found.push([sf.getLineAndCharacterOfPosition(lit.getStart(sf)).line + 1, lit.text]); };
-    const visit = n => {
-      if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier) add(n.moduleSpecifier);
-      else if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference)) add(n.moduleReference.expression);
-      else if (ts.isCallExpression(n) && (n.expression.kind === K.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === "require"))) add(n.arguments[0]);
-      else if (ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument)) add(n.argument.literal);
-      else if (ts.isJSDocImportTag && ts.isJSDocImportTag(n)) add(n.moduleSpecifier);
-      if (ts.isCatchClause(n) && n.block.statements.length === 0) emptyCatches.push(sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1);
-      if (n.jsDoc) n.jsDoc.forEach(visit);
-      ts.forEachChild(n, visit);
-    };
-    visit(sf);
-    const diagnostics = sf.parseDiagnostics.concat(sf.jsDocDiagnostics || []).slice(0, 3).map(d => {
-      const pos = sf.getLineAndCharacterOfPosition(d.start || 0).line + 1;
-      return [pos, ts.flattenDiagnosticMessageText(d.messageText, " ")];
-    });
-    out[f] = { imports: found, diagnostics, emptyCatches };
-  }
-  process.stdout.write(JSON.stringify({ version: ts.version, files: out }));
-}
-"""
+# TypeScript 컴파일러로 파일을 읽는 스크립트. Rust 판(bcode)이 같은 파일을 실행 파일에 넣어 쓴다. 두 판의 스크립트는 하나다.
+# TypeScript 를 읽을 때 처음 한 번 읽는다. 읽지 못해도 TypeScript 와 무관한 훅은 일한다.
+_ts_reader: str | None = None
+
+
+def ts_reader() -> str:
+    global _ts_reader
+    if _ts_reader is None:
+        path = HARNESS / "crates" / "structure" / "adapter" / "outbound" / "src" / "ts_reader.js"
+        try:
+            _ts_reader = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            raise ToolError(f"TypeScript 컴파일러를 돌릴 스크립트를 읽지 못해 TypeScript 파일을 검사할 수 없다: {e}")
+    return _ts_reader
+
+
+# ts_reader.js 의 출력 꼴. 꼴은 그 스크립트 머리 주석에 적었고, Rust 판(tsc.rs)도 같은 꼴로 검사한다.
+# str 은 글, int 는 0 이상 2^32 미만의 정수(bool 은 아니다), [x] 는 x 의 배열, (a, b) 는 그 길이의 배열,
+# dict 는 키가 똑같은 객체, 그 밖의 값은 그 값 자체다.
+TS_PAIRS = [(int, str)]
+TS_READ = {"imports": TS_PAIRS, "diagnostics": TS_PAIRS, "emptyCatches": [int]}
+TS_UNREADABLE = {"error": str}
+TS_GARBLED = "TypeScript 컴파일러의 출력이 약속한 꼴이 아니다"
+
+
+def fits(value: object, shape: object) -> bool:
+    if shape is str:
+        return type(value) is str
+    if shape is int:
+        return type(value) is int and 0 <= value < 2**32
+    if type(shape) is list:
+        return type(value) is list and all(fits(v, shape[0]) for v in value)
+    if type(shape) is tuple:
+        return type(value) is list and len(value) == len(shape) and all(fits(v, s) for v, s in zip(value, shape))
+    if type(shape) is dict:
+        return type(value) is dict and value.keys() == shape.keys() and all(fits(value[k], s) for k, s in shape.items())
+    return type(value) is type(shape) and value == shape
+
+
+def well_formed(value: object) -> bool:
+    """어느 글에도 짝 없는 서로게이트가 없다. Rust 판의 문자열은 그 값을 담지 못한다."""
+    if type(value) is str:
+        return not any("\ud800" <= c <= "\udfff" for c in value)
+    if type(value) is list:
+        return all(well_formed(v) for v in value)
+    if type(value) is dict:
+        return all(well_formed(v) for v in value.values())
+    return True
+
+
+def unique_keys(pairs: list[tuple[str, object]]) -> dict:
+    """같은 객체에 같은 키가 두 번 나오면 약속한 꼴이 아니다. json.loads 는 뒤의 값으로 덮어쓴다."""
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise ValueError("같은 키가 두 번 나온다")
+    return out
 
 
 def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
@@ -409,23 +425,51 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
         raise ToolError(cfg.tool_error or "TypeScript 컴파일러를 쓸 수 없다")
     bases = [str(HARNESS), str(cfg.dir), str(root.path)]
     try:
-        r = subprocess.run(["node", "-e", TS_READER, *bases], input=json.dumps([str(p) for p in todo]), capture_output=True, text=True)
+        reader = ts_reader()
+    except ToolError:
+        cfg.typescript_unavailable.add(root.path)
+        raise
+    sent = {str(p) for p in todo}
+    try:
+        r = subprocess.run(["node", "-e", reader, *bases], input=json.dumps(sorted(sent)).encode(), capture_output=True)
     except OSError:
         cfg.typescript_unavailable.add(root.path)
         raise ToolError("node 를 찾지 못해 TypeScript 파일을 검사할 수 없다. Node.js 를 설치한다")
     if r.returncode != 0:
-        raise ToolError(f"TypeScript import 를 읽지 못했다: {r.stderr.strip()[:300]}")
-    data = json.loads(r.stdout)
-    if "error" in data:
+        stderr = r.stderr.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+        # 줄바꿈은 " | " 로 접어 한 줄로 낸다. Rust 판도 같다.
+        raise ToolError(f"TypeScript import 를 읽지 못했다: {stderr.strip()[:300].replace(chr(10), ' | ')}")
+    try:
+        # -0 은 Rust 판(serde_json)이 정수로 읽지 않는다. 너무 깊이 중첩된 값은 RecursionError 를 낸다. 둘 다 약속한 꼴이 아니다.
+        data = json.loads(r.stdout.decode("utf-8"), parse_int=lambda t: -0.0 if t == "-0" else int(t), object_pairs_hook=unique_keys)
+    except (ValueError, RecursionError):
+        raise ToolError(TS_GARBLED)
+    if fits(data, {"error": "missing"}) or (fits(data, {"error": "load", "message": str}) and well_formed(data["message"])):
         cfg.typescript_unavailable.add(root.path)
-        raise ToolError("typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다")
+        if data["error"] == "missing":
+            raise ToolError("typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다")
+        raise ToolError(f"typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: {data['message']}")
+    if not (
+        type(data) is dict
+        and data.keys() == {"version", "files"}
+        and fits(data["version"], str)
+        and well_formed(data["version"])
+        and type(data["files"]) is dict
+        and data["files"].keys() == sent
+        and all(fits(result, TS_READ) or fits(result, TS_UNREADABLE) for result in data["files"].values())
+    ):
+        raise ToolError(TS_GARBLED)
     for f, result in data["files"].items():
+        # 응답 전체가 꼴에 맞을 때만 여기 온다. 짝 없는 서로게이트가 든 파일은 Rust 판과 같이 그 파일만 읽지 못한 것으로 둔다.
+        if not well_formed(result):
+            cfg.ts_imports[Path(f)] = ([], [(0, "TypeScript 컴파일러의 결과를 옮기지 못했다. 문자열에 짝 없는 서로게이트가 있으면 옮기지 못한다")])
+            continue
         if "error" in result:
             cfg.ts_imports[Path(f)] = ([], [(0, f"파일을 읽을 수 없다: {result['error']}")])
             continue
         diagnostics = [(line, f"{msg} (TypeScript {data['version']})") for line, msg in result["diagnostics"]]
         cfg.ts_imports[Path(f)] = ([(line, spec) for line, spec in result["imports"]], diagnostics)
-        cfg.ts_empty_catches[Path(f)] = list(result["emptyCatches"])
+        cfg.ts_empty_catches[Path(f)] = result["emptyCatches"]
 
 
 def normalize(parts: list[str], spec_parts: tuple[str, ...]) -> tuple[str, ...] | None:

@@ -1,0 +1,4 @@
+# 줄 끝을 운영체제와 관계없이 LF 로 둔다. 실행 파일에 넣는 templates/ 와 rules.toml 의 해시가 Windows 에서도 같아야 한다.
+* text=auto eol=lf
+# 홀로 선 CR 을 줄 끝으로 쓰는 fixture. 줄 끝을 바꾸면 시험하는 것이 사라진다.
+tests/fixtures/**/CrOnly.* -text

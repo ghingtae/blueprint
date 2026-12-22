@@ -19,7 +19,11 @@ class NewServiceTest(unittest.TestCase):
                 self.assertTrue((Path(d) / rel).is_file(), rel)
             self.assertFalse((Path(d) / ".claude/settings.json").exists(), "권한 파일은 사람이 옵션을 줄 때만 만든다")
             self.assertIn("uses: acme/blueprint/", (Path(d) / ".github/workflows/arch.yml").read_text())
-            self.assertIn("`ordering`: 주문", (Path(d) / "CLAUDE.md").read_text())
+            guide = (Path(d) / "CLAUDE.md").read_text(encoding="utf-8")
+            self.assertIn("`ordering`: 주문", guide)
+            template = (HARNESS / "templates" / "CLAUDE.md").read_text(encoding="utf-8")
+            rule = template.split("## 폴더 이름\n", 1)[1].split("\n\n## ", 1)[0]
+            self.assertIn(f"\n\n## 폴더 이름\n{rule}\n\n## 명령\n", guide)
 
     def test_writes_claude_settings_only_when_asked(self):
         import json
@@ -90,6 +94,46 @@ class NewServiceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch("builtins.open", failing_open):
             self.assertEqual(1, new_service.main([d] + ARGS))
             self.assertEqual([], [p for p in Path(d).rglob("*") if p.is_file()])
+
+    def test_a_template_without_the_folder_name_section_is_one_sentence_and_nothing_is_made(self):
+        """Rust 판과 같은 한 문장으로 끝난다. 전에는 str.index 의 ValueError 가 traceback 으로 나왔다."""
+        import contextlib
+        import io
+        import shutil
+        from unittest import mock
+
+        sys.path.insert(0, str(HARNESS / "scripts"))
+        import new_service
+
+        with tempfile.TemporaryDirectory() as harness, tempfile.TemporaryDirectory() as d:
+            shutil.copytree(HARNESS / "templates", Path(harness) / "templates")
+            guide = Path(harness) / "templates" / "CLAUDE.md"
+            guide.write_text(guide.read_text(encoding="utf-8").replace("\n## 폴더 이름\n", "\n## 폴더\n"), encoding="utf-8")
+            said = io.StringIO()
+            with mock.patch.object(new_service, "HARNESS", Path(harness)), contextlib.redirect_stderr(said):
+                self.assertEqual(1, new_service.main([d] + ARGS))
+            self.assertEqual("new_service: 템플릿을 읽지 못했다. bcode 의 결함이다: templates/CLAUDE.md 에 ## 폴더 이름 절이 없다\n", said.getvalue())
+            self.assertEqual([], list(Path(d).iterdir()))
+
+    def test_a_failing_structure_check_after_creation_keeps_the_files(self):
+        # 되돌리기는 파일을 만드는 동안의 실패에만 쓴다. 기존 소스의 위반을 보여 주는 것이 방금 만든 설정이다.
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "src/ordering/domain").mkdir(parents=True)
+            (Path(d) / "src/ordering/domain/order.ts").write_text('import express from "express";\n')
+            r = subprocess.run(SCRIPT + [d] + ARGS, capture_output=True, text=True)
+            self.assertEqual(1, r.returncode, r.stdout)
+            self.assertIn("[A08]", r.stderr)
+            for rel in ("archcheck.toml", "CLAUDE.md", ".github/workflows/arch.yml", "src/.gitkeep"):
+                self.assertTrue((Path(d) / rel).is_file(), rel)
+
+    def test_a_folder_that_cannot_be_made_leaves_nothing_behind(self):
+        # .github 자리에 파일이 있으면 설정과 안내 문서를 만든 뒤에 실패한다. Rust 판과 같은 시나리오다.
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".github").write_text("폴더가 아니다")
+            r = subprocess.run(SCRIPT + [d] + ARGS, capture_output=True, text=True)
+            self.assertEqual(1, r.returncode, r.stdout)
+            self.assertIn("이번에 만든 파일을 지웠다", r.stderr)
+            self.assertEqual([".github"], sorted(str(p.relative_to(d)) for p in Path(d).rglob("*") if p.is_file()))
 
     def test_without_org_points_at_the_public_blueprint(self):
         with tempfile.TemporaryDirectory() as d:

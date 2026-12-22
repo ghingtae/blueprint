@@ -6,13 +6,13 @@ import unittest
 from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent
-SYNC = [sys.executable, str(HARNESS / "scripts" / "sync_book.py")]
+SYNC = [sys.executable, str(HARNESS / "Book" / "sync_book.py")]
 PUBLISHED = {"README.md", ".gitignore", ".github/workflows/pages.yml", "mkdocs.yml", "docs_hooks.py", "requirements-docs.txt", "rules/rules.toml", "LICENSE"}
 
 
 def make_source(d: Path) -> Path:
     src = d / "src"
-    for rel in ("docs", "book", "rules"):
+    for rel in ("Docs", "Book", "rules"):
         shutil.copytree(HARNESS / rel, src / rel)
     for rel in ("mkdocs.yml", "docs_hooks.py", "requirements-docs.txt", "LICENSE"):
         shutil.copy(HARNESS / rel, src / rel)
@@ -44,10 +44,10 @@ class SyncBookTest(unittest.TestCase):
             self.assertEqual(0, r.returncode, r.stderr)
             got = files(book)
             self.assertTrue(PUBLISHED <= got, PUBLISHED - got)
-            self.assertEqual(set(), {f for f in got - PUBLISHED if not f.startswith("docs/")})
+            self.assertEqual(set(), {f for f in got - PUBLISHED if not f.startswith("Docs/")})
             self.assertNotIn("old.md", got)
             self.assertFalse(any("archcheck" in f for f in got))
-            docs = {p.relative_to(src).as_posix() for p in (src / "docs").rglob("*") if p.is_file()}
+            docs = {p.relative_to(src).as_posix() for p in (src / "Docs").rglob("*") if p.is_file()}
             self.assertTrue(docs and docs <= got, docs - got)
             for f in docs:
                 self.assertEqual((src / f).read_bytes(), (book / f).read_bytes(), f)
@@ -59,14 +59,14 @@ class SyncBookTest(unittest.TestCase):
         for name in (".env", "copy_of_checker.py", "notes.sh"):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as d:
                 src, book = make_source(Path(d)), make_book(Path(d))
-                (src / "docs" / name).write_text("X=1\n")
+                (src / "Docs" / name).write_text("X=1\n")
                 r = self.run_sync(src, book)
                 self.assertNotEqual(0, r.returncode)
                 self.assertIn(name, r.stderr)
                 self.assertEqual({"old.md"}, files(book))
 
     def test_a_symlink_in_the_source_stops_everything(self):
-        for rel in ("book/README.md", "docs/index.md", "docs/methodology"):
+        for rel in ("Book/README.md", "Docs/index.md", "Docs/methodology"):
             with self.subTest(rel=rel), tempfile.TemporaryDirectory() as d:
                 src, book = make_source(Path(d)), make_book(Path(d))
                 target = src / rel
@@ -111,8 +111,8 @@ class SyncBookEdgeTest(unittest.TestCase):
     def test_a_hidden_folder_inside_docs_stops_everything(self):
         with tempfile.TemporaryDirectory() as d:
             src, book = make_source(Path(d)), make_book(Path(d))
-            (src / "docs" / ".private").mkdir()
-            (src / "docs" / ".private" / "memo.md").write_text("비공개 메모\n")
+            (src / "Docs" / ".private").mkdir()
+            (src / "Docs" / ".private" / "memo.md").write_text("비공개 메모\n")
             r = self.run_sync(src, book)
             self.assertNotEqual(0, r.returncode)
             self.assertIn(".private", r.stderr)
@@ -122,8 +122,8 @@ class SyncBookEdgeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             src, book = make_source(Path(d)), make_book(Path(d))
             elsewhere = Path(d) / "elsewhere"
-            shutil.move(str(src / "book"), elsewhere)
-            (src / "book").symlink_to(elsewhere)
+            shutil.move(str(src / "Book"), elsewhere)
+            (src / "Book").symlink_to(elsewhere)
             r = self.run_sync(src, book)
             self.assertNotEqual(0, r.returncode)
             self.assertEqual({"old.md"}, files(book))
@@ -147,7 +147,7 @@ class SyncBookEdgeTest(unittest.TestCase):
             self.assertTrue((book / "metadata").is_dir())
 
     def test_a_failed_write_puts_the_old_book_back(self):
-        sys.path.insert(0, str(HARNESS / "scripts"))
+        sys.path.insert(0, str(HARNESS / "Book"))
         import sync_book
         from unittest import mock
 
@@ -170,7 +170,7 @@ class SyncBookEdgeTest(unittest.TestCase):
             self.assertEqual([".git", "old.md"], sorted(p.name for p in book.iterdir()))
 
     def test_a_failed_backup_move_puts_the_old_book_back(self):
-        sys.path.insert(0, str(HARNESS / "scripts"))
+        sys.path.insert(0, str(HARNESS / "Book"))
         import sync_book
         from unittest import mock
 
@@ -193,12 +193,12 @@ class SyncBookEdgeTest(unittest.TestCase):
             self.assertEqual([], [p for p in (book / ".git").iterdir() if p.name.startswith("sync-book-")])
 
     def test_an_unreadable_docs_folder_stops_everything(self):
-        sys.path.insert(0, str(HARNESS / "scripts"))
+        sys.path.insert(0, str(HARNESS / "Book"))
         import sync_book
 
         with tempfile.TemporaryDirectory() as d:
             src, book = make_source(Path(d)), make_book(Path(d))
-            locked = src / "docs" / "methodology"
+            locked = src / "Docs" / "methodology"
             locked.chmod(0)
             try:
                 with self.assertRaises((sync_book.SyncError, OSError)):
@@ -208,7 +208,7 @@ class SyncBookEdgeTest(unittest.TestCase):
             self.assertEqual({"old.md"}, files(book))
 
     def test_a_file_whose_type_cannot_be_read_stops_everything(self):
-        sys.path.insert(0, str(HARNESS / "scripts"))
+        sys.path.insert(0, str(HARNESS / "Book"))
         import sync_book
         from unittest import mock
 
@@ -227,7 +227,7 @@ class SyncBookEdgeTest(unittest.TestCase):
             self.assertEqual({"old.md"}, files(book))
 
     def test_when_cleanup_also_fails_the_error_names_the_backup(self):
-        sys.path.insert(0, str(HARNESS / "scripts"))
+        sys.path.insert(0, str(HARNESS / "Book"))
         import sync_book
         from unittest import mock
 

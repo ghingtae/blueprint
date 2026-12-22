@@ -1,0 +1,116 @@
+//! 실행 파일 bcode. 명령(check, hook, new-service, version)을 컨텍스트의 조립 결과에 잇고, scaffold 의 포트를 structure 의 유스케이스에 잇는다. 업무 판단을 두지 않는다.
+
+mod version;
+
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::process::ExitCode;
+
+use core_platform::DiskDir;
+use core_types::CONFIG_NAME;
+use scaffold_application::port::{ConfigRulePort, StructureCheckPort, Transcript};
+use structure_application::validate_config_text;
+use structure_infrastructure::{Structure, on_parser_stack};
+
+/// 실행하지 못했다.
+const FAILED: u8 = 1;
+/// 명령을 알아듣지 못했다. 훅에서는 Claude Code 가 이 값을 "막는다"로 읽는다.
+const BAD_USAGE: u8 = 2;
+
+const USAGE: &str = "쓰는 법:
+  bcode check [--config PATH] [FILE...]
+  bcode hook session-start|guard|post-edit|post-bash    (stdin 으로 훅 이벤트 JSON)
+  bcode new-service DIR --name ... --summary ... --lang ... --root ... --context ...
+  bcode version [--json]";
+
+fn main() -> ExitCode {
+    let mut args = std::env::args_os().skip(1);
+    let command = args.next();
+    let code = match command.as_deref().and_then(|c| c.to_str()) {
+        Some("check") => structure_infrastructure::check_command(args.collect()),
+        Some("hook") => hook(args.next()),
+        Some("new-service") => new_service(args.collect()),
+        Some("version") => match version::shown(&args.collect::<Vec<_>>()) {
+            // 쓰지 못한 실행을 성공이라고 하지 않는다.
+            Some(text) => match writeln!(std::io::stdout(), "{text}") {
+                Ok(()) => 0,
+                Err(_) => FAILED,
+            },
+            None => usage(),
+        },
+        _ => usage(),
+    };
+    ExitCode::from(code)
+}
+
+/// stderr 에 알린다. `eprintln!` 은 쓰지 못하면 패닉하고 종료 코드가 101 이 된다. 훅의 종료 코드는 알리지 못해도 남아야 한다.
+fn tell(message: std::fmt::Arguments<'_>) {
+    drop(writeln!(std::io::stderr(), "{message}"));
+}
+
+fn usage() -> u8 {
+    tell(format_args!("{USAGE}"));
+    BAD_USAGE
+}
+
+fn hook(name: Option<OsString>) -> u8 {
+    let Some(name) = name.as_deref().and_then(|n| n.to_str()) else {
+        return usage();
+    };
+    let mut event = Vec::new();
+    if let Err(e) = std::io::stdin().lock().read_to_end(&mut event) {
+        tell(format_args!("bcode: 훅 이벤트를 stdin 에서 읽지 못했다: {e}"));
+        return BAD_USAGE;
+    }
+    match name {
+        "guard" => guard_infrastructure::hook_command(&event),
+        other => structure_infrastructure::hook_command(other, event).unwrap_or_else(usage),
+    }
+}
+
+/// 새 레포를 만든 뒤의 구조 검사가 구문을 해석하므로 큰 스택에서 돌린다.
+fn new_service(args: Vec<OsString>) -> u8 {
+    let run = move || -> Result<u8, String> {
+        let structure = Structure::new()?;
+        Ok(scaffold_infrastructure::new_service_command(
+            args,
+            &ConfigRules(&structure),
+            &RepoCheck(&structure),
+        ))
+    };
+    match on_parser_stack(run) {
+        Ok(Ok(code)) => code,
+        Ok(Err(e)) | Err(e) => {
+            tell(format_args!("bcode: {e}"));
+            FAILED
+        }
+    }
+}
+
+/// scaffold 의 "만들 설정이 규칙에 맞는가"를 structure 의 설정 검증으로 답한다.
+struct ConfigRules<'s>(&'s Structure);
+
+impl ConfigRulePort for ConfigRules<'_> {
+    fn validate(&self, config_text: &str, dir: &DiskDir) -> Result<(), String> {
+        validate_config_text(self.0.checker().config, config_text, dir, CONFIG_NAME).map_err(|e| e.to_string())
+    }
+}
+
+/// scaffold 의 "만든 레포가 검사를 통과하는가"를 `bcode check --config` 한 번으로 답한다.
+struct RepoCheck<'s>(&'s Structure);
+
+impl StructureCheckPort for RepoCheck<'_> {
+    fn check(&self, config_file: &Path) -> Transcript {
+        let mut transcript = Transcript::default();
+        let args = vec![OsString::from("--config"), config_file.as_os_str().to_owned()];
+        let checked = std::env::current_dir().and_then(|cwd| self.0.check(args, cwd, &mut transcript.stdout, &mut transcript.stderr));
+        transcript.exit = checked.unwrap_or_else(|e| {
+            transcript
+                .stderr
+                .extend(format!("bcode: 구조 검사를 돌리지 못했다: {e}\n").into_bytes());
+            FAILED
+        });
+        transcript
+    }
+}

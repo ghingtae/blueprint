@@ -8,11 +8,11 @@
 
 **전자책 사이트(공개): <https://ghingtae.github.io/blueprint-book/>**
 
-문서 원본은 이 레포의 `docs/` 에 있고, 문서 묶음(`docs/`, `mkdocs.yml`, `docs_hooks.py`, `rules/rules.toml`)을 레포 `ghingtae/blueprint-book` 으로 복사해 사이트로 배포한다. 문서는 여기서 고친다. 라이선스는 MIT 다.
+문서 원본은 이 레포의 `Docs/` 에 있고, 문서 묶음(`Docs/`, `mkdocs.yml`, `docs_hooks.py`, `rules/rules.toml`)을 레포 `ghingtae/blueprint-book` 으로 복사해 사이트로 배포한다. 문서는 여기서 고친다. 라이선스는 MIT 다.
 
 | 들어 있는 것 | 위치 |
 |---|---|
-| 개발 방법론 1~5편(클린 아키텍처, DDD, SDD·WBS, 디자인 시스템, AI 하네스) | `docs/methodology/` |
+| 개발 방법론 1~5편(클린 아키텍처, DDD, SDD·WBS, 디자인 시스템, AI 하네스) | `Docs/methodology/` |
 | 규칙 목록. 검사기, 훅, 스킬, 문서 사이트가 모두 이 파일을 읽는다 | `rules/rules.toml` |
 | 구조 검사기, Claude Code 훅·스킬·에이전트, 재사용 CI 워크플로 | `archcheck/`, `hooks/`, `skills/`, `agents/`, `.github/workflows/arch.yml` |
 | 새 서비스 시작 스크립트와 템플릿 | `scripts/new_service.py`, `templates/` |

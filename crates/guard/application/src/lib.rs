@@ -1,0 +1,80 @@
+//! 도구 호출 전 보호 판정(A09, A10)의 application. 유스케이스와 포트. domain 과 core 만 쓴다.
+
+pub mod port;
+
+use std::path::Path;
+
+use core_platform::{FsError, RawPath, Spelling, Spellings};
+use core_types::{PROTECTED_PATHS, Violation};
+use guard_domain::{Access, Dialect, Generated, Target, ToolCall, judge};
+
+use crate::port::{GeneratedPatternsPort, GeneratedRead};
+
+/// 판정할 도구 호출. 경로는 밖에서 들어온 그대로다.
+#[derive(Debug)]
+pub enum Request {
+    Shell { dialect: Dialect, command: String },
+    File { access: Access, path: RawPath },
+}
+
+/// 포트를 꽂은 보호 판정.
+pub struct Guard<'p> {
+    pub generated: &'p dyn GeneratedPatternsPort,
+}
+
+impl Guard<'_> {
+    /// 막을 이유를 돌려준다. 경로의 표기를 얻지 못하면 판정할 수 없다. 부르는 쪽은 그때도 막는다.
+    pub fn judge(&self, request: &Request) -> Result<Vec<Violation>, FsError> {
+        let call = match request {
+            Request::Shell { dialect, command } => ToolCall::Shell {
+                dialect: *dialect,
+                command: command.clone(),
+            },
+            Request::File { access, path } => {
+                let file = path.spellings()?;
+                let end = |end: &[Spelling]| -> Result<Target, FsError> {
+                    let spellings = end.iter().map(|at| self.spelling(&file, at)).collect::<Result<_, _>>()?;
+                    Ok(Target { spellings })
+                };
+                let targets = [&file.here, &file.there]
+                    .into_iter()
+                    .filter(|spelled| !spelled.is_empty())
+                    .map(|spelled| end(spelled))
+                    .collect::<Result<_, _>>()?;
+                ToolCall::File { access: *access, targets }
+            }
+        };
+        Ok(judge(&call, PROTECTED_PATHS))
+    }
+
+    /// 표기 하나를 그 표기의 위에서 가장 가까운 archcheck.toml 기준으로 본다(guard.py 의 `check_path`).
+    fn spelling(&self, file: &Spellings, at: &Spelling) -> Result<guard_domain::Spelling, FsError> {
+        let config = at.config_above()?;
+        let base = config.as_ref().unwrap_or(at).as_path().parent().unwrap_or(Path::new(""));
+        let generated = match &config {
+            None => Generated::NoConfig,
+            Some(config) => match self.generated.read(config) {
+                GeneratedRead::Known(patterns) => Generated::Known(patterns),
+                GeneratedRead::Unreadable => Generated::Unreadable {
+                    target_is_the_config: names(file, at, &RawPath::new(config.as_path()).spellings()?),
+                },
+            },
+        };
+        Ok(guard_domain::Spelling {
+            rel: at.as_posix_below(base),
+            full: at.as_posix(),
+            generated,
+        })
+    }
+}
+
+/// `file` 의 표기 `at` 이 설정 파일 `config` 를 가리키는가. 깨진 설정 파일 자신은 고칠 수 있어야 한다.
+/// Python 판의 표기는 Python 판처럼 설정 파일의 Python 판 표기와 글자로 견준다. 별칭으로 가리킨 설정 파일은 그래서 설정 파일로 보지 않는다.
+/// 그 밖의 표기는 두 파일의 표기 가운데 겹치는 것이 있으면 같은 파일이다. 링크인 폴더를 거친 경로로 설정 파일을 고칠 때가 그렇다.
+fn names(file: &Spellings, at: &Spelling, config: &Spellings) -> bool {
+    if at.is_pythons() {
+        config.each().any(|own| own.is_pythons() && own.as_path() == at.as_path())
+    } else {
+        file.each().any(|any| config.each().any(|own| own.as_path() == any.as_path()))
+    }
+}
