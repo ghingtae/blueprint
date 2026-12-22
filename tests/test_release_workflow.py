@@ -296,6 +296,11 @@ class Retry(unittest.TestCase):
         elif method == "GET" and re.fullmatch(r"/[0-9]+", rest):
             said("gh api view " + rest[1:])
             held = release(rest[1:])
+            # publish_at_view 는 이 Release 를 몇 번째로 볼 때, 그 바로 앞에서 다른 작업자가 공개한 것이다.
+            state["views"] = state.get("views", 0) + 1
+            if state["views"] == state.get("publish_at_view"):
+                held["draft"] = False
+            save()
             print(json.dumps({**held, "upload_url": f"https://uploads.example.test/repos/owner/repo/releases/{held['id']}/assets{{?name,label}}"}))
         elif method == "DELETE" and re.fullmatch(r"/assets/[0-9]+", rest):
             asset = int(rest.rsplit("/", 1)[1])
@@ -320,10 +325,12 @@ class Retry(unittest.TestCase):
             sys.exit(f"가짜 gh 가 모르는 호출: {args}")
         """)
 
-    def release_step(self, releases: list[dict], leftover: tuple[str, ...] = (), fail: dict | None = None, swap: dict | None = None, tag: str = "v9.9.9") -> tuple[int, list[str], list[dict]]:
+    def release_step(self, releases: list[dict], leftover: tuple[str, ...] = (), fail: dict | None = None, swap: dict | None = None, tag: str = "v9.9.9", publish_at_view: int = 0) -> tuple[int, list[str], list[dict]]:
         """releases 가 원격에 있을 때 공개 단계의 종료 코드, 부른 명령, 끝난 뒤의 Release 들.
-        leftover 는 초안에 남아 있던 첨부, fail 은 실패시킬 조회와 그 종료 코드, swap 은 올리기 직전에 같은 태그로 바뀌어 들어온 Release.
-        첨부는 넣을 때 이름으로 적고, 돌려줄 때는 이름과 id 로 적는다. 이어진 지우기와 올리기는 "delete N xM", "upload N xM" 한 줄씩으로 줄인다."""
+        leftover 는 초안에 남아 있던 첨부, fail 은 실패시킬 조회와 그 종료 코드, swap 은 올리기 직전에 같은 태그로 바뀌어 들어온 Release,
+        publish_at_view 는 붙든 Release 를 몇 번째로 볼 때 그 바로 앞에서 다른 작업자가 공개했는가다.
+        첨부는 넣을 때 이름으로 적고, 돌려줄 때는 이름과 id 로 적는다. 이어진 지우기와 올리기는 "delete N xM", "upload N xM" 한 줄씩으로 줄인다.
+        지우기와 올리기는 하나하나가 바로 앞에서 그 Release 를 다시 본다. 그 조회는 여기서 확인하고 부른 명령에서는 뺀다."""
         body = [body for _, body in publish_steps() if "gh api --method PATCH" in body][0]
         self.assertIsNotNone(shutil.which("jq"), "워크플로가 gh 의 답을 jq 로 거른다")
         with tempfile.TemporaryDirectory() as tmp:
@@ -331,7 +338,7 @@ class Retry(unittest.TestCase):
             numbered = iter(range(100, 200))
             attach = lambda names: [{"id": next(numbered), "name": name} for name in names]  # noqa: E731
             held = [{**release, "tag_name": tag, "assets": attach(leftover)} for release in releases]
-            state = {"releases": held, "fail": fail or {}, "next_asset": 200}
+            state = {"releases": held, "fail": fail or {}, "next_asset": 200, "publish_at_view": publish_at_view}
             if swap:
                 state["swap"] = {**swap, "tag_name": tag, "assets": attach(swap["assets"])}
             (Path(tmp) / "state.json").write_text(json.dumps(state), encoding="utf-8")
@@ -349,7 +356,13 @@ class Retry(unittest.TestCase):
             after = json.loads((Path(tmp) / "state.json").read_text(encoding="utf-8"))["releases"]
             calls: list[str] = []
             moved: dict[str, int] = {}
-            for call in [*log.read_text(encoding="utf-8").split("\n")[:-1], ""]:
+            logged = log.read_text(encoding="utf-8").split("\n")[:-1]
+            changes = ("gh api delete ", "gh api upload ")
+            for before, call in zip(["", *logged], logged):
+                if call.startswith(changes):
+                    self.assertEqual(f"gh api view {call.split()[-1]}", before, f"{call} 바로 앞에서 초안인지 보지 않았다")
+            guards = {at for at, call in enumerate(logged[:-1]) if call.startswith("gh api view ") and logged[at + 1].startswith(changes)}
+            for call in [*(call for at, call in enumerate(logged) if at not in guards), ""]:
                 if call.startswith(("gh api delete ", "gh api upload ")):
                     moved[call] = moved.get(call, 0) + 1
                     continue
@@ -426,6 +439,21 @@ class Retry(unittest.TestCase):
         self.assertEqual(["git push", "gh api list", "gh api view 5", "gh api assets 5", "upload 5 x1"], calls)
         self.assertEqual([8], [release["id"] for release in after])
         self.assertEqual(list(range(100, 109)), [asset["id"] for asset in after[0]["assets"]], "그 Release 의 첨부는 하나도 바뀌지 않았다")
+
+    def test_a_draft_published_by_someone_else_midway_keeps_its_files(self):
+        """27차 리뷰 5번. 초안인지는 처음에 한 번만 봤다. 그 뒤에 같은 id 의 초안이 공개되면 공개본의 첨부를 지우고 다시 올렸다."""
+        old = list(range(100, 109))
+        # 본 차례: 1 은 처음, 2 는 첫 지우기 앞, 3 은 첫 올리기 앞, 4 는 둘째 지우기 앞이다.
+        for at, changed in ((2, []), (3, ["delete 5 x1"]), (4, ["delete 5 x1", "upload 5 x1"])):
+            status, calls, after = self.release_step([self.DRAFT], leftover=tuple(self.NINE), publish_at_view=at)
+            self.assertNotEqual(0, status, at)
+            self.assertEqual(["git push", "gh api list", "gh api view 5", "gh api assets 5", *changed, "gh api view 5"], calls, at)
+            self.assertFalse(after[0]["draft"], at)
+            kept = [asset["id"] for asset in after[0]["assets"] if asset["id"] in old]
+            self.assertEqual(9 - (1 if changed else 0), len(kept), f"{at}: 공개된 뒤에는 첨부를 하나도 지우지 않는다")
+        status, calls, after = self.release_step([self.DRAFT], publish_at_view=11)
+        self.assertNotEqual(0, status)
+        self.assertEqual(["git push", "gh api list", "gh api view 5", "gh api assets 5", "upload 5 x9", "gh api view 5"], calls, "공개 직전에 한 번 더 본다")
 
     def test_a_tag_with_a_double_quote_is_looked_up_as_text(self):
         """25차 리뷰 8번. 태그를 jq 식에 끼워 넣어, 큰따옴표가 든 태그에서 조회가 구문 오류로 끝났다."""
