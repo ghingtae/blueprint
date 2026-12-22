@@ -12,34 +12,36 @@ bcode 는 blueprint 의 구조를 AI가 지키게 하는 Claude Code 플러그�
 Claude Code 2.1.275 이상에서는 한 줄로 설치합니다.
 
 ```text
-/plugin install bcode --marketplace ghingtae/blueprint
+/plugin install bcode --marketplace ghingtae/blueprint#stable
 ```
 
 그보다 낮은 버전에서는 마켓플레이스를 먼저 추가하고 플러그인을 설치합니다.
 
 ```text
-/plugin marketplace add ghingtae/blueprint
+/plugin marketplace add ghingtae/blueprint#stable
 /plugin install bcode@blueprint
 ```
 
 터미널에서도 같은 일을 할 수 있습니다.
 
 ```bash
-claude plugin marketplace add ghingtae/blueprint
+claude plugin marketplace add ghingtae/blueprint#stable
 claude plugin install bcode@blueprint
 ```
 
 설치 범위는 `--scope` 로 고릅니다. 기본값은 `user` 이고, `project` 와 `local` 도 쓸 수 있습니다. 설치한 뒤에는 Claude Code 를 다시 시작합니다.
 
+`stable` 은 리뷰와 검사를 통과한 버전만 올라가는 브랜치입니다. **설치한 뒤 자동 업데이트를 한 번 켭니다.** `/plugin` 을 입력하고 **Marketplaces** 탭에서 `blueprint` 를 골라 자동 업데이트를 켜면, 그 뒤로는 새 버전을 저절로 받습니다.
+
 ## 처음 쓴다면
 
-Claude Code 에서 `/bcode:help` 를 입력합니다. 지금 레포의 상태를 확인하고 다음에 할 일을 알려 줍니다.
+Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 말하는 예가 한 화면에 나옵니다.
 
 스킬 이름을 외울 필요는 없습니다. "쿠폰 적용 기능을 만들어 줘"처럼 평소 말로 하면 맞는 스킬이 쓰입니다.
 
 ## 서비스 레포에 적용하기
 
-서비스 레포에 설정을 두면 그 레포에서 일하는 모든 사람이 같은 버전의 bcode 를 씁니다. 구조 검사는 레포 최상위의 `archcheck.toml` 을 보고 합니다. 이 파일이 없으면 저장 직후와 셸 명령 뒤의 구조 검사 훅은 아무것도 검사하지 않고 끝납니다. 생성 코드 보호(A09)도 생성 코드 위치를 이 파일에서 읽으므로 동작하지 않습니다. `.env` 같은 비밀 파일과 Claude Code 설정 보호(A10)만 이 파일과 상관없이 늘 동작합니다.
+서비스 레포에 설정을 두면 그 레포에서 일하는 모든 사람이 같은 bcode 를 씁니다. 각자의 플러그인은 `stable` 을 따라 새 버전으로 올라가고, CI 의 검사는 `arch.yml` 에 적은 버전으로 고정됩니다. 구조 검사는 레포 최상위의 `archcheck.toml` 을 보고 합니다. 이 파일이 없으면 저장 직후와 셸 명령 뒤의 구조 검사 훅은 아무것도 검사하지 않고 끝납니다. 생성 코드 보호(A09)도 생성 코드 위치를 이 파일에서 읽으므로 동작하지 않습니다. `.env` 같은 비밀 파일과 Claude Code 설정 보호(A10)만 이 파일과 상관없이 늘 동작합니다.
 
 **새 레포.** `scripts/new_service.py` 에 `--with-claude-settings` 를 붙여 실행합니다. `archcheck.toml`, `CLAUDE.md`, CI 워크플로, `.claude/settings.json` 이 함께 만들어집니다. 인자와 순서는 `new-service` 스킬에 있습니다.
 
@@ -50,31 +52,32 @@ Claude Code 에서 `/bcode:help` 를 입력합니다. 지금 레포의 상태를
 3. `templates/arch.yml` 을 `.github/workflows/arch.yml` 로 복사하고 `<조직>` 을 `ghingtae` 로 바꿉니다. 이것만으로는 검사가 돌기만 하고 머지를 막지는 않습니다. GitHub 레포 설정의 브랜치 보호 규칙(또는 ruleset)에서 `main`(과 `develop`)에 이 워크플로의 검사를 필수 상태 검사로 지정해야, 검사에 실패한 PR 을 머지할 수 없습니다.
 4. 레포 최상위에서 `python3 <blueprint>/archcheck/archcheck.py` 를 돌려 설정이 읽히는지 확인합니다.
 
-**blueprint 를 포크해 쓰는 경우.** 네 곳을 모두 포크의 계정과 태그로 맞춥니다. 하나라도 원본을 가리키면 CI 와 각자의 Claude Code 가 서로 다른 검사기를 씁니다.
+**blueprint 를 포크해 쓰는 경우.** 포크에도 `stable` 브랜치를 만들고 다음을 모두 포크로 맞춥니다. 하나라도 원본을 가리키면 CI 와 각자의 Claude Code 가 서로 다른 검사기를 씁니다.
 
-- `.claude/settings.json` 의 `repo` 와 `ref`
+- `.claude-plugin/plugin.json` 의 `repository`(새 버전 알림이 보는 곳)
+- `.claude/settings.json` 의 `repo`
 - `.github/workflows/arch.yml` 의 `uses:` 줄(계정과 `@태그`), `harness_repo`, `harness_ref`
-- 아래 팀원 등록 명령의 `ghingtae/blueprint#태그`
+- 아래 팀원 등록 명령의 `ghingtae/blueprint#stable`
 - 새 레포라면 `new_service.py` 의 `--org` 와 `--harness-ref`
 
-**팀원마다 한 번.** 레포에 설정을 커밋해도 팀원 컴퓨터에 플러그인이 저절로 내려받아지지는 않습니다(Claude Code 2.1.349 이후 동작). 처음 쓰는 컴퓨터에는 `blueprint` 마켓플레이스도 등록되어 있지 않습니다. 각 팀원은 레포를 받은 뒤 레포 폴더에서 한 번 실행합니다. 마켓플레이스는 레포의 `.claude/settings.json` 에 적힌 `ref` 와 같은 태그로 고정해 등록해야 모두가 같은 버전을 씁니다.
+**팀원마다 한 번.** 레포에 설정을 커밋해도 팀원 컴퓨터에 플러그인이 저절로 내려받아지지는 않습니다(Claude Code 2.1.349 이후 동작). 처음 쓰는 컴퓨터에는 `blueprint` 마켓플레이스도 등록되어 있지 않습니다. 각 팀원은 레포를 받은 뒤 레포 폴더에서 한 번 실행합니다. 마켓플레이스는 레포의 `.claude/settings.json` 에 적힌 `ref` 와 같은 `stable` 로 등록합니다.
 
 ```bash
-claude plugin marketplace add ghingtae/blueprint#v0.2.2
+claude plugin marketplace add ghingtae/blueprint#stable
 claude plugin install bcode@blueprint --scope project
 ```
 
 이 설정은 마켓플레이스 `blueprint` 를 등록하고, `bcode@blueprint` 를 켜고, 비밀 파일을 읽지 못하게 하는 deny 규칙을 함께 넣습니다. `.claude/settings.json` 은 보호 파일이라 AI가 아니라 사람이 만듭니다.
 
-**예전 이름으로 켜 둔 레포.** v0.1.0 시절 설정은 `blueprint@blueprint` 를 켜고 `ref` 가 `v0.1.0` 입니다. 그 태그의 마켓플레이스에는 새 이름이 없고, 이미 등록된 마켓플레이스는 설정 파일의 `ref` 를 바꿔도 등록할 때의 태그를 계속 씁니다. 그래서 등록 자체를 새 태그로 바꿉니다.
+**예전 이름으로 켜 둔 레포.** v0.1.0 시절 설정은 `blueprint@blueprint` 를 켜고 `ref` 가 `v0.1.0` 입니다. 그 태그의 마켓플레이스에는 새 이름이 없고, 이미 등록된 마켓플레이스는 설정 파일의 `ref` 를 바꿔도 등록할 때의 태그를 계속 씁니다. 그래서 등록 자체를 `stable` 로 바꿉니다.
 
-1. 레포의 `.claude/settings.json` 에서 `ref` 를 `v0.2.2` 로, `enabledPlugins` 의 `blueprint@blueprint` 를 `bcode@blueprint` 로 바꿉니다.
+1. 레포의 `.claude/settings.json` 에서 `ref` 를 `stable` 로, `enabledPlugins` 의 `blueprint@blueprint` 를 `bcode@blueprint` 로 바꿉니다.
 2. 각자 컴퓨터에서 등록된 태그를 확인합니다. `claude plugin marketplace list --json` 에서 `blueprint` 의 `ref` 를 봅니다.
-3. `ref` 가 `v0.2.2` 이 아니면 사용자 범위의 등록만 지우고 새 태그로 다시 등록합니다. `--scope user` 를 빼면 레포의 `.claude/settings.json` 에 적힌 선언까지 지워지므로 반드시 붙입니다.
+3. `ref` 가 `stable` 이 아니면 사용자 범위의 등록만 지우고 `stable` 로 다시 등록합니다. `--scope user` 를 빼면 레포의 `.claude/settings.json` 에 적힌 선언까지 지워지므로 반드시 붙입니다.
 
     ```bash
     claude plugin marketplace remove blueprint --scope user
-    claude plugin marketplace add ghingtae/blueprint#v0.2.2
+    claude plugin marketplace add ghingtae/blueprint#stable
     ```
 
     레포 설정(프로젝트 범위)에만 등록되어 있던 컴퓨터에서는 첫 줄이 등록이 없다는 오류로 끝납니다. 그 오류는 무시하고 둘째 줄을 실행합니다. 두 명령은 따로 실행하고, `&&` 로 잇지 않습니다.
@@ -84,6 +87,8 @@ claude plugin install bcode@blueprint --scope project
     ```bash
     claude plugin install bcode@blueprint --scope project
     ```
+
+5. `/plugin` 의 **Marketplaces** 탭에서 `blueprint` 의 자동 업데이트를 켭니다.
 
 마켓플레이스에는 `renames` 로 `blueprint` 를 `bcode` 로 잇는 설정도 들어 있어, v0.2.0 이후 태그를 쓰는 동안 예전 이름이 남아 있으면 새 이름으로 옮겨집니다.
 
@@ -96,7 +101,7 @@ claude plugin install bcode@blueprint --scope project
 
 | 스킬 | 쓰는 때 |
 |---|---|
-| `help` | 쓰는 법을 모를 때. 레포의 상태를 보고 다음에 할 일을 알려 줍니다 |
+| `help` | 쓰는 법을 모를 때. 명령 목록과 말하는 예를 한 화면으로 보여 줍니다 |
 | `arch` | 코드를 쓰거나 고치기 전. 규칙의 원천과 작업 순서를 안내합니다 |
 | `place-feature` | 새 기능이나 파일이 어느 컨텍스트, 어느 계층에 속하는지 정할 때 |
 | `fix-violation` | 검사기가 `위반 [A03]` 같은 메시지를 알렸을 때 |
@@ -109,17 +114,37 @@ claude plugin install bcode@blueprint --scope project
 
 ## 업데이트
 
-마켓플레이스를 새로 받은 뒤 플러그인을 올립니다.
+**저절로.** 마켓플레이스를 `stable` 로 등록하고 자동 업데이트를 켰다면 할 일이 없습니다. 대화형 세션에서 첫 메시지를 보내면 최대 10분을 무작위로 기다린 뒤 새 버전을 받기 시작하고, 다음에 Claude Code 를 켤 때 적용합니다. 바로 적용하려면 `/reload-plugins` 를 입력합니다. 환경 변수 `DISABLE_UPDATES`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` 가운데 하나를 켰다면 자동으로 받지 않습니다(`FORCE_AUTOUPDATE_PLUGINS=1` 을 함께 켜면 받습니다).
 
-```text
-/plugin marketplace update blueprint
-```
+**직접.** 지금 바로 받으려면 터미널에서 실행하고 Claude Code 를 다시 시작합니다. 레포 폴더에 `--scope project` 로 설치했다면 그 폴더에서 `--scope project` 를 붙여 실행합니다.
 
 ```bash
-claude plugin marketplace update blueprint
 claude plugin update bcode@blueprint
 ```
 
-업데이트는 Claude Code 를 다시 시작해야 적용됩니다. 서비스 레포의 `.claude/settings.json` 은 `ref` 에 적은 태그의 버전을 씁니다. 새 버전을 쓰려면 이 값을 올립니다.
+**v0.2.2 까지 설치한 컴퓨터는 한 번만 바꿉니다.** 예전 안내는 `#v0.2.2` 처럼 태그로 등록하거나 `#` 없이 등록했습니다. 태그는 새 버전으로 넘어가지 않고, `#` 이 없으면 배포 전의 `main` 을 받습니다.
+
+1. 등록을 확인합니다. `claude plugin marketplace list --json` 에서 `blueprint` 의 `ref` 를 봅니다. `stable` 이면 3번과 4번을 건너뜁니다. 아니면 `claude plugin list` 에서 bcode 의 `Scope` 를 적어 둡니다.
+2. 서비스 레포의 `.claude/settings.json` 에 `blueprint` 가 있으면 `ref` 를 `stable` 로 바꾸고 `source` 옆에 `"autoUpdate": true` 를 더합니다. 레포마다 한 번이고, 사람이 고쳐 커밋합니다.
+3. 각자 컴퓨터에서 등록을 바꿉니다. 한 줄씩 실행합니다. 첫 줄은 이 마켓플레이스에서 설치한 bcode 를 범위와 상관없이 저장 데이터까지 지울 수 있습니다. bcode 가 저장하는 것은 새 버전 확인 기록뿐이라 잃을 것은 없습니다.
+
+    ```bash
+    claude plugin marketplace remove blueprint --scope user
+    claude plugin marketplace add ghingtae/blueprint#stable
+    ```
+
+4. 1번에서 적어 둔 범위로 다시 설치합니다. 프로젝트와 로컬 범위는 그 레포 폴더에서, 받은 폴더마다 실행합니다.
+
+    ```bash
+    claude plugin install bcode@blueprint                   # 사용자 범위
+    claude plugin install bcode@blueprint --scope project   # 프로젝트 범위
+    claude plugin install bcode@blueprint --scope local     # 로컬 범위
+    ```
+
+5. `/plugin` 의 **Marketplaces** 탭에서 `blueprint` 의 자동 업데이트를 켭니다.
+
+**새 버전 알림.** 새 버전이 있는데 옛 버전을 쓰고 있으면 세션을 시작할 때 한 줄로 알려 줍니다. 하루에 한 번 뒤에서 GitHub 의 공개 파일을 확인하고 다음 세션에서 알리므로, 세션 시작이 늦어지지 않습니다. 보내는 정보는 없습니다. 환경 변수 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` 을 켜면 확인하지 않습니다.
+
+**CI 의 검사는 저절로 올라가지 않습니다.** 어제 통과한 코드가 오늘 갑자기 막히지 않게 하기 위해서입니다. 새 버전으로 올릴 때는 `.github/workflows/arch.yml` 의 `uses:` 줄의 태그와 `harness_ref` 를 함께 바꾸는 PR 을 만들고, 검사가 통과하는지 본 뒤 병합합니다. 그 전까지는 로컬과 CI 의 검사기 버전이 다를 수 있습니다.
 
 설치된 목록은 `claude plugin list`, 마켓플레이스 목록은 `claude plugin marketplace list` 로 봅니다.

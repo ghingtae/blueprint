@@ -4,8 +4,9 @@
       "source": {
         "source": "github",
         "repo": "<조직>/blueprint",
-        "ref": "v0.2.2"
-      }
+        "ref": "stable"
+      },
+      "autoUpdate": true
     }
   },
   "enabledPlugins": {
