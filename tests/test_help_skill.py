@@ -1,0 +1,26 @@
+"""help 스킬과 설치 문서가 모든 스킬을 안내하는지 확인한다. 스킬을 더하고 안내를 빠뜨리면 실패한다."""
+
+import re
+import unittest
+from pathlib import Path
+
+HARNESS = Path(__file__).resolve().parents[1]
+SKILLS = {p.parent.name for p in (HARNESS / "skills").glob("*/SKILL.md")}
+
+
+def named_in_tables(rel: str) -> set[str]:
+    text = (HARNESS / rel).read_text(encoding="utf-8")
+    rows = [line for line in text.splitlines() if line.lstrip().startswith("|")]
+    return {name for row in rows for name in re.findall(r"`([a-z-]+)`", row)}
+
+
+class HelpSkill(unittest.TestCase):
+    def test_help_names_every_other_skill(self):
+        self.assertEqual(set(), SKILLS - {"help"} - named_in_tables("skills/help/SKILL.md"))
+
+    def test_install_page_names_every_skill(self):
+        self.assertEqual(set(), SKILLS - named_in_tables("Docs/harness/install.md"))
+
+
+if __name__ == "__main__":
+    unittest.main()
