@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -240,11 +241,14 @@ class TypeScriptCompilerTest(unittest.TestCase):
         reader.mkdir(parents=True)
         shutil.copy(HARNESS / "crates/structure/adapter/outbound/src/ts_reader.js", reader)
         original, ac.HARNESS = ac.HARNESS, Path(d) / "harness"
+        node_path = os.environ.pop("NODE_PATH", None)
         try:
             cfg = ac.load_config(service / "archcheck.toml")
             return [v.rule for v in ac.run(cfg, ac.load_rules(), None)], cfg.tool_error
         finally:
             ac.HARNESS = original
+            if node_path is not None:
+                os.environ["NODE_PATH"] = node_path
 
     TYPESCRIPT_7 = "module.exports = { version: '7.1.2', versionMajorMinor: '7.1' };\n"
 
