@@ -250,10 +250,10 @@ mod on_unix {
         Ok(())
     }
 
-    /// 25차 리뷰 1번. 놓는 도중에 실패하면 이미 놓은 것을 지우지 않는다. 그 사이에 다른 작업자가 고쳤는지 가려낼 길이 없다.
-    /// 놓은 것을 알리고, 다시 돌리면 나머지만 만든다.
+    /// 쓸 수 없는 폴더에 놓을 것이 있으면 제자리에 아무것도 놓기 전에 실패한다. 임시 폴더를 그 폴더에 만들기 때문이다.
+    /// 다시 돌리면 전부 만든다.
     #[test]
-    fn a_failure_while_placing_keeps_what_was_placed_and_a_rerun_finishes() -> Check {
+    fn a_folder_that_cannot_be_written_fails_before_anything_is_placed() -> Check {
         let (tmp, plan) = (tempfile::tempdir()?, planned()?);
         let locked = tmp.path().join(".claude");
         fs::create_dir(&locked)?;
@@ -264,24 +264,69 @@ mod on_unix {
         let all: Vec<_> = plan.files().iter().collect();
         let failure = DiskFiles.create(tmp.path(), &all).expect_err("잠긴 폴더에는 놓지 못한다");
         assert!(failure.cause.contains("settings.json"), "{}", failure.cause);
-        let placed = ["archcheck.toml", "CLAUDE.md", ".github", "app"].map(|name| tmp.path().join(name));
-        assert_eq!(placed.to_vec(), failure.placed);
-        assert_eq!(None, failure.staging_left);
-        let mut expected: Vec<&str> = ALL_FIVE.to_vec();
-        expected.remove(1);
-        assert_eq!(expected, everything_under(tmp.path())?, "놓은 것은 남고 임시 폴더는 없다");
+        assert!(failure.placed.is_empty() && failure.staging_left.is_none(), "{failure:?}");
+        assert_eq!(vec![".claude"], everything_under(tmp.path())?, "놓은 것도 임시 폴더도 없다");
 
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
+        assert_eq!(5, DiskFiles.create(tmp.path(), &all).map_err(|e| e.cause)?.len());
+        assert_eq!(ALL_FIVE.to_vec(), everything_under(tmp.path())?);
+        Ok(())
+    }
+
+    /// 26차 리뷰 8번. 임시 폴더는 놓을 자리마다 그 폴더 안에 만든다. 레포 루트에 만들면 루트에 쓸 수 없거나
+    /// 하위 폴더가 다른 파일시스템일 때 하위 폴더에 더할 파일을 다시 돌려도 놓지 못한다.
+    #[test]
+    fn a_file_is_added_to_a_folder_under_a_root_that_cannot_be_written() -> Check {
+        let (tmp, plan) = (tempfile::tempdir()?, planned()?);
+        let all: Vec<_> = plan.files().iter().collect();
+        DiskFiles.create(tmp.path(), &all).map_err(|e| e.cause)?;
+        let keep = tmp.path().join("app/src/.gitkeep");
+        fs::remove_file(&keep)?;
+        fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o555))?;
+        let root_can_write = fs::write(tmp.path().join("probe"), "").is_ok(); // root 로 돌면 권한 검사가 없다
         let missing: Vec<_> = all
             .iter()
             .copied()
-            .filter(|file| DiskFiles.existing(tmp.path(), file) == Ok(Existing::Missing))
+            .filter(|file| file.path.as_str() == "app/src/.gitkeep")
             .collect();
-        assert_eq!(
-            vec![locked.join("settings.json")],
-            DiskFiles.create(tmp.path(), &missing).map_err(|e| e.cause)?
-        );
+        let created = DiskFiles.create(tmp.path(), &missing);
+        fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o755))?;
+        if root_can_write {
+            return Ok(());
+        }
+        assert_eq!(vec![keep], created.map_err(|e| e.cause)?);
         assert_eq!(ALL_FIVE.to_vec(), everything_under(tmp.path())?);
+        Ok(())
+    }
+
+    /// 26차 리뷰 6번. 이미 있는 폴더가 새 파일에 물려주는 것(그룹, 기본 ACL)은 그 폴더에 바로 만든 파일과 같아야 한다.
+    /// 레포 루트의 임시 폴더에 만들어 옮기면 루트가 물려주는 것이 붙는다. 여기서는 그룹으로 본다.
+    #[test]
+    fn a_file_in_an_existing_folder_inherits_what_that_folder_gives() -> Check {
+        use std::os::unix::fs::MetadataExt;
+
+        let (tmp, plan) = (tempfile::tempdir()?, planned()?);
+        let folder = tmp.path().join(".claude");
+        fs::create_dir(&folder)?;
+        let mine = Command::new("id").arg("-G").output()?;
+        let root_group = fs::metadata(tmp.path())?.gid();
+        let other = String::from_utf8(mine.stdout)?
+            .split_whitespace()
+            .filter_map(|gid| gid.parse::<u32>().ok())
+            .find(|gid| *gid != root_group);
+        let Some(other) = other else {
+            return Ok(()); // 속한 그룹이 하나뿐이다
+        };
+        std::os::unix::fs::chown(&folder, None, Some(other))?;
+        // Linux 는 setgid 폴더에서만 그룹을 물려준다. macOS 는 언제나 물려준다.
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o2755))?;
+        fs::write(folder.join("plain"), "")?;
+        let all: Vec<_> = plan.files().iter().collect();
+        DiskFiles.create(tmp.path(), &all).map_err(|e| e.cause)?;
+        let group = |path: &Path| fs::metadata(path).map(|meta| meta.gid());
+        assert_eq!(other, group(&folder.join("plain"))?, "폴더가 그룹을 물려주지 않는 장비다");
+        assert_eq!(other, group(&folder.join("settings.json"))?);
+        assert_eq!(root_group, group(&tmp.path().join("CLAUDE.md"))?);
         Ok(())
     }
 
