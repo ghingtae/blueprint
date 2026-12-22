@@ -5,7 +5,7 @@ bcode 는 blueprint 의 구조를 AI가 지키게 하는 Claude Code 플러그�
 ## 전제
 
 - 레포 `ghingtae/blueprint` 는 공개 레포라 따로 권한이나 로그인이 필요 없습니다.
-- 검사기를 돌리려면 Python 3.11 이상이 필요합니다. TypeScript 서비스는 Node.js 도 필요합니다. TypeScript 7 을 쓰는 서비스는 `npm install -D typescript6@npm:typescript@6` 도 한 번 실행합니다. 7 에는 검사기가 쓰는 파서가 없기 때문입니다.
+- 검사기를 돌리려면 Python 3.11 이상이 필요합니다. TypeScript 서비스는 Node.js 도 필요합니다. TypeScript 7 을 쓰는 서비스는 `npm install -D typescript6@npm:typescript@6` 과 `npm rebuild typescript` 도 차례로 한 번 실행합니다. 7 에는 검사기가 쓰는 파서가 없어서 6 을 함께 설치하고, 둘째 명령으로 `tsc` 를 7 로 되돌립니다.
 
 ## 설치
 

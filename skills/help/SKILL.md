@@ -18,19 +18,20 @@ description: bcode 를 어떻게 쓰는지 알려 준다. 지금 레포의 상�
    | bcode 를 쓰는 레포인가 | 레포 최상위에 `archcheck.toml` 이 있는가 |
    | 언어와 컨텍스트 | `archcheck.toml` 의 `[[root]]` 와 `contexts` |
    | 지금 위반이 있는가 | `python3 "${CLAUDE_PLUGIN_ROOT}/archcheck/archcheck.py"` 를 레포 최상위에서 돌린다 |
-   | CI 에서도 막는가 | `.github/workflows/arch.yml` 이 있는가 |
-   | 팀원도 같은 버전을 쓰는가 | `.claude/` 폴더의 파일 목록에 `settings.json` 이 있는가. 보호 파일이라 파일을 바로 가리키는 명령은 막힌다 |
+   | PR 에서도 검사하는가 | `.github/workflows/` 에 `pull_request` 로 시작하고 blueprint 의 `arch.yml` 을 부르는(`uses:`) 워크플로가 있는가. 파일 이름만 보고 판단하지 않는다 |
+   | 팀원도 같은 버전을 쓰는가 | `.claude/` 폴더의 파일 목록에 `settings.json` 이 있는가. 보호 파일이라 내용은 읽지 못한다. 있으면 "파일은 있고, 내용은 확인하지 못했다"고 말한다 |
 
 2. 상태에 맞는 다음 할 일을 하나만 고른다. 위에서부터 처음 맞는 것이다.
 
    | 상태 | 다음 할 일 |
    |---|---|
+   | `archcheck.toml` 이 없고, 문서나 설정이 목적인 레포다 | bcode 가 필요 없다고 알려 준다 |
    | `archcheck.toml` 이 없고 코드도 없다 | "새 서비스 시작해 줘"라고 말한다 (`new-service`) |
-   | `archcheck.toml` 이 없고 코드가 있다 | "이 서비스를 우리 구조로 다시 만들어 줘"라고 말한다 (`rebuild-service`). 문서나 설정만 있는 레포라면 bcode 가 필요 없다고 알려 준다 |
-   | 검사가 끝까지 돌지 못했다 | 검사기가 알린 문장에 적힌 설치 명령을 알려 준다 |
+   | `archcheck.toml` 이 없고 코드가 있다 | "이 서비스를 우리 구조로 다시 만들어 줘"라고 말한다 (`rebuild-service`) |
+   | 검사가 끝까지 돌지 못했다 | 검사기가 알린 원인을 쉬운 말로 옮긴다. 설치 명령이 적혀 있으면 그 명령을, 설정이 틀렸다고 하면 고칠 줄을 알려 준다. 없는 명령을 지어내지 않는다 |
    | 위반이 있다 | "위반을 고쳐 줘"라고 말한다 (`fix-violation`) |
-   | CI 나 팀 설정이 없다 | 빠진 파일을 알려 준다. `.claude/settings.json` 은 보호 파일이라 사람이 만든다 |
-   | 모두 갖췄다 | 만들고 싶은 기능을 그대로 말한다 |
+   | PR 검사나 `settings.json` 이 없다 | 빠진 것을 알려 준다. `.claude/settings.json` 은 보호 파일이라 사람이 만든다 |
+   | 위의 어느 것도 아니다 | 만들고 싶은 기능을 그대로 말한다 |
 
 3. 아래 형식으로 짧게 답한다. 사용자가 특정한 것을 물었으면 그 답을 먼저 한다.
 
@@ -61,6 +62,6 @@ description: bcode 를 어떻게 쓰는지 알려 준다. 지금 레포의 상�
 
 - AI 가 파일을 저장하면 구조를 검사하고, 위반이 있으면 바로 알려 준다. `archcheck.toml` 이 있는 레포에서만 돈다.
 - `.env` 와 키 파일처럼 AI 가 보면 안 되는 파일을 막는다. 모든 레포에서 돈다.
-- `.github/workflows/arch.yml` 이 있으면 PR 에서도 같은 검사를 한다. 머지까지 막으려면 GitHub 의 브랜치 보호 규칙에서 필수 검사로 지정한다.
+- PR 검사 워크플로(`new-service` 가 만드는 `arch.yml`)가 있으면 PR 에서도 같은 검사를 한다. 머지까지 막으려면 GitHub 의 브랜치 보호 규칙에서 필수 검사로 지정한다.
 
 더 읽을 것: [설치와 사용](https://ghingtae.github.io/blueprint-book/harness/install/), [규칙 목록](https://ghingtae.github.io/blueprint-book/harness/rules/), [언어별 폴더 구조](https://ghingtae.github.io/blueprint-book/languages/)

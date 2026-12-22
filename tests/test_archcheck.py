@@ -261,7 +261,7 @@ class TypeScriptCompilerTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             _, error = self.service_with_packages(d, {"typescript": self.TYPESCRIPT_7})
-        self.assertIn("npm install -D typescript6@npm:typescript@6", error or "")
+        self.assertIn("npm install -D typescript6@npm:typescript@6 을 하고 이어서 npm rebuild typescript 를 한다", error or "")
 
     def test_a_load_error_with_an_unpaired_surrogate_keeps_its_cause(self):
         """16차 리뷰 5번. 원인의 짝 없는 서로게이트는 U+FFFD 로 바꿔 Rust 판과 같은 말을 낸다."""

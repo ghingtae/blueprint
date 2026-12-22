@@ -21,6 +21,7 @@ let ts = null;
 let broken = null;
 // TypeScript 7 의 typescript 패키지는 파서를 내보내지 않는다. 그때는 별명으로 함께 깐 6 이나 다음 폴더의 것을 쓴다.
 // 안내는 typescript6 별명으로 한다. @typescript/typescript6 을 npm 으로 깔면 서비스의 tsc 명령이 6 으로 바뀐다.
+// 별명도 7 이 이미 깔린 곳에 더하면 tsc 를 6 으로 바꾼다. npm rebuild typescript 가 되돌린다(npm 11.5.1 실측).
 let withoutParser = null;
 const names = ["typescript", "typescript6", "@typescript/typescript6"];
 // 찾는 일은 node 의 require.resolve 에 맡긴다. 그 폴더에서 패키지 자체를 찾지 못했거나 파서가 없을 때만 다음 것으로 간다.
@@ -38,7 +39,7 @@ for (const [base, name] of bases.flatMap(b => names.map(n => [b, n]))) {
     const loaded = require(found);
     if (loaded === null || typeof loaded !== "object") broken = `${found}: 내보낸 값이 객체가 아니다`;
     else if (typeof loaded.createSourceFile !== "function") {
-      withoutParser ??= `${found}: 이 버전에는 검사기가 쓰는 파서가 없다. 서비스에서 npm install -D typescript6@npm:typescript@6 을 한다`;
+      if (!withoutParser) withoutParser = `${found}: 이 버전에는 검사기가 쓰는 파서가 없다. 서비스에서 npm install -D typescript6@npm:typescript@6 을 하고 이어서 npm rebuild typescript 를 한다`;
       continue;
     } else ts = loaded;
   } catch (e) {
@@ -46,7 +47,7 @@ for (const [base, name] of bases.flatMap(b => names.map(n => [b, n]))) {
   }
   break;
 }
-if (!ts) broken ??= withoutParser;
+if (!ts && !broken) broken = withoutParser;
 if (broken) {
   process.stdout.write(JSON.stringify({ error: "load", message: broken }));
 } else if (!ts) {
