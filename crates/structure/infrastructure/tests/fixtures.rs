@@ -131,8 +131,8 @@ fn every_checker_rule_has_a_fixture() -> Check {
     Ok(())
 }
 
-fn ignores_case(dir: &Path, lower: &str) -> bool {
-    dir.join(lower.to_uppercase()).exists()
+fn ignores_case(dir: &Path, lower: &str) -> std::io::Result<bool> {
+    dir.join(lower.to_uppercase()).try_exists()
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn a_volume_that_ignores_case_still_catches_nested_roots() -> Check {
     let holder = tempfile::tempdir()?;
     let tmp = holder.path().to_path_buf();
     fs::create_dir_all(tmp.join("crates/core"))?;
-    if !ignores_case(&tmp, "crates") {
+    if !ignores_case(&tmp, "crates")? {
         return Ok(());
     }
     fs::write(
@@ -162,7 +162,7 @@ fn a_volume_that_ignores_case_reads_path_dependencies_by_their_real_names() -> C
         let name = krate.rsplit('/').next().unwrap_or_default();
         fs::write(root.join(krate).join("Cargo.toml"), format!("[package]\nname = \"{name}\"\n"))?;
     }
-    if !ignores_case(&tmp, "contexts") {
+    if !ignores_case(&tmp, "contexts")? {
         return Ok(());
     }
     fs::write(

@@ -10,6 +10,16 @@ use common::{Check, bcode, committed_clean_repo, copy_fixture, file_event, fixtu
 
 const GUIDE_TO_FIX: &str = "fix-violation";
 
+/// 링크를 따라가지 않고 그 이름이 있는지 본다. 없다는 답만 없는 것이고 그 밖의 오류는 테스트를 실패시킨다(28차 리뷰 11번).
+#[cfg(unix)]
+fn is_named(path: &Path) -> std::io::Result<bool> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 fn guard(tool: &str, file: &Path) -> std::io::Result<Output> {
     hook("guard", &file_event(tool, file, &fixture("")))
 }
@@ -330,7 +340,7 @@ mod links {
         let tmp = tempfile::tempdir()?;
         fs::write(tmp.path().join("archcheck.toml"), "generated = [\"[!A]*.ts\"]\n")?;
         symlink("missing.txt", tmp.path().join("AUTO.ts"))?;
-        if tmp.path().join("auto.ts").symlink_metadata().is_err() {
+        if !is_named(&tmp.path().join("auto.ts"))? {
             return Ok(()); // 대소문자를 구분하는 파일시스템
         }
         blocked_by(
@@ -372,7 +382,7 @@ fn post_edit_reports_a_violation_back_to_claude() -> Check {
 #[test]
 fn post_edit_reports_a_violation_when_the_path_is_typed_in_another_case() -> Check {
     let upper = repo().join("TESTS/fixtures/python/src/ordering/application/place_order.py");
-    if !upper.exists() {
+    if !upper.try_exists()? {
         return Ok(()); // 대소문자를 구분하는 파일시스템
     }
     blocked_by(&post_edit("Edit", &upper)?, "A04");
@@ -388,7 +398,7 @@ fn post_edit_survives_another_unicode_normalization_of_the_path() -> Check {
     );
     common::copy_dir(&fixture("python"), &tmp.path().join(nfc))?;
     let other = tmp.path().join(nfd);
-    if !other.exists() {
+    if !other.try_exists()? {
         return Ok(()); // 유니코드 정규화를 구분하는 파일시스템
     }
     let file = other.join("src/ordering/application/place_order.py");

@@ -8,6 +8,16 @@ use core_platform::{DiskDir, FsError, Presence, RawPath, ReadError, Spelling, re
 
 type Check = Result<(), Box<dyn Error>>;
 
+/// 링크를 따라가지 않고 그 이름이 있는지 본다. 없다는 답만 없는 것이고 그 밖의 오류는 테스트를 실패시킨다(28차 리뷰 11번).
+#[cfg(unix)]
+fn is_named(path: &Path) -> std::io::Result<bool> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 fn disk(path: &Path) -> Result<DiskDir, FsError> {
     RawPath::new(path).on_disk()
 }
@@ -34,7 +44,7 @@ fn dot_and_dotdot_are_removed() -> Check {
 fn a_volume_that_ignores_case_gives_the_name_written_on_disk() -> Check {
     let tmp = tempfile::tempdir()?;
     fs::create_dir_all(tmp.path().join("crates/Core"))?;
-    if !tmp.path().join("CRATES").exists() {
+    if !tmp.path().join("CRATES").try_exists()? {
         return Ok(()); // 대소문자를 구분하는 파일시스템
     }
     let asked = disk(&tmp.path().join("CRATES/core"))?;
@@ -68,7 +78,7 @@ fn every_spelling_of_a_file_is_given() -> Check {
     assert!(exact.there.is_empty(), "링크가 아니면 끝이 하나다");
     let missing = RawPath::new(top.as_path().join("sub/../New.rs")).spellings()?;
     assert_eq!(vec![top.as_path().join("New.rs")], paths(&missing.here));
-    if !top.as_path().join("LIB.RS").exists() {
+    if !top.as_path().join("LIB.RS").try_exists()? {
         return Ok(()); // 대소문자를 구분하는 파일시스템
     }
     let folded = RawPath::new(top.as_path().join("LIB.RS")).spellings()?;
@@ -187,7 +197,7 @@ fn a_volume_that_ignores_normalization_gives_the_name_written_on_disk() -> Check
     let composed = "\u{c8fc}\u{bb38}"; // "주문" 의 NFC
     assert_ne!(decomposed, composed);
     fs::create_dir(tmp.path().join(decomposed))?;
-    if !tmp.path().join(composed).exists() {
+    if !tmp.path().join(composed).try_exists()? {
         return Ok(()); // 정규화를 구분하는 파일시스템
     }
     let written = fs::read_dir(tmp.path())?.next().ok_or("빈 폴더")??.file_name();
@@ -347,7 +357,7 @@ mod links {
         let tmp = tempfile::tempdir()?;
         let top = disk(tmp.path())?;
         symlink("missing.txt", top.as_path().join("AUTO.ts"))?;
-        if top.as_path().join("auto.ts").symlink_metadata().is_err() {
+        if !is_named(&top.as_path().join("auto.ts"))? {
             return Ok(()); // 대소문자를 구분하는 파일시스템
         }
         let asked = RawPath::new(top.as_path().join("auto.ts")).spellings()?;
@@ -496,7 +506,7 @@ fn a_name_is_spelled_next_to_an_entry_that_cannot_be_opened() -> Check {
     fs::write(tmp.path().join("locked.md"), "")?;
     fs::set_permissions(tmp.path().join("locked.md"), fs::Permissions::from_mode(0o000))?;
     fs::set_permissions(tmp.path().join("Readme.md"), fs::Permissions::from_mode(0o000))?;
-    if tmp.path().join("README.MD").symlink_metadata().is_err() {
+    if !is_named(&tmp.path().join("README.MD"))? {
         return Ok(()); // 대소문자를 구분하는 파일시스템
     }
     let ends = RawPath::new(tmp.path().join("README.MD")).file_ends()?;

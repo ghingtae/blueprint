@@ -320,8 +320,10 @@ mod on_unix {
         let tmp = service("python")?;
         let name = OsStr::from_bytes(b"order\xff.py");
         let file = tmp.path().join("src/ordering/domain").join(name);
-        if fs::write(&file, "import requests\n").is_err() {
-            return Ok(());
+        // APFS 가 그런 이름을 거절할 때 내는 EILSEQ 만 생략한다. 그 밖의 오류는 실패다.
+        match fs::write(&file, "import requests\n") {
+            Err(e) if cfg!(target_os = "macos") && e.raw_os_error() == Some(92) => return Ok(()),
+            written => written?,
         }
         let whole = bcode(tmp.path(), &[])?;
         assert_eq!(Some(1), whole.status.code(), "{}", stderr(&whole));
