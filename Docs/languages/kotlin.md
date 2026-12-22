@@ -129,12 +129,15 @@ class CheckoutViewModel(private val placeOrder: PlaceOrderUseCase) : ViewModel()
         if (submitting) return
         submitting = true
         viewModelScope.launch {
-            message = when (val result = placeOrder.execute(productId, quantity)) {
-                is PlaceOrderResult.Placed -> "주문 번호 ${result.orderId}"
-                PlaceOrderResult.InvalidQuantity -> "수량은 1개 이상이어야 합니다"
-                PlaceOrderResult.Unavailable -> "주문하지 못했습니다"
+            try {
+                message = when (val result = placeOrder.execute(productId, quantity)) {
+                    is PlaceOrderResult.Placed -> "주문 번호 ${result.orderId}"
+                    PlaceOrderResult.InvalidQuantity -> "수량은 1개 이상이어야 합니다"
+                    PlaceOrderResult.Unavailable -> "주문하지 못했습니다"
+                }
+            } finally {
+                submitting = false
             }
-            submitting = false
         }
     }
 }
@@ -182,7 +185,7 @@ import com.team.shop.ordering.application.OrderApiPort
 import com.team.shop.ordering.domain.OrderDraft
 import com.team.shop.ordering.domain.PlaceOrderResult
 import java.io.IOException
-import retrofit2.HttpException
+import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.POST
 
@@ -192,23 +195,24 @@ data class OrderResponse(val orderId: String?)
 
 interface OrderService {
     @POST("orders")
-    suspend fun place(@Body request: OrderRequest): OrderResponse
+    suspend fun place(@Body request: OrderRequest): Response<OrderResponse>
 }
 
 class RetrofitOrderApi(private val service: OrderService) : OrderApiPort {
     override suspend fun place(draft: OrderDraft): PlaceOrderResult =
         try {
             val response = service.place(OrderRequest(draft.productId, draft.quantity))
-            response.orderId?.let { PlaceOrderResult.Placed(it) } ?: PlaceOrderResult.Unavailable
+            val orderId = if (response.isSuccessful) response.body()?.orderId else null
+            orderId?.let { PlaceOrderResult.Placed(it) } ?: PlaceOrderResult.Unavailable
         } catch (_: IOException) {
-            PlaceOrderResult.Unavailable
-        } catch (_: HttpException) {
             PlaceOrderResult.Unavailable
         } catch (_: JsonParseException) {
             PlaceOrderResult.Unavailable
         }
 }
 ```
+
+예제는 짧게 보이려고 요청과 응답 타입을 손으로 적었습니다. 실제 서비스는 서버의 OpenAPI 명세에서 생성해 `adapter/outbound/generated/`에 두고, 그 경로를 `archcheck.toml`의 `generated`에 적습니다. 근거는 [1편 8.4절](../methodology/01-clean-architecture.md)에 있습니다.
 
 ### infrastructure와 app: 조립과 시작
 

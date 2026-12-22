@@ -13,6 +13,19 @@ sys.path.insert(0, str(HARNESS / "archcheck"))
 import archcheck as ac  # noqa: E402
 
 LANGUAGES = HARNESS / "Docs" / "languages"
+OUTWARD_IMPORT = {
+    "kotlin.md": (
+        "domain/src/main/kotlin/com/team/shop/ordering/domain/OrderDraft.kt",
+        "import com.team.shop.ordering.adapter.outbound.RetrofitOrderApi",
+    ),
+    "python.md": (
+        "src/recommendation/domain/ranking.py",
+        "from recommendation.adapter.outbound.onnx_score_adapter import OnnxScoreAdapter",
+    ),
+    "react.md": ("src/ordering/domain/order.ts", 'import "@/ordering/adapter/outbound/httpOrderApi";'),
+    "rust.md": ("crates/ordering/domain/Cargo.toml", 'ordering-outbound = { path = "../adapter/outbound" }'),
+    "swift.md": ("Sources/ordering/domain/OrderDraft.swift", "import OrderingOutbound"),
+}
 PAGES = sorted(p for p in LANGUAGES.glob("*.md") if p.name != "index.md")
 TITLED = re.compile(r'^( *)```\w+ title="([^"]+)"\n(.*?)^\1```$', re.M | re.S)
 FOLDERS = re.compile(r"^## 폴더\n(.*?)^## ", re.M | re.S)
@@ -55,7 +68,9 @@ class LanguageDocsTest(unittest.TestCase):
         rules = ac.load_rules()
         for page in PAGES:
             with self.subTest(page=page.name), tempfile.TemporaryDirectory() as d:
-                write(example_files(page), Path(d))
+                files = example_files(page)
+                self.assertEqual({f for f in files if "/" in f}, tree_files(page))
+                write(files, Path(d))
                 cfg = ac.load_config(Path(d) / "archcheck.toml")
                 checked = {
                     p.relative_to(cfg.dir).as_posix() for r in cfg.roots for p in ac.iter_sources(r, cfg.contexts)
@@ -63,6 +78,17 @@ class LanguageDocsTest(unittest.TestCase):
                 self.assertEqual(tree_files(page), checked)
                 self.assertEqual([], [ac.format_violation(v, rules) for v in ac.run(cfg, rules, None)])
                 self.assertIsNone(cfg.tool_error)
+
+    def test_domain_importing_outbound_is_rejected_in_every_example(self):
+        rules = ac.load_rules()
+        for page in PAGES:
+            with self.subTest(page=page.name), tempfile.TemporaryDirectory() as d:
+                files = example_files(page)
+                path, line = OUTWARD_IMPORT[page.name]
+                files[path] += f"{line}\n"
+                write(files, Path(d))
+                cfg = ac.load_config(Path(d) / "archcheck.toml")
+                self.assertEqual([("A03", path)], [(v.rule, v.file) for v in ac.run(cfg, rules, None)])
 
     def test_every_checked_language_has_a_page_the_skill_points_to(self):
         langs = {
