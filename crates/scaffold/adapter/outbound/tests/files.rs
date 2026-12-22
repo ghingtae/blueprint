@@ -26,7 +26,7 @@ fn planned() -> Result<FilePlan, Box<dyn Error>> {
         with_claude_settings: true,
     };
     let service = NewService::new(inputs, &EmbeddedTemplates.default_harness_ref()?)?;
-    Ok(plan(&service, &EmbeddedTemplates.render(service.org(), service.harness_ref())?))
+    Ok(plan(&service, &EmbeddedTemplates.render(service.org(), service.harness_ref())?)?)
 }
 
 fn everything_under(dir: &Path) -> std::io::Result<Vec<String>> {

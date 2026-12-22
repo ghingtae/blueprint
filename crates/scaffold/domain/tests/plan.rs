@@ -1,7 +1,7 @@
 //! 입력 검증과 만들 파일의 내용. 값만 넣는다.
 
 use core_types::Lang;
-use scaffold_domain::{Existing, Inputs, NewService, Templates, plan, template_harness_ref, to_create};
+use scaffold_domain::{Existing, InputError, Inputs, NewService, Templates, plan, template_harness_ref, to_create};
 
 fn inputs() -> Inputs {
     Inputs {
@@ -27,9 +27,42 @@ fn templates() -> Templates {
     }
 }
 
+fn paths(service: &NewService) -> Result<Vec<String>, InputError> {
+    Ok(plan(service, &templates())?.files().iter().map(|f| f.path.to_string()).collect())
+}
+
+fn rooted(root: &str) -> Result<NewService, InputError> {
+    let root = root.to_owned();
+    NewService::new(Inputs { root, ..inputs() }, "v0.2.0")
+}
+
+/// 28차 리뷰 6번. `src/` 와 `app/./src` 는 받는 입력이다. 조각을 그대로 두면 같은 폴더를 두 번 만든다.
+#[test]
+fn a_root_written_with_empty_or_dot_parts_plans_the_same_file_as_the_plain_one() -> Result<(), InputError> {
+    for (root, keep) in [
+        ("src/", "src/.gitkeep"),
+        ("src//", "src/.gitkeep"),
+        ("app/./src", "app/src/.gitkeep"),
+    ] {
+        assert_eq!(Some(keep), paths(&rooted(root)?)?.get(3).map(String::as_str), "{root}");
+    }
+    Ok(())
+}
+
+/// 28차 리뷰 7번. 만들 파일의 자리를 폴더로도 쓰는 계획은 만들기 전에 거절한다. 대소문자만 다른 이름도 같은 자리다.
+#[test]
+fn a_root_that_sits_on_a_file_to_create_is_rejected_before_anything_is_made() -> Result<(), InputError> {
+    for root in ["archcheck.toml", "CLAUDE.md", "claude.md/src", "archcheck.toml/./x/"] {
+        let refused = plan(&rooted(root)?, &templates()).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(refused.contains("한 자리를 다툰다"), "{root}: {refused}");
+    }
+    assert!(plan(&rooted("claude")?, &templates()).is_ok());
+    Ok(())
+}
+
 fn text_of(service: &NewService, path: &str) -> String {
-    let plan = plan(service, &templates());
-    let file = plan.files().iter().find(|file| file.path.as_str() == path);
+    let files = plan(service, &templates()).map(|plan| plan.files().to_vec()).unwrap_or_default();
+    let file = files.iter().find(|file| file.path.as_str() == path);
     String::from_utf8(file.map(|file| file.content.clone()).unwrap_or_default()).unwrap_or_default()
 }
 
@@ -73,11 +106,10 @@ fn the_guide_lists_contexts_and_the_commands_of_the_language() -> Result<(), Box
 
 #[test]
 fn the_settings_file_is_planned_only_when_asked() -> Result<(), Box<dyn std::error::Error>> {
-    let paths = |service: &NewService| -> Vec<String> { plan(service, &templates()).files().iter().map(|f| f.path.to_string()).collect() };
     let plain = NewService::new(inputs(), "v0.2.0")?;
     assert_eq!(
         vec!["archcheck.toml", "CLAUDE.md", ".github/workflows/arch.yml", "src/.gitkeep"],
-        paths(&plain)
+        paths(&plain)?
     );
     let asked = NewService::new(
         Inputs {
@@ -86,7 +118,7 @@ fn the_settings_file_is_planned_only_when_asked() -> Result<(), Box<dyn std::err
         },
         "v0.2.0",
     )?;
-    assert_eq!(Some(".claude/settings.json"), paths(&asked).last().map(String::as_str));
+    assert_eq!(Some(".claude/settings.json"), paths(&asked)?.last().map(String::as_str));
     assert_eq!("settings", text_of(&asked, ".claude/settings.json"));
     Ok(())
 }
@@ -130,7 +162,7 @@ fn the_default_harness_version_is_the_one_in_the_template() -> Result<(), Box<dy
 
 #[test]
 fn same_files_are_left_alone_and_one_different_file_stops_everything() -> Result<(), Box<dyn std::error::Error>> {
-    let plan = plan(&NewService::new(inputs(), "v0.2.0")?, &templates());
+    let plan = plan(&NewService::new(inputs(), "v0.2.0")?, &templates())?;
     let names = |files: Vec<&scaffold_domain::PlannedFile>| -> Vec<String> { files.iter().map(|f| f.path.to_string()).collect() };
     let all_missing = [Existing::Missing; 4];
     assert_eq!(4, to_create(&plan, &all_missing).map(names).unwrap_or_default().len());

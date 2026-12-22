@@ -143,11 +143,24 @@ pub struct Templates {
     pub folder_names: String,
 }
 
-/// 레포 기준 상대 경로, `/` 구분.
+/// 레포 기준 상대 경로, `/` 구분. 빈 조각과 `.` 이 없다. 같은 자리를 가리키는 표기는 하나뿐이다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelPath(String);
 
 impl RelPath {
+    /// `src/` 와 `app/./src` 는 입력으로 받는다. 그대로 조각마다 만들면 같은 폴더를 두 번 만든다(28차 리뷰 6번).
+    fn new(written: &str) -> Self {
+        let parts: Vec<&str> = written.split('/').filter(|part| !matches!(*part, "" | ".")).collect();
+        Self(parts.join("/"))
+    }
+
+    /// 한쪽이 다른 쪽 자신이거나 그 아래다. 둘 다 파일이면 함께 만들 수 없다.
+    /// 대소문자만 다른 이름은 같은 자리로 본다. 대소문자를 구분하지 않는 볼륨에서는 같은 자리다. 조각은 ASCII 뿐이다.
+    fn collides_with(&self, other: &Self) -> bool {
+        let mut pairs = self.parts().zip(other.parts());
+        pairs.all(|(one, two)| one.eq_ignore_ascii_case(two))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -170,20 +183,34 @@ pub struct PlannedFile {
     pub content: Vec<u8>,
 }
 
-/// 만들 파일들. 순서대로 만든다.
+/// 만들 파일들. 순서대로 만든다. 어느 파일도 다른 파일의 자리나 그 아래에 있지 않다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FilePlan(Vec<PlannedFile>);
 
 impl FilePlan {
+    /// 파일끼리 자리를 다투는 계획은 만들지 않는다. `--root archcheck.toml` 이면 설정 파일을 만든 뒤 그 아래에 폴더를 만들려다
+    /// 실패하고, 다시 돌려도 끝나지 않는 레포가 남는다(28차 리뷰 7번).
+    fn new(files: Vec<PlannedFile>) -> Result<Self, InputError> {
+        for (index, file) in files.iter().enumerate() {
+            if let Some(other) = files.iter().take(index).find(|other| file.path.collides_with(&other.path)) {
+                return Err(InputError(format!(
+                    "만들 파일 '{}' 와 '{}' 가 한 자리를 다툰다. --root 를 다른 폴더로 준다",
+                    other.path, file.path
+                )));
+            }
+        }
+        Ok(Self(files))
+    }
+
     pub fn files(&self) -> &[PlannedFile] {
         &self.0
     }
 }
 
 /// 권한 파일(`.claude/settings.json`)은 보호 파일이라 사람이 옵션을 줄 때만 만든다.
-pub fn plan(service: &NewService, templates: &Templates) -> FilePlan {
+pub fn plan(service: &NewService, templates: &Templates) -> Result<FilePlan, InputError> {
     let file = |path: String, text: String| PlannedFile {
-        path: RelPath(path),
+        path: RelPath::new(&path),
         content: text.into_bytes(),
     };
     let mut files = vec![
@@ -195,7 +222,7 @@ pub fn plan(service: &NewService, templates: &Templates) -> FilePlan {
     if service.with_claude_settings {
         files.push(file(".claude/settings.json".to_owned(), templates.settings.clone()));
     }
-    FilePlan(files)
+    FilePlan::new(files)
 }
 
 /// 만들 자리에 이미 있는 것.

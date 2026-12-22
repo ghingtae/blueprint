@@ -335,3 +335,47 @@ fn a_python_version_the_checker_does_not_support_is_rejected() -> Check {
     assert!(is_empty(tmp.path())?);
     Ok(())
 }
+
+fn with_root(root: &str) -> [&str; 12] {
+    [
+        "--name",
+        "x",
+        "--summary",
+        "x",
+        "--lang",
+        "python",
+        "--root",
+        root,
+        "--context",
+        "ordering",
+        "--org",
+        "acme",
+    ]
+}
+
+/// 28차 리뷰 6번. 빈 조각이나 `.` 이 든 `--root` 는 받는 입력이다. 한 번에 끝나고 다시 돌려도 같다.
+#[test]
+fn a_root_written_with_a_trailing_slash_or_a_dot_is_created_in_one_run() -> Check {
+    for (root, keep) in [("src/", "src/.gitkeep"), ("app/./src", "app/src/.gitkeep")] {
+        let tmp = tempfile::tempdir()?;
+        for _ in 0..2 {
+            let output = new_service(tmp.path(), &with_root(root))?;
+            assert_eq!(Some(0), output.status.code(), "{root}: {}", stderr(&output));
+        }
+        assert!(tmp.path().join(keep).is_file(), "{root}");
+    }
+    Ok(())
+}
+
+/// 28차 리뷰 7번. 만들 파일의 자리를 소스 루트로 주면 아무것도 만들지 않고 거절한다.
+#[test]
+fn a_root_that_sits_on_a_file_to_create_leaves_the_folder_empty() -> Check {
+    for root in ["archcheck.toml", "CLAUDE.md"] {
+        let tmp = tempfile::tempdir()?;
+        let output = new_service(tmp.path(), &with_root(root))?;
+        assert_eq!(Some(1), output.status.code(), "{root}");
+        assert!(stderr(&output).contains("한 자리를 다툰다"), "{root}: {}", stderr(&output));
+        assert!(is_empty(tmp.path())?, "{root}");
+    }
+    Ok(())
+}

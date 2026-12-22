@@ -63,7 +63,7 @@ impl CreateService<'_> {
             .templates
             .render(service.org(), service.harness_ref())
             .map_err(CreateError::Template)?;
-        let plan = plan(&service, &templates);
+        let plan = plan(&service, &templates)?;
         let dir = RawPath::new(&request.dir).on_disk()?;
         self.rules.validate(&service.config_text(), &dir).map_err(CreateError::Rule)?;
 
