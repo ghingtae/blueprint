@@ -31,7 +31,7 @@ Rust는 계층 폴더와 파일 사이에 `src/`가 하나 더 있습니다. 이
 | 언어 | 컴파일러 | bcode |
 |---|---|---|
 | Rust | 막는다. `Cargo.toml`에 적은 crate만 쓸 수 있다 | `Cargo.toml`의 의존 목록을 본다 |
-| Swift | target 사이는 막는다. SwiftUI 같은 기본 모듈은 막지 못한다 | `import` 줄을 본다 |
+| Swift | 의존 방향이 거꾸로면 막는다. 목록에 없는 target은 옵션을 켜야 확실히 막고, SwiftUI 같은 기본 모듈은 막지 못한다 | `import` 줄을 본다 |
 | Kotlin | domain은 막는다. 별도 모듈이라 Android를 쓸 수 없다. 나머지 계층 사이는 막지 않는다 | `import` 줄을 본다 |
 | Python | 막지 않는다 | `import` 문을 본다 |
 | React | 막지 않는다 | `import` 문을 본다 |

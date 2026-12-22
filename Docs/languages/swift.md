@@ -243,6 +243,8 @@ public struct RootScreen: View {
 
 `Package.swift`에서 target마다 쓸 수 있는 target을 적습니다. `OrderingDomain`의 목록은 비워 둡니다. domain에서 `import OrderingOutbound`를 쓰면 의존 방향이 거꾸로라 빌드가 실패합니다.
 
+화면이 `import OrderingOutbound`를 쓰는 경우는 다릅니다. 목록에 없어도 그 target이 먼저 빌드되어 있으면 기본 `swift build`가 통과할 수 있습니다. CI에서는 `swift build --explicit-target-dependency-import-check error`로 빌드합니다. bcode는 이 import를 [A05](../harness/rules.md#a05)로 막습니다.
+
 `SwiftUI`는 Apple이 기본으로 주는 모듈이라 목록에 없어도 import됩니다. 이 경우는 컴파일러가 막지 못하고 bcode가 [A08](../harness/rules.md#a08)로 막습니다.
 
 ```swift title="Package.swift"

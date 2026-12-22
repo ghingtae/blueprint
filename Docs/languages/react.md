@@ -38,7 +38,7 @@ src/
 ```
 
 - **`components/`, `hooks/`, `services/` 폴더를 만들지 않습니다.** 화면과 훅은 그 업무의 adapter/inbound에, API 호출은 adapter/outbound에 둡니다. 여러 업무가 함께 쓰는 버튼만 `shared/ui/`에 둡니다.
-- **`main.tsx`는 `src/app/`에 둡니다.** Vite가 처음 만들어 주는 자리는 `src/main.tsx`입니다. 파일을 옮기고 `index.html`의 경로를 `/src/app/main.tsx`로 바꿉니다. `src/App.tsx`처럼 함께 생긴 예시 파일은 지웁니다. `src/` 바로 아래에 코드 파일이 남으면 [A01](../harness/rules.md#a01) 위반입니다.
+- **`main.tsx`는 `src/app/`에 둡니다.** Vite가 처음 만들어 주는 자리는 `src/main.tsx`입니다. 파일을 옮기고 `index.html`의 경로를 `/src/app/main.tsx`로 바꿉니다. `src/App.tsx`처럼 함께 생긴 예시 파일은 지웁니다. `src/` 바로 아래에 코드 파일이 남으면 [A01](../harness/rules.md#a01) 위반입니다. `vite-env.d.ts` 같은 타입 선언 파일은 남겨도 됩니다.
 - **서버의 계산을 다시 하지 않습니다.** 최종 금액은 서버가 정합니다. 웹의 domain에는 입력 규칙과 표시 규칙만 둡니다.
 
 ## 코드

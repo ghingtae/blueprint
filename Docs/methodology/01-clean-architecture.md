@@ -469,7 +469,7 @@ Rust 저장소는 core도 crate로 나눌 수 있다. I/O 없는 공통 타입�
 | React (편집기 피드백) | eslint-plugin-boundaries [12] | 폴더를 요소 유형으로 분류하고 허용된 import만 통과시키는 ESLint 규칙 |
 | Kotlin | Konsist [13] | 계층을 정의하고 계층 간 의존을 단위 테스트로 검사 |
 | Kotlin (컴파일 단위) | Gradle 모듈 [27] | domain을 Android 의존이 없는 순수 JVM 모듈로 분리. 금지된 import는 컴파일되지 않는다 |
-| Swift | Swift Package의 target [28] | 계층마다 target을 두고 `dependencies`에 허용한 target만 적는다. 금지된 import는 컴파일되지 않는다 |
+| Swift | Swift Package의 target [28] | 계층마다 target을 두고 `dependencies`에 허용한 target만 적는다. CI에서 `--explicit-target-dependency-import-check error`로 빌드해 적지 않은 target의 import를 막는다 |
 | Python | import-linter [14] | layers, independence 같은 계약으로 import 제약을 검사 |
 
 TypeScript 쪽에서 가장 먼저 거는 규칙은 domain이 다른 계층과 프레임워크를 import하지 않고, adapter의 inbound와 outbound가 서로 참조하지 않는다는 것이다.
