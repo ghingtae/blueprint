@@ -54,7 +54,7 @@ claude plugin install bcode@blueprint
 **팀원마다 한 번.** 레포에 설정을 커밋해도 팀원 컴퓨터에 플러그인이 저절로 내려받아지지는 않습니다(Claude Code 2.1.349 이후 동작). 처음 쓰는 컴퓨터에는 `blueprint` 마켓플레이스도 등록되어 있지 않습니다. 각 팀원은 레포를 받은 뒤 레포 폴더에서 한 번 실행합니다. 마켓플레이스는 레포의 `.claude/settings.json` 에 적힌 `ref` 와 같은 태그로 고정해 등록해야 모두가 같은 버전을 씁니다.
 
 ```bash
-claude plugin marketplace add ghingtae/blueprint#v0.2.1
+claude plugin marketplace add ghingtae/blueprint#v0.2.2
 claude plugin install bcode@blueprint --scope project
 ```
 
@@ -62,13 +62,13 @@ claude plugin install bcode@blueprint --scope project
 
 **예전 이름으로 켜 둔 레포.** v0.1.0 시절 설정은 `blueprint@blueprint` 를 켜고 `ref` 가 `v0.1.0` 입니다. 그 태그의 마켓플레이스에는 새 이름이 없고, 이미 등록된 마켓플레이스는 설정 파일의 `ref` 를 바꿔도 등록할 때의 태그를 계속 씁니다. 그래서 등록 자체를 새 태그로 바꿉니다.
 
-1. 레포의 `.claude/settings.json` 에서 `ref` 를 `v0.2.1` 로, `enabledPlugins` 의 `blueprint@blueprint` 를 `bcode@blueprint` 로 바꿉니다.
+1. 레포의 `.claude/settings.json` 에서 `ref` 를 `v0.2.2` 로, `enabledPlugins` 의 `blueprint@blueprint` 를 `bcode@blueprint` 로 바꿉니다.
 2. 각자 컴퓨터에서 등록된 태그를 확인합니다. `claude plugin marketplace list --json` 에서 `blueprint` 의 `ref` 를 봅니다.
-3. `ref` 가 `v0.2.1` 이 아니면 사용자 범위의 등록만 지우고 새 태그로 다시 등록합니다. `--scope user` 를 빼면 레포의 `.claude/settings.json` 에 적힌 선언까지 지워지므로 반드시 붙입니다.
+3. `ref` 가 `v0.2.2` 이 아니면 사용자 범위의 등록만 지우고 새 태그로 다시 등록합니다. `--scope user` 를 빼면 레포의 `.claude/settings.json` 에 적힌 선언까지 지워지므로 반드시 붙입니다.
 
     ```bash
     claude plugin marketplace remove blueprint --scope user
-    claude plugin marketplace add ghingtae/blueprint#v0.2.1
+    claude plugin marketplace add ghingtae/blueprint#v0.2.2
     ```
 
     레포 설정(프로젝트 범위)에만 등록되어 있던 컴퓨터에서는 첫 줄이 등록이 없다는 오류로 끝납니다. 그 오류는 무시하고 둘째 줄을 실행합니다. 두 명령은 따로 실행하고, `&&` 로 잇지 않습니다.

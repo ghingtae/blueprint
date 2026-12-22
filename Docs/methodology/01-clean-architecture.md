@@ -521,10 +521,10 @@ on:
     tags: ['v*']
 jobs:
   arch:
-    uses: ghingtae/blueprint/.github/workflows/arch.yml@v0.2.1
+    uses: ghingtae/blueprint/.github/workflows/arch.yml@v0.2.2
     with:
       harness_repo: ghingtae/blueprint
-      harness_ref: v0.2.1
+      harness_ref: v0.2.2
       contract_generate: ./scripts/generate-contracts.sh
   check:
     needs: arch

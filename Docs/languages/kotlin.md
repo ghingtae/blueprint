@@ -180,7 +180,7 @@ fun PrimaryButton(label: String, onClick: () -> Unit) {
 ```kotlin title="app/src/main/java/com/team/shop/ordering/adapter/outbound/RetrofitOrderApi.kt"
 package com.team.shop.ordering.adapter.outbound
 
-import com.google.gson.JsonParseException
+import com.squareup.moshi.JsonDataException
 import com.team.shop.ordering.application.OrderApiPort
 import com.team.shop.ordering.domain.OrderDraft
 import com.team.shop.ordering.domain.PlaceOrderResult
@@ -191,7 +191,7 @@ import retrofit2.http.POST
 
 data class OrderRequest(val productId: String, val quantity: Int)
 
-data class OrderResponse(val orderId: String?)
+data class OrderResponse(val orderId: String)
 
 interface OrderService {
     @POST("orders")
@@ -206,7 +206,7 @@ class RetrofitOrderApi(private val service: OrderService) : OrderApiPort {
             orderId?.let { PlaceOrderResult.Placed(it) } ?: PlaceOrderResult.Unavailable
         } catch (_: IOException) {
             PlaceOrderResult.Unavailable
-        } catch (_: JsonParseException) {
+        } catch (_: JsonDataException) {
             PlaceOrderResult.Unavailable
         }
 }
@@ -240,11 +240,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import com.team.shop.ordering.adapter.inbound.CheckoutScreen
 import com.team.shop.ordering.adapter.inbound.CheckoutViewModel
 import com.team.shop.ordering.infrastructure.checkoutViewModel
 import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.converter.moshi.MoshiConverterFactory
 
 class MainActivity : ComponentActivity() {
     private val viewModel: CheckoutViewModel by viewModels {
@@ -256,11 +258,13 @@ class MainActivity : ComponentActivity() {
         setContent { CheckoutScreen(viewModel) }
     }
 
-    private fun retrofit(): Retrofit =
-        Retrofit.Builder()
+    private fun retrofit(): Retrofit {
+        val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
+        return Retrofit.Builder()
             .baseUrl("https://api.example.com/")
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
+    }
 }
 ```
 
