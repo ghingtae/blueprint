@@ -9,112 +9,110 @@ use std::{fs, io};
 
 use unicode_normalization::UnicodeNormalization;
 
-use crate::{FsError, Presence, is_absent, presence_of};
+use crate::{FsError, Presence, is_absent, presence_of, python};
 
 /// 링크를 이만큼 따라가도 끝나지 않으면 순환으로 본다. Linux 의 한도와 같다.
 const MAX_LINK_HOPS: usize = 40;
 
 /// 파일 하나를 가리키는 표기들. 보호 판정이 쓴다. 표기 하나로 줄이지 않는다(설계 부록 AA 1, 2번).
 /// 줄이면 그 표기가 Python 판이 판정하던 표기와 다른 경우마다 보호가 풀린다. 얻을 수 있는 표기를 모두 내고, 부르는 쪽이 하나라도 걸리면 막는다.
-#[derive(Debug, Default)]
-pub(crate) struct Ends {
-    /// 놓인 자리. 폴더 부분만 링크를 풀었다. 표기와, Python 판이 판정하던 표기인가.
-    pub(crate) here: Vec<(PathBuf, bool)>,
-    /// 링크를 끝까지 푼 자리. `here` 에 있는 표기는 다시 담지 않는다. 순환하는 링크면 비어 있다.
-    pub(crate) there: Vec<(PathBuf, bool)>,
-}
+///
+/// 이 타입이 지키는 것(설계 부록 AB). Python 판의 두 표기 없이는 만들 수 없고, 만든 뒤에는 표기를 더할 수만 있다.
+/// 표기를 바꾸거나 빼는 길이 없다. 필드를 이 모듈 밖에서 만질 수 없게 따로 둔 까닭이다.
+mod ends {
+    use std::path::PathBuf;
 
-impl Ends {
-    fn add(&mut self, there: bool, path: PathBuf, python: bool) {
-        if let Some(known) = self.here.iter_mut().chain(&mut self.there).find(|known| known.0 == path) {
-            known.1 |= python;
-        } else if there {
-            self.there.push((path, python));
-        } else {
-            self.here.push((path, python));
+    use crate::python;
+
+    #[derive(Debug)]
+    pub(crate) struct Ends {
+        here: Vec<(PathBuf, bool)>,
+        there: Vec<(PathBuf, bool)>,
+    }
+
+    impl Ends {
+        pub(super) fn new(python: python::FileEnds) -> Self {
+            let mut ends = Self {
+                here: vec![(python.here, true)],
+                there: Vec::new(),
+            };
+            ends.add(true, python.there, true);
+            ends
+        }
+
+        pub(super) fn add_here(&mut self, path: PathBuf) {
+            self.add(false, path, false);
+        }
+
+        pub(super) fn add_there(&mut self, path: PathBuf) {
+            self.add(true, path, false);
+        }
+
+        fn add(&mut self, there: bool, path: PathBuf, python: bool) {
+            if let Some(known) = self.here.iter_mut().chain(&mut self.there).find(|known| known.0 == path) {
+                known.1 |= python;
+            } else if there {
+                self.there.push((path, python));
+            } else {
+                self.here.push((path, python));
+            }
+        }
+
+        /// 놓인 자리의 표기들과, 링크를 끝까지 푼 자리의 표기 가운데 놓인 자리에 없는 것들. 표기와, Python 판이 판정하던 표기인가.
+        /// 끝마다 Python 판의 표기가 먼저다.
+        pub(crate) fn into_here_and_there(self) -> [Vec<(PathBuf, bool)>; 2] {
+            [self.here, self.there]
         }
     }
 }
 
-/// Python 판의 표기가 끝마다 먼저다. 표기를 얻다가 난 오류는 그 표기만 빼지 않고 돌려준다. 빠진 표기가 막을 표기였을 수 있다.
+pub(crate) use ends::Ends;
+
+/// Python 판의 표기는 Python 판의 절차를 그대로 옮겨 얻는다([`python`]). 그 뒤의 단계는 표기를 더하기만 한다.
+/// 표기를 얻다가 난 오류는 그 표기만 빼지 않고 돌려준다. 빠진 표기가 막을 표기였을 수 있다.
+/// 순환하는 링크는 디스크 표기로 풀 수 없다. 그때 가리키는 자리는 Python 판의 표기로만 든다.
 pub(crate) fn spellings(path: &Path) -> Result<Ends, FsError> {
-    let mut ends = Ends::default();
-    ends.add(false, Rule::Python.file(path)?, true);
-    ends.add(false, typed(path)?, false);
-    ends.add(false, Rule::Disk.file(path)?, false);
-    for (rule, python) in [(Rule::Python, true), (Rule::Disk, false)] {
-        match rule.dir(path) {
-            Ok(target) => ends.add(true, target, python),
-            Err(FsError::Loop { .. }) => {}
-            Err(e) => return Err(e),
-        }
+    let mut ends = Ends::new(python::file_ends(path)?);
+    ends.add_here(typed(path)?);
+    ends.add_here(on_disk_file(path)?);
+    match on_disk(path) {
+        Ok(target) => ends.add_there(target),
+        Err(FsError::Loop { .. }) => {}
+        Err(e) => return Err(e),
     }
     Ok(ends)
 }
 
+/// 링크를 푼 디스크 표기. 조각마다 폴더에 적힌 이름으로 바꾼다. 글자로 닮지 않은 별칭(8.3 짧은 이름, 끝의 점)도 적힌 이름이 된다.
+/// 구조 검사가 경로를 견주는 표기다.
 pub(crate) fn on_disk(path: &Path) -> Result<PathBuf, FsError> {
-    Rule::Disk.dir(path)
+    let mut out = PathBuf::new();
+    for part in real_path(path)?.components() {
+        match part {
+            Component::Normal(name) => {
+                let name = disk_name(&out, name)?;
+                out.push(name);
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    Ok(out)
 }
 
 /// 파일 경로의 놓인 자리. 폴더 부분만 링크를 풀고 파일 이름은 표기만 맞춘다.
 pub(crate) fn on_disk_file(path: &Path) -> Result<PathBuf, FsError> {
-    Rule::Disk.file(path)
-}
-
-/// 링크를 풀고 조각마다 이름을 고르는 두 규칙. 절차는 같고 이름을 고르는 법이 다르다.
-#[derive(Clone, Copy)]
-enum Rule {
-    /// 폴더에 적힌 이름. 글자로 닮지 않은 별칭(8.3 짧은 이름, 끝의 점)도 적힌 이름으로 바꾼다. 구조 검사가 경로를 견주는 표기다.
-    Disk,
-    /// archcheck.py 의 `on_disk`, `on_disk_file`, `disk_name` 이 내던 표기. Python 판은 이 표기로 보호 경로를 판정했다.
-    Python,
-}
-
-impl Rule {
-    fn dir(self, path: &Path) -> Result<PathBuf, FsError> {
-        let mut out = PathBuf::new();
-        for part in self.resolve(path)?.components() {
-            match part {
-                Component::Normal(name) => {
-                    let name = self.name(&out, name)?;
-                    out.push(name);
-                }
-                other => out.push(other.as_os_str()),
-            }
-        }
-        Ok(out)
-    }
-
-    fn file(self, path: &Path) -> Result<PathBuf, FsError> {
-        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-            return self.dir(path);
-        };
-        let mut out = self.dir(if parent.as_os_str().is_empty() { Path::new(".") } else { parent })?;
-        let name = self.name(&out, name)?;
-        out.push(name);
-        Ok(out)
-    }
-
-    /// Python 의 `Path.resolve()` 는 Windows 에서 운영체제에 최종 경로를 물어 짧은 이름까지 푼다. Unix 에서는 [`real_path`] 와 같다.
-    fn resolve(self, path: &Path) -> Result<PathBuf, FsError> {
-        #[cfg(windows)]
-        if matches!(self, Self::Python) {
-            return final_path(path);
-        }
-        real_path(path)
-    }
-
-    fn name(self, parent: &Path, part: &OsStr) -> Result<OsString, FsError> {
-        match self {
-            Self::Disk => disk_name(parent, part),
-            Self::Python => python_name(parent, part),
-        }
-    }
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return on_disk(path);
+    };
+    let mut out = on_disk(if parent.as_os_str().is_empty() { Path::new(".") } else { parent })?;
+    let name = disk_name(&out, name)?;
+    out.push(name);
+    Ok(out)
 }
 
 /// 요청한 글자 그대로의 표기. 링크도 별칭도 풀지 않고 절대 경로로만 만든다.
 /// `..` 는 운영체제가 그 경로를 여는 것과 같게 지운다. Unix 는 `..` 앞까지의 링크를 풀고 올라가고, Windows 는 글자로 지운다.
-fn typed(path: &Path) -> Result<PathBuf, FsError> {
+pub(crate) fn typed(path: &Path) -> Result<PathBuf, FsError> {
     let anchored = if path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -152,57 +150,8 @@ fn above(head: &Path) -> Result<PathBuf, FsError> {
     Ok(out)
 }
 
-/// Windows 에서 Python 의 `Path.resolve()` 가 내는 경로. 있는 데까지는 운영체제가 답한 최종 경로(긴 이름, 폴더에 적힌 대소문자)고,
-/// 없는 꼬리는 요청한 글자 그대로다. 대상 없는 링크는 운영체제가 답하지 못해 Python 판처럼 링크를 직접 따라간다.
-#[cfg(windows)]
-fn final_path(path: &Path) -> Result<PathBuf, FsError> {
-    let mut head = typed(path)?;
-    let mut tail = Vec::new();
-    loop {
-        match fs::canonicalize(&head) {
-            Ok(found) => {
-                head = unprefixed(found);
-                break;
-            }
-            Err(e) if is_absent(&e) => {}
-            Err(e) => return Err(FsError::new(&head, e)),
-        }
-        match fs::symlink_metadata(&head) {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                head = real_path(&head)?;
-                break;
-            }
-            Ok(_) => {}
-            Err(e) if is_absent(&e) => {}
-            Err(e) => return Err(FsError::new(&head, e)),
-        }
-        let (Some(parent), Some(name)) = (head.parent().map(Path::to_path_buf), head.file_name().map(OsStr::to_owned)) else {
-            break;
-        };
-        tail.push(name);
-        head = parent;
-    }
-    head.extend(tail.into_iter().rev());
-    Ok(head)
-}
-
-/// `canonicalize` 가 붙인 `\\?\` 를 뗀다. Python 판도 뗀다.
-#[cfg(windows)]
-fn unprefixed(path: PathBuf) -> PathBuf {
-    let Some(text) = path.to_str() else {
-        return path;
-    };
-    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-        PathBuf::from(format!(r"\\{rest}"))
-    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
-        PathBuf::from(rest)
-    } else {
-        path
-    }
-}
-
 /// 심볼릭 링크를 푼 절대 경로. 없는 요소는 글자 그대로 붙인다(Python 의 `Path.resolve()` 와 같다).
-fn real_path(path: &Path) -> Result<PathBuf, FsError> {
+pub(crate) fn real_path(path: &Path) -> Result<PathBuf, FsError> {
     let absolute = std::path::absolute(path).map_err(|e| FsError::new(path, e))?;
     let mut pending: Vec<OsString> = absolute.components().rev().map(|c| c.as_os_str().to_owned()).collect();
     let mut out = PathBuf::new();
@@ -245,7 +194,7 @@ fn disk_name(parent: &Path, part: &OsStr) -> Result<OsString, FsError> {
 }
 
 /// `part` 가 `parent` 에 있지만 폴더 목록에 그대로 적혀 있지 않을 때, 그 항목과 폴더 목록. 없는 이름과 그대로 적힌 이름은 `None` 이다.
-fn unlisted(parent: &Path, part: &OsStr) -> Result<Option<(fs::Metadata, Vec<OsString>)>, FsError> {
+pub(crate) fn unlisted(parent: &Path, part: &OsStr) -> Result<Option<(fs::Metadata, Vec<OsString>)>, FsError> {
     let wanted = parent.join(part);
     let meta = match fs::symlink_metadata(&wanted) {
         Ok(meta) => meta,
@@ -264,60 +213,8 @@ fn unlisted(parent: &Path, part: &OsStr) -> Result<Option<(fs::Metadata, Vec<OsS
     })
 }
 
-/// archcheck.py 의 `disk_name` 이 돌려주던 이름. 폴더에 그대로 적혀 있지 않은 이름은, 닮은 이름 가운데 같은 파일을 여는 첫 이름으로 바꾼다.
-/// 그런 이름이 없으면 요청한 글자 그대로다. 글자로 닮지 않은 별칭(8.3 짧은 이름)이 그래서 그대로 남는다.
-/// 견주다가 한쪽을 열지 못하면(대상 없는 링크, 순환) Python 판은 거기서 멈추고 요청한 글자를 돌려줬다.
-/// Python 판은 그 밖의 오류도 요청한 글자로 바꿨다. 여기서는 돌려준다. 부르는 쪽이 막는다.
-fn python_name(parent: &Path, part: &OsStr) -> Result<OsString, FsError> {
-    let Some((_, names)) = unlisted(parent, part)? else {
-        return Ok(part.to_owned());
-    };
-    let wanted = parent.join(part);
-    for name in alike(part, names).0 {
-        match same_target(&parent.join(&name), &wanted)? {
-            Some(true) => return Ok(name),
-            Some(false) => {}
-            None => break,
-        }
-    }
-    Ok(part.to_owned())
-}
-
-/// 링크를 따라간 두 경로가 같은 파일인가(Python 의 `os.path.samefile`). 한쪽이라도 열 대상이 없으면 `None` 이다.
-#[cfg(unix)]
-fn same_target(one: &Path, other: &Path) -> Result<Option<bool>, FsError> {
-    use std::os::unix::fs::MetadataExt;
-
-    let followed = |path: &Path| match fs::metadata(path) {
-        Ok(meta) => Ok(Some(meta)),
-        Err(e) if is_absent(&e) => Ok(None),
-        Err(e) => match real_path(path) {
-            Err(FsError::Loop { .. }) => Ok(None),
-            _ => Err(FsError::new(path, e)),
-        },
-    };
-    let (Some(one), Some(other)) = (followed(one)?, followed(other)?) else {
-        return Ok(None);
-    };
-    Ok(Some((one.dev(), one.ino()) == (other.dev(), other.ino())))
-}
-
-/// Windows 에는 표준 라이브러리로 파일 번호를 얻을 길이 없어 운영체제가 답한 최종 경로를 견준다.
-#[cfg(windows)]
-fn same_target(one: &Path, other: &Path) -> Result<Option<bool>, FsError> {
-    let followed = |path: &Path| match fs::canonicalize(path) {
-        Ok(found) => Ok(Some(found)),
-        Err(e) if is_absent(&e) => Ok(None),
-        Err(e) => Err(FsError::new(path, e)),
-    };
-    let (Some(one), Some(other)) = (followed(one)?, followed(other)?) else {
-        return Ok(None);
-    };
-    Ok(Some(one == other))
-}
-
 /// 폴더에 적힌 이름을 NFC 정규화와 대소문자 접기가 `part` 와 같은 것과 그 밖의 것으로 가른다.
-fn alike(part: &OsStr, names: Vec<OsString>) -> (Vec<OsString>, Vec<OsString>) {
+pub(crate) fn alike(part: &OsStr, names: Vec<OsString>) -> (Vec<OsString>, Vec<OsString>) {
     let key = part.to_str().map(fold);
     names.into_iter().partition(|name| key.is_some() && name.to_str().map(fold) == key)
 }

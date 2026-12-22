@@ -61,8 +61,8 @@ impl Guard<'_> {
             },
         };
         Ok(guard_domain::Spelling {
-            rel: slashed(at.as_path().strip_prefix(base).unwrap_or(at.as_path())),
-            full: slashed(at.as_path()),
+            rel: at.as_posix_below(base),
+            full: at.as_posix(),
             generated,
         })
     }
@@ -77,8 +77,4 @@ fn names(file: &Spellings, at: &Spelling, config: &Spellings) -> bool {
     } else {
         file.each().any(|any| config.each().any(|own| own.as_path() == any.as_path()))
     }
-}
-
-fn slashed(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
 }

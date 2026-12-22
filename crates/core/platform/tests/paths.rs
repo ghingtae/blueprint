@@ -369,6 +369,82 @@ mod links {
         Ok(())
     }
 
+    /// Python 판의 표기는 언제나 후보에 있다(설계 부록 AB). 리뷰가 짚은 입력마다 본다.
+    /// 기대값은 CPython 3.15.0 에서 `archcheck.file_ends` 가 같은 나무에 낸 값이다. `Parity/diff_cli.py` 의 `pinned-*` 시나리오가 두 판을 돌려 같은 것을 본다.
+    fn python_spellings(end: &[Spelling]) -> Vec<&Path> {
+        end.iter().filter(|at| at.is_pythons()).map(Spelling::as_path).collect()
+    }
+
+    /// 28차 리뷰 10번. Python 3.13 부터 `Path.resolve()` 는 순환하는 링크를 만나면 그 링크의 경로를 돌려준다.
+    #[test]
+    fn a_link_to_a_looping_link_keeps_the_target_the_python_guard_judged() -> Check {
+        let tmp = tempfile::tempdir()?;
+        let top = disk(tmp.path())?;
+        symlink(".env", top.as_path().join(".env"))?;
+        symlink(".env", top.as_path().join("notes.txt"))?;
+        let asked = RawPath::new(top.as_path().join("notes.txt")).spellings()?;
+        assert_eq!(vec![top.as_path().join("notes.txt")], python_spellings(&asked.here));
+        assert_eq!(vec![top.as_path().join(".env")], python_spellings(&asked.there));
+        Ok(())
+    }
+
+    /// Python 판은 링크를 따라가는 횟수에 한도가 없다. 운영체제의 한도(40)보다 긴 사슬도 끝까지 푼다.
+    #[test]
+    fn a_chain_of_links_longer_than_the_system_follows_is_still_resolved() -> Check {
+        let tmp = tempfile::tempdir()?;
+        let top = disk(tmp.path())?;
+        fs::write(top.as_path().join("real.ts"), "")?;
+        for at in 0..46 {
+            let target = if at == 45 {
+                "real.ts".to_owned()
+            } else {
+                format!("l{}.ts", at + 1)
+            };
+            symlink(target, top.as_path().join(format!("l{at}.ts")))?;
+        }
+        let asked = RawPath::new(top.as_path().join("l0.ts")).spellings()?;
+        assert_eq!(vec![top.as_path().join("real.ts")], python_spellings(&asked.there));
+        Ok(())
+    }
+
+    /// 28차 리뷰 2번을 Unix 에서 본 것. 대상 없는 링크의 대상 경로가 링크인 폴더를 거친다.
+    #[test]
+    fn a_dangling_link_through_a_linked_folder_names_what_the_python_guard_judged() -> Check {
+        let tmp = tempfile::tempdir()?;
+        let top = disk(tmp.path())?;
+        fs::create_dir(top.as_path().join("real"))?;
+        symlink("real", top.as_path().join("conf"))?;
+        symlink("conf/settings.ts", top.as_path().join("entry.txt"))?;
+        let asked = RawPath::new(top.as_path().join("entry.txt")).spellings()?;
+        assert_eq!(vec![top.as_path().join("real/settings.ts")], python_spellings(&asked.there));
+        Ok(())
+    }
+
+    /// pathlib 은 마지막 조각 `..` 을 이름으로 둔다. Python 판의 놓인 자리는 `sub/..` 이다.
+    #[test]
+    fn a_last_part_of_two_dots_is_a_name_to_the_python_guard() -> Check {
+        let tmp = tempfile::tempdir()?;
+        let top = disk(tmp.path())?;
+        fs::create_dir(top.as_path().join("sub"))?;
+        let asked = RawPath::new(top.as_path().join("sub/..")).spellings()?;
+        assert_eq!(vec![top.as_path().join("sub/..")], python_spellings(&asked.here));
+        assert_eq!(vec![top.as_path()], python_spellings(&asked.there));
+        Ok(())
+    }
+
+    /// 28차 리뷰 1번. Unix 에서 `\` 는 파일 이름의 글자다. 패턴에 댈 글에서 구분자로 바뀌지 않는다.
+    #[test]
+    fn a_backslash_in_a_name_stays_a_backslash_in_the_text_matched() -> Check {
+        let tmp = tempfile::tempdir()?;
+        let top = disk(tmp.path())?;
+        fs::create_dir(top.as_path().join("src"))?;
+        fs::write(top.as_path().join("src/\\file.ts"), "")?;
+        let asked = RawPath::new(top.as_path().join("src/\\file.ts")).spellings()?;
+        let texts: Vec<String> = asked.each().map(|at| at.as_posix_below(top.as_path())).collect();
+        assert_eq!(vec!["src/\\file.ts"], texts);
+        Ok(())
+    }
+
     /// 링크인 폴더를 거친 경로는 요청한 글자 그대로도, 링크를 푼 표기로도 든다. 링크인 파일은 가리키는 자리가 따로 든다.
     #[test]
     fn a_path_through_links_is_spelled_as_asked_and_as_resolved() -> Check {

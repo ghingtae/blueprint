@@ -236,6 +236,74 @@ def committed(sandbox: Path, name: str) -> Path:
     return repo
 
 
+def pin_backslash_name(svc: Path) -> Path:
+    """28차 리뷰 1번. Unix 에서 `\\` 는 파일 이름의 글자다."""
+    (svc / "src").mkdir(parents=True)
+    (svc / "src" / "\\file.ts").write_text("")
+    return svc / "src" / "\\file.ts"
+
+
+def pin_loop_target(svc: Path) -> Path:
+    """28차 리뷰 10번. 순환하는 링크를 가리키는 링크. Python 3.13 부터 `Path.resolve()` 가 순환하는 링크의 경로를 돌려준다."""
+    svc.mkdir()
+    (svc / "loop.ts").symlink_to("loop.ts")
+    (svc / "notes.txt").symlink_to("loop.ts")
+    return svc / "notes.txt"
+
+
+def pin_long_chain(svc: Path) -> Path:
+    """운영체제가 따라가는 한도보다 긴, 순환하지 않는 링크 사슬. Python 판은 한도 없이 끝까지 푼다."""
+    svc.mkdir()
+    (svc / "real.ts").write_text("")
+    for at in range(46):
+        (svc / f"l{at}.ts").symlink_to("real.ts" if at == 45 else f"l{at + 1}.ts")
+    return svc / "l0.ts"
+
+
+def pin_dangling_through_a_linked_folder(svc: Path) -> Path:
+    """28차 리뷰 2번을 Unix 에서 본 것. 대상 없는 링크의 대상 경로가 링크인 폴더를 거친다."""
+    (svc / "real").mkdir(parents=True)
+    (svc / "conf").symlink_to("real")
+    (svc / "entry.txt").symlink_to("conf/settings.ts")
+    return svc / "entry.txt"
+
+
+def pin_dotdot_name(svc: Path) -> Path:
+    """pathlib 은 마지막 조각 `..` 을 이름으로 둔다."""
+    (svc / "sub").mkdir(parents=True)
+    return svc / "sub" / ".."
+
+
+def pin_hard_links_alike(svc: Path) -> Path:
+    """28차 리뷰 3번. 대소문자를 접으면 같은 두 이름이 한 파일의 하드 링크다. Python 판은 폴더 목록에서 먼저 나온 이름을 고른다."""
+    svc.mkdir()
+    (svc / "STRASSE.ts").write_text("")
+    try:
+        os.link(svc / "STRASSE.ts", svc / "stra\u00dfe.ts")
+    except FileExistsError:  # 두 이름을 같은 이름으로 보는 볼륨
+        pass
+    return svc / "Stra\u00dfe.ts"
+
+
+PINNED = {
+    "backslash-name": pin_backslash_name, "loop-target": pin_loop_target, "long-chain": pin_long_chain,
+    "dangling-through-linked-folder": pin_dangling_through_a_linked_folder, "dotdot-name": pin_dotdot_name, "hard-links-alike": pin_hard_links_alike,
+}
+
+
+def pinned_patterns(probe: Path, build) -> list[str]:
+    """Python 판이 판정하는 표기는 Rust 판의 후보에 언제나 있다(설계 부록 AB). 그것을 두 판의 실행으로 본다.
+    Python 판의 `file_ends` 가 내는 표기마다 그 표기 하나에만 맞는 generated 패턴을 돌려준다. 시나리오는 그 패턴을 건 설정에서 두 판을 돌린다.
+    Python 판은 그 표기로 A09 를 낸다. Rust 판의 후보에 그 표기가 없으면 Rust 판이 통과시키고 시나리오가 어긋난다."""
+    sys.path.insert(0, str(HARNESS / "archcheck"))
+    import archcheck
+
+    top = archcheck.on_disk(probe)
+    ends = archcheck.file_ends(build(probe))
+    below = [end.relative_to(top).as_posix() for end in ends if end != top and end.is_relative_to(top)]
+    return ["".join(f"[{c}]" if c in "*?[" else c for c in rel) for rel in below]
+
+
 def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     """tests/test_hooks.py 의 시나리오와, 두 판이 일부러 다른 자리를 보이는 시나리오."""
     out: list[Scenario] = []
@@ -308,6 +376,13 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     (svc / "AUTO.ts").symlink_to("missing.txt")
     if os.path.lexists(svc / "auto.ts"):  # 대소문자를 구분하지 않는 볼륨에서만
         add("guard", "dangling-link-in-other-case", file_event("Write", svc / "auto.ts", svc))
+
+    for name, build in PINNED.items():
+        for at, pattern in enumerate(pinned_patterns(sandbox / f"pin-probe-{name}", build)):
+            svc = sandbox / f"pin-{name}-{at}"
+            asked = build(svc)
+            (svc / "archcheck.toml").write_text(f"generated = [{json.dumps(pattern)}]\n", encoding="utf-8")
+            add("guard", f"pinned-{name}-{at}", file_event("Write", asked, svc))
 
     add("post-edit", "python-violation", file_event("Edit", FX / "python/src/ordering/domain/order.py"))
     add("post-edit", "typescript-violation", file_event("Edit", FX / "typescript/src/ordering/domain/order.ts"))

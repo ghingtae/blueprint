@@ -3,6 +3,7 @@
 //! 밖에서 들어온 경로([`RawPath`])와 디스크에 적힌 표기로 바꾼 경로([`DiskDir`], [`DiskFile`])는 타입이 다르다.
 //! 비교와 접두사 판정은 디스크 표기 경로끼리만 할 수 있다. 파일시스템 오류는 "없음"으로 바꾸지 않고 [`FsError`] 로 돌려준다.
 
+mod python;
 mod resolve;
 
 use std::ffi::OsStr;
@@ -62,6 +63,18 @@ fn presence_of(path: &Path) -> Result<Presence, FsError> {
     }
 }
 
+/// Python 의 `PurePath.as_posix()`. `\` 는 Windows 에서만 구분자다. Unix 에서는 파일 이름에 들 수 있는 글자라 바꾸지 않는다.
+/// 바꾸면 `src/\file.ts` 가 `src//file.ts` 가 되어 `src/[!/]file.ts` 같은 패턴이 풀린다(28차 리뷰 1번).
+/// 구분자를 한쪽으로 모아 보는 일은 패턴에 대는 쪽이 이 글에 더해서 한다. 이 글을 대신하지 않는다.
+pub fn as_posix(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
+    }
+}
+
 /// 밖에서 들어온 경로(명령줄 인자, 훅 이벤트, archcheck.toml 의 path, Cargo.toml 의 path).
 /// 비교나 접두사 판정 메서드가 없다. 할 수 있는 일은 디스크 표기로 바꾸는 것뿐이다.
 #[derive(Debug, Clone)]
@@ -92,11 +105,11 @@ impl RawPath {
 
     /// 이 파일을 가리키는 표기 모두. 보호 판정이 쓴다. 표기를 하나라도 얻지 못하면 오류다.
     pub fn spellings(&self) -> Result<Spellings, FsError> {
-        let ends = resolve::spellings(&self.0)?;
+        let [here, there] = resolve::spellings(&self.0)?.into_here_and_there();
         let wrap = |end: Vec<(PathBuf, bool)>| end.into_iter().map(|(path, python)| Spelling { path, python }).collect();
         Ok(Spellings {
-            here: wrap(ends.here),
-            there: wrap(ends.there),
+            here: wrap(here),
+            there: wrap(there),
         })
     }
 }
@@ -128,6 +141,16 @@ impl Spelling {
 
     pub fn read_text(&self) -> Result<String, ReadError> {
         read_text_at(&self.path)
+    }
+
+    /// 패턴에 댈 글. 전체 경로.
+    pub fn as_posix(&self) -> String {
+        as_posix(&self.path)
+    }
+
+    /// 패턴에 댈 글. `base` 기준 상대 경로이고, `base` 아래가 아니면 전체 경로다.
+    pub fn as_posix_below(&self, base: &Path) -> String {
+        as_posix(self.path.strip_prefix(base).unwrap_or(&self.path))
     }
 }
 
@@ -222,7 +245,7 @@ impl DiskDir {
     pub fn report_path(&self, path: &Path) -> ReportPath {
         match relative_parts(&self.0, path) {
             Some(parts) => ReportPath::new(parts.join("/")),
-            None => ReportPath::new(path.to_string_lossy().replace('\\', "/")),
+            None => ReportPath::new(as_posix(path)),
         }
     }
 

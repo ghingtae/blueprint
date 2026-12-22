@@ -350,6 +350,30 @@ mod links {
         Ok(())
     }
 
+    /// 28차 리뷰 1번. Unix 에서 `\` 는 파일 이름의 글자다. 구분자로 바꾸면 `[!/]` 가 풀린다. Python 판은 A09 로 막는다(CPython 3.15.0 에서 확인).
+    #[test]
+    fn a_backslash_in_a_file_name_is_not_read_as_a_separator() -> Check {
+        let tmp = tempfile::tempdir()?;
+        fs::write(tmp.path().join("archcheck.toml"), "generated = [\"src/[!/]file.ts\"]\n")?;
+        fs::create_dir(tmp.path().join("src"))?;
+        let named = tmp.path().join("src/\\file.ts");
+        blocked_by(&hook("guard", &file_event("Write", &named, tmp.path()))?, "A09");
+        Ok(())
+    }
+
+    /// 28차 리뷰 10번. `notes.txt` 가 가리키는 `.env` 가 자신을 가리킨다. Python 3.15 는 대상 표기 `.env` 로 A10 을 낸다.
+    #[test]
+    fn a_link_to_a_looping_link_is_judged_by_the_looping_name() -> Check {
+        let tmp = tempfile::tempdir()?;
+        symlink(".env", tmp.path().join(".env"))?;
+        symlink(".env", tmp.path().join("notes.txt"))?;
+        blocked_by(
+            &hook("guard", &file_event("Write", &tmp.path().join("notes.txt"), tmp.path()))?,
+            "A10",
+        );
+        Ok(())
+    }
+
     #[test]
     fn a_shell_made_link_is_checked_where_it_sits_and_a_loop_does_not_stop_the_check() -> Check {
         let (_tmp, repo) = committed_clean_repo()?;
