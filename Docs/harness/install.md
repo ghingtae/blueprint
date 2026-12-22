@@ -88,6 +88,8 @@ claude plugin install bcode@blueprint --scope project
     claude plugin install bcode@blueprint --scope project
     ```
 
+5. `/plugin` 의 **Marketplaces** 탭에서 `blueprint` 의 자동 업데이트를 켭니다.
+
 마켓플레이스에는 `renames` 로 `blueprint` 를 `bcode` 로 잇는 설정도 들어 있어, v0.2.0 이후 태그를 쓰는 동안 예전 이름이 남아 있으면 새 이름으로 옮겨집니다.
 
 ## 켜지면 일어나는 일
@@ -120,7 +122,7 @@ claude plugin install bcode@blueprint --scope project
 claude plugin update bcode@blueprint
 ```
 
-**태그로 등록했던 컴퓨터는 한 번만 바꿉니다.** v0.2.2 까지의 안내는 `#v0.2.2` 처럼 태그로 등록했습니다. 태그는 새 버전으로 넘어가지 않습니다.
+**v0.2.2 까지 설치한 컴퓨터는 한 번만 바꿉니다.** 예전 안내는 `#v0.2.2` 처럼 태그로 등록하거나 `#` 없이 등록했습니다. 태그는 새 버전으로 넘어가지 않고, `#` 이 없으면 배포 전의 `main` 을 받습니다.
 
 1. 등록을 확인합니다. `claude plugin marketplace list --json` 에서 `blueprint` 의 `ref` 를 봅니다. `stable` 이면 3번과 4번을 건너뜁니다. 아니면 `claude plugin list` 에서 bcode 의 `Scope` 를 적어 둡니다.
 2. 서비스 레포의 `.claude/settings.json` 에 `blueprint` 가 있으면 `ref` 를 `stable` 로 바꾸고 `source` 옆에 `"autoUpdate": true` 를 더합니다. 레포마다 한 번이고, 사람이 고쳐 커밋합니다.
