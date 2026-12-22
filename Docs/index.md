@@ -22,10 +22,14 @@ src/
 │   │   └── outbound/      바깥을 부르는 코드(DB, 외부 API, ML 추론)
 │   └── infrastructure/    프레임워크 설정과 조립
 ├── payment/               결제 컨텍스트 (같은 구성)
-├── app/                   여러 컨텍스트를 모으는 화면과 시작점 (웹, 앱)
+├── app/                   실행 시작점. 여러 컨텍스트를 모은다
 ├── shared/ui/             디자인 시스템 부품 (웹, 앱)
 └── core/                  공통 기본 타입. core/platform 은 공통 절차
 ```
+
+맨 위 폴더 이름과 파일을 묶는 단위는 언어마다 다릅니다. Rust는 `src/` 대신 `crates/`를 쓰고, Swift는 `Sources/`를 씁니다. 컨텍스트 안의 계층은 모두 같습니다. 쓰는 언어의 페이지를 보세요.
+
+[Rust 백엔드](languages/rust.md) · [Python AI 서비스](languages/python.md) · [React 웹](languages/react.md) · [Swift iOS 앱](languages/swift.md) · [Kotlin Android 앱](languages/kotlin.md)
 
 ```mermaid
 flowchart LR
@@ -68,6 +72,7 @@ flowchart LR
 | 궁금한 것 | 읽을 곳 |
 |---|---|
 | 왜 같은 설계도가 필요한가 (역사와 어원부터) | [0편 들어가며](methodology/00-prologue.md) |
+| 내 언어에서는 폴더가 어떻게 생기나 | [언어별 폴더 구조](languages/index.md) |
 | 왜 이 구조인가, 폴더는 어떻게 두나 | [1편 클린 아키텍처](methodology/01-clean-architecture.md) |
 | 업무 경계(컨텍스트)는 어떻게 나누나 | [2편 도메인 주도 설계](methodology/02-ddd.md) |
 | 명세와 일정은 어떻게 쓰고 추적하나 | [3편 명세 주도 개발과 WBS](methodology/03-sdd-wbs.md) |

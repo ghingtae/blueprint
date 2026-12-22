@@ -9,7 +9,7 @@
 <text x="860" y="46" font-size="13" font-weight="700" fill="#1a1a1a">Python ML 서비스</text>
 <line x1="10" y1="64" x2="990" y2="64" stroke="#1a1a1a" stroke-width="1"/>
 <text x="20" y="87" font-size="12" font-weight="400" fill="#555555">컨텍스트 루트</text>
-<text x="185" y="87" font-size="12" fill="#555555">server/contexts/ordering/</text>
+<text x="185" y="87" font-size="12" fill="#555555">server/crates/ordering/</text>
 <text x="350" y="87" font-size="12" fill="#555555">src/ordering/</text>
 <text x="515" y="87" font-size="12" fill="#555555">…/conceptbox/</text>
 <text x="515" y="106" font-size="12" fill="#555555">ordering/</text>

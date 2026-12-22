@@ -9,11 +9,11 @@ description: 새 서비스나 새 레포를 팀 공통 구조로 시작한다. a
 
 ## 순서
 
-1. 언어와 소스 루트를 정한다.
+1. 언어와 소스 루트를 정하고, 그 언어의 문서를 읽는다. 문서는 arch 스킬의 언어 문서 표에 있다. 표에 없는 언어면 만들지 말고 사람에게 알린다.
 
    | 언어 | 루트 예 |
    |---|---|
-   | Rust | `contexts` (컨텍스트와 계층마다 crate) |
+   | Rust | `crates` (컨텍스트와 계층마다 crate) |
    | Python | `src` |
    | React | `src` |
    | Kotlin | `app/src/main/java/<회사>/<앱>` |

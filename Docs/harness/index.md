@@ -18,7 +18,7 @@
 
 ## 검사하는 규칙
 
-검사하는 규칙과 고치는 법은 [규칙 목록](rules.md)에 있다. 언어는 Rust, Python, TypeScript(React), Kotlin, Swift 를 지원한다.
+검사하는 규칙과 고치는 법은 [규칙 목록](rules.md)에 있다. 언어는 Rust, Python, TypeScript(React), Kotlin, Swift 를 지원한다. 언어마다 폴더를 두는 법은 [언어별 폴더 구조](../languages/index.md)에 있다.
 
 ## 서비스에 적용하기
 

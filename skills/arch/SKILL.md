@@ -19,14 +19,27 @@ description: 팀 공통 아키텍처를 쓰는 레포(archcheck.toml 이 있는 
 
 ## 작업 순서
 
-1. 기능이 속할 컨텍스트와 계층을 정한다. 판단이 서지 않으면 place-feature 스킬을 쓴다.
-2. 안쪽부터 쓴다. domain, application(유스케이스와 포트), adapter, infrastructure(조립) 순서다.
-3. 파일을 저장하면 훅이 그 파일을 검사한다. 위반은 fix-violation 스킬로 고친다.
-4. 끝내기 전에 레포 전체를 검사하고 테스트를 돌린다.
+1. `archcheck.toml` 의 `[[root]]` 에 적힌 `lang` 을 보고 아래 언어 문서를 읽는다. 폴더와 파일 배치, 계층마다 두는 코드의 예가 있다.
+2. 기능이 속할 컨텍스트와 계층을 정한다. 판단이 서지 않으면 place-feature 스킬을 쓴다.
+3. 안쪽부터 쓴다. domain, application(유스케이스와 포트), adapter, infrastructure(조립) 순서다.
+4. 파일을 저장하면 훅이 그 파일을 검사한다. 위반은 fix-violation 스킬로 고친다.
+5. 끝내기 전에 레포 전체를 검사하고 테스트를 돌린다.
    ```bash
    python3 <blueprint>/archcheck/archcheck.py
    ```
-5. PR 전에 independent-review 스킬을 쓴다.
+6. PR 전에 independent-review 스킬을 쓴다.
+
+## 언어 문서
+
+| `lang` | 문서 |
+|---|---|
+| `rust` | `../../Docs/languages/rust.md` |
+| `python` | `../../Docs/languages/python.md` |
+| `typescript` (React) | `../../Docs/languages/react.md` |
+| `swift` | `../../Docs/languages/swift.md` |
+| `kotlin` | `../../Docs/languages/kotlin.md` |
+
+Next.js, Node.js 서버, Java 는 아직 문서가 없다. 비슷한 언어의 구조를 옮겨 짓지 말고 사람에게 알린다.
 
 ## 상황별 스킬
 
