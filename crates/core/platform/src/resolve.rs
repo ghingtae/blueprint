@@ -58,8 +58,8 @@ mod ends {
             }
         }
 
-        /// 놓인 자리의 표기들과, 링크를 끝까지 푼 자리의 표기 가운데 놓인 자리에 없는 것들. 표기와, Python 판이 판정하던 표기인가.
-        /// 끝마다 Python 판의 표기가 먼저다.
+        /// 놓인 자리의 표기들과 링크를 끝까지 푼 자리의 표기들. 표기와, Python 판이 판정하던 표기인가.
+        /// 끝마다 Python 판의 표기가 먼저다. 한 표기는 처음 든 끝에만 있다. Python 판의 두 표기가 먼저 들므로 끝의 나눔은 Python 판과 같다.
         pub(crate) fn into_here_and_there(self) -> [Vec<(PathBuf, bool)>; 2] {
             [self.here, self.there]
         }
@@ -345,6 +345,25 @@ mod tests {
             "닮은 이름이 같은 항목이면 닮지 않은 하드 링크가 있어도 그 이름이다"
         );
         Ok(())
+    }
+
+    /// Windows 에서 `GENERA~1\CONFIG~1.TOM` 을 물으면 Python 판은 놓인 자리를 `generated\CONFIG~1.TOM`, 링크를 푼 자리를
+    /// `generated\configuration.toml` 로 낸다. 놓인 자리의 디스크 표기는 뒤의 것과 글자가 같다. 그 표기는 빠지지 않고 Python 판의 끝에 남는다.
+    #[test]
+    fn a_spelling_both_ends_share_stays_where_the_python_guard_put_it() {
+        let short = PathBuf::from("generated/CONFIG~1.TOM");
+        let long = PathBuf::from("generated/configuration.toml");
+        let typed = PathBuf::from("GENERA~1/CONFIG~1.TOM");
+        let mut ends = Ends::new(python::FileEnds {
+            here: short.clone(),
+            there: long.clone(),
+        });
+        ends.add_here(typed.clone());
+        ends.add_here(long.clone());
+        ends.add_there(long.clone());
+        let [here, there] = ends.into_here_and_there();
+        assert_eq!(vec![(short, true), (typed, false)], here);
+        assert_eq!(vec![(long, true)], there);
     }
 
     /// 26차 리뷰 10번. 닮은 이름 둘이 같은 항목이면 먼저 적힌 쪽을 골랐다. 요청이 어느 이름을 가리켰는지 알 수 없다.

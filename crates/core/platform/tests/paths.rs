@@ -150,7 +150,8 @@ fn a_file_asked_by_its_short_name_gives_the_long_name() -> Check {
 }
 
 /// 27차 리뷰 1번. 폴더와 파일을 모두 짧은 이름으로 적는다(`GENERA~1\CONFIG~1.TOM`). Python 판은 폴더만 긴 이름으로 풀고
-/// 파일 이름은 요청한 글자로 둔 `generated\CONFIG~1.TOM` 으로 판정했다. 그 표기가 먼저 나오고, 긴 이름과 요청한 글자도 함께 나온다.
+/// 파일 이름은 요청한 글자로 둔 `generated\CONFIG~1.TOM` 으로 판정했다. 그 표기가 먼저 나오고, 요청한 글자도 함께 나온다.
+/// 긴 이름은 Python 판의 링크를 푼 자리(`on_disk`)와 글자가 같아 그 끝에 한 번만 든다. 보호 판정은 두 끝을 모두 본다.
 #[cfg(windows)]
 #[test]
 fn a_file_asked_by_short_names_keeps_the_spelling_the_python_guard_judged() -> Check {
@@ -166,7 +167,9 @@ fn a_file_asked_by_short_names_keeps_the_spelling_the_python_guard_judged() -> C
     let spelled = RawPath::new(&short).spellings()?;
     let here = paths(&spelled.here);
     assert_eq!(Some(long.with_file_name(short_name).as_path()), here.first().copied(), "{here:?}");
-    assert!(here.contains(&long.as_path()) && here.contains(&short.as_path()), "{here:?}");
+    assert!(here.contains(&short.as_path()), "{here:?}");
+    let every: Vec<&Path> = spelled.each().map(Spelling::as_path).collect();
+    assert!(every.contains(&long.as_path()), "{every:?}");
     Ok(())
 }
 
