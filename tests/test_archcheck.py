@@ -225,12 +225,14 @@ class TypeScriptCompilerTest(unittest.TestCase):
 
     def service_with_packages(self, d: str, packages: dict[str, str]) -> tuple[list[str], str | None]:
         """blueprint 에는 typescript 가 없고 서비스에 packages(이름: index.js)만 있을 때의 위반 규칙과 도구 오류."""
-        src = Path(d) / "src" / "ordering" / "domain"
+        # 플러그인과 서비스는 형제 폴더다. 한쪽을 다른 쪽 아래에 두면 node 가 상위 폴더에서 찾아내 서비스 폴더를 넘기지 않아도 통과한다.
+        service = Path(d) / "service"
+        src = service / "src" / "ordering" / "domain"
         src.mkdir(parents=True)
         (src / "order.ts").write_text('import { api } from "../adapter/outbound/api";\n')
-        (Path(d) / "archcheck.toml").write_text('contexts = ["ordering"]\n[[root]]\npath = "src"\nlang = "typescript"\n')
+        (service / "archcheck.toml").write_text('contexts = ["ordering"]\n[[root]]\npath = "src"\nlang = "typescript"\n')
         for name, index in packages.items():
-            package = Path(d) / "node_modules" / name
+            package = service / "node_modules" / name
             package.mkdir(parents=True)
             (package / "package.json").write_text(json.dumps({"name": name, "main": "index.js"}))
             (package / "index.js").write_text(index)
@@ -239,7 +241,7 @@ class TypeScriptCompilerTest(unittest.TestCase):
         shutil.copy(HARNESS / "crates/structure/adapter/outbound/src/ts_reader.js", reader)
         original, ac.HARNESS = ac.HARNESS, Path(d) / "harness"
         try:
-            cfg = ac.load_config(Path(d) / "archcheck.toml")
+            cfg = ac.load_config(service / "archcheck.toml")
             return [v.rule for v in ac.run(cfg, ac.load_rules(), None)], cfg.tool_error
         finally:
             ac.HARNESS = original

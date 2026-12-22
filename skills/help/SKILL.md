@@ -17,8 +17,8 @@ description: bcode 를 어떻게 쓰는지 알려 준다. 지금 레포의 상�
    |---|---|
    | bcode 를 쓰는 레포인가 | 레포 최상위에 `archcheck.toml` 이 있는가 |
    | 언어와 컨텍스트 | `archcheck.toml` 의 `[[root]]` 와 `contexts` |
-   | 지금 위반이 있는가 | `python3 "${CLAUDE_PLUGIN_ROOT}/archcheck/archcheck.py"` 를 레포 최상위에서 돌린다 |
-   | PR 에서도 검사하는가 | `.github/workflows/` 에 `pull_request` 로 시작하고 blueprint 의 `arch.yml` 을 부르는(`uses:`) 워크플로가 있는가. 파일 이름만 보고 판단하지 않는다 |
+   | 지금 위반이 있는가 | `python3 "${CLAUDE_PLUGIN_ROOT}/archcheck/archcheck.py"` 를 레포 최상위에서 돌린다. 최상위에 `archcheck.toml` 이 있을 때만 돌린다. 없으면 검사기가 상위 폴더의 다른 레포 설정을 쓴다 |
+   | PR 에서도 검사하는가 | `.github/workflows/` 에 `pull_request` 로 시작하고 blueprint 의 `arch.yml` 을 부르는(`uses:`) 워크플로가 있는가. 파일 이름만 보고 판단하지 않는다. 그 작업이 `if:` 로 PR 에서 빠지면 없는 것으로 본다. 파일로는 설정만 알 수 있으므로, 실제로 도는지는 PR 의 Checks 에서 확인하라고 덧붙인다 |
    | 팀원도 같은 버전을 쓰는가 | `.claude/` 폴더의 파일 목록에 `settings.json` 이 있는가. 보호 파일이라 내용은 읽지 못한다. 있으면 "파일은 있고, 내용은 확인하지 못했다"고 말한다 |
 
 2. 상태에 맞는 다음 할 일을 하나만 고른다. 위에서부터 처음 맞는 것이다.
@@ -27,7 +27,8 @@ description: bcode 를 어떻게 쓰는지 알려 준다. 지금 레포의 상�
    |---|---|
    | `archcheck.toml` 이 없고, 문서나 설정이 목적인 레포다 | bcode 가 필요 없다고 알려 준다 |
    | `archcheck.toml` 이 없고 코드도 없다 | "새 서비스 시작해 줘"라고 말한다 (`new-service`) |
-   | `archcheck.toml` 이 없고 코드가 있다 | "이 서비스를 우리 구조로 다시 만들어 줘"라고 말한다 (`rebuild-service`) |
+   | `archcheck.toml` 이 없고, 코드가 이미 컨텍스트와 계층 폴더로 나뉘어 있다 | "이 레포에 bcode 설정을 만들어 줘"라고 말한다 (`new-service`). 코드는 그대로 두고 설정 파일만 더한다 |
+   | `archcheck.toml` 이 없고, 코드가 다른 구조로 되어 있다 | "이 서비스를 우리 구조로 다시 만들어 줘"라고 말한다 (`rebuild-service`) |
    | 검사가 끝까지 돌지 못했다 | 검사기가 알린 원인을 쉬운 말로 옮긴다. 설치 명령이 적혀 있으면 그 명령을, 설정이 틀렸다고 하면 고칠 줄을 알려 준다. 없는 명령을 지어내지 않는다 |
    | 위반이 있다 | "위반을 고쳐 줘"라고 말한다 (`fix-violation`) |
    | PR 검사나 `settings.json` 이 없다 | 빠진 것을 알려 준다. `.claude/settings.json` 은 보호 파일이라 사람이 만든다 |
