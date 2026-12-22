@@ -357,7 +357,7 @@ src/
 
 컨텍스트 우선 배치가 DDD를 클린 아키텍처보다 앞세운다는 뜻은 아니다. 클린 아키텍처는 계층과 의존 방향을 정하고, DDD는 업무를 어디서 나눌지와 domain에 무엇을 넣을지를 정한다. 컨텍스트 우선은 DDD로 찾은 업무 경계를 폴더의 첫 단계로 쓰는 것일 뿐이며, DDD를 본격적으로 쓰지 않는 프로젝트에서도 기능 단위로 같은 배치를 쓸 수 있다.
 
-이 틀은 언어와 관계없이 같다. 34장은 자바로 예를 들면서도 그 원칙이 다른 프로그래밍 언어에도 똑같이 적용된다고 밝힌다 [18, 316쪽]. 언어에 따라 달라지는 것은 그 언어의 도구가 강제하는 부분뿐이다. Kotlin은 패키지 경로 규칙 때문에 `app/src/main/java/<회사>/<앱>/` 아래에 같은 틀을 둔다. 폴더 이름은 모든 언어에서 소문자로 같게 쓴다. Kotlin 패키지는 소문자여야 하고, Swift는 대문자 폴더가 Xcode의 관례일 뿐 강제가 아니므로, 가장 엄격한 Kotlin에 맞추면 다섯 코드베이스의 폴더가 글자까지 같아진다. 타입과 함수 이름도 같은 단어를 쓰고 대소문자 표기만 각 언어의 관례를 따른다(9.3절). 그림 2는 주문 컨텍스트를 예로 플랫폼마다 같은 역할의 파일이 어느 자리에 놓이는지 비교한 것이다.
+이 틀은 언어와 관계없이 같다. 34장은 자바로 예를 들면서도 그 원칙이 다른 프로그래밍 언어에도 똑같이 적용된다고 밝힌다 [18, 316쪽]. 언어에 따라 달라지는 것은 그 언어의 도구가 강제하는 부분뿐이다. Kotlin은 패키지 경로 규칙 때문에 `app/src/main/java/<회사>/<앱>/` 아래에 같은 틀을 둔다. 폴더 이름은 모든 언어에서 소문자로 같게 쓴다. Kotlin 패키지는 소문자여야 하고, Swift는 대문자 폴더가 Xcode의 관례일 뿐 강제가 아니므로, 가장 엄격한 Kotlin에 맞추면 다섯 코드베이스의 폴더가 글자까지 같아진다. 타입과 함수 이름도 같은 단어를 쓰고 대소문자 표기만 각 언어의 관례를 따른다(9.3절). 그림 2는 주문 컨텍스트를 예로 플랫폼마다 같은 역할의 파일이 어느 자리에 놓이는지 비교한 것이다. 언어마다 파일까지 적은 전체 예제는 [언어별 폴더 구조](../languages/index.md)에 있다.
 
 ![그림 2. 플랫폼별 계층 파일 배치. 같은 행은 같은 역할이다.](Figures/ca_2_platform_folders.svg)
 
@@ -469,7 +469,7 @@ Rust 저장소는 core도 crate로 나눌 수 있다. I/O 없는 공통 타입�
 | React (편집기 피드백) | eslint-plugin-boundaries [12] | 폴더를 요소 유형으로 분류하고 허용된 import만 통과시키는 ESLint 규칙 |
 | Kotlin | Konsist [13] | 계층을 정의하고 계층 간 의존을 단위 테스트로 검사 |
 | Kotlin (컴파일 단위) | Gradle 모듈 [27] | domain을 Android 의존이 없는 순수 JVM 모듈로 분리. 금지된 import는 컴파일되지 않는다 |
-| Swift | Swift Package의 target [28] | 계층마다 target을 두고 `dependencies`에 허용한 target만 적는다. 금지된 import는 컴파일되지 않는다 |
+| Swift | Swift Package의 target [28] | 계층마다 target을 두고 `dependencies`에 허용한 target만 적는다. CI에서 `--explicit-target-dependency-import-check error`로 빌드해 적지 않은 target의 import를 막는다 |
 | Python | import-linter [14] | layers, independence 같은 계약으로 import 제약을 검사 |
 
 TypeScript 쪽에서 가장 먼저 거는 규칙은 domain이 다른 계층과 프레임워크를 import하지 않고, adapter의 inbound와 outbound가 서로 참조하지 않는다는 것이다.
@@ -499,7 +499,7 @@ module.exports = {
 
 Kotlin은 Konsist의 `assertArchitecture`에서 domain은 아무것에도 의존하지 않고, application은 domain에만, adapter는 application과 domain에만 의존하며, infrastructure는 안쪽 계층 모두에 의존할 수 있도록 선언한다 [13]. Python은 import-linter의 layers 계약에 infrastructure, adapter, application, domain 순서로 패키지를 적고, adapter.inbound와 adapter.outbound 사이에는 independence 계약을 건다 [14]. layers 계약은 위에 적힌 계층이 아래 계층을 import하는 것만 허용하므로, 조립 코드가 있는 infrastructure만 adapter를 import할 수 있다.
 
-검사 도구와 빌드 단위 분리는 강도가 다르다. 검사 도구는 CI나 테스트를 돌려야 위반을 알려 주지만, 빌드 단위를 나누면 금지된 import가 아예 컴파일되지 않는다. Swift는 Xcode 프로젝트의 폴더만으로는 아무것도 막지 못하므로 처음부터 Swift Package의 target으로 나눈다. 주문 컨텍스트라면 `OrderingDomain`, `OrderingApplication`, `OrderingInbound`, `OrderingOutbound` target을 두고, `OrderingDomain`의 `dependencies`는 비워 둔다. 그러면 domain 파일에 `import SwiftUI`나 `import OrderingOutbound`를 적는 순간 빌드가 실패한다. Kotlin도 domain만큼은 순수 JVM 모듈로 떼어 같은 효과를 얻는다. 모든 계층을 모듈로 나누면 빌드 설정이 늘어나므로, Kotlin은 가장 지키고 싶은 domain부터 나누고 나머지는 Konsist로 검사한다. 백엔드는 Rust의 Cargo 워크스페이스에서 컨텍스트와 계층마다 crate를 둔다. `ordering-domain` crate의 `Cargo.toml`에는 다른 crate를 적지 않고, `ordering-application`에는 `ordering-domain`만 적는다. `Cargo.toml`에 적지 않은 crate는 import할 수 없으므로, 백엔드의 의존 규칙은 별도 검사 도구 없이 컴파일러가 지킨다 [29]. crate 수가 컨텍스트 수의 다섯 배로 늘어나는 대가가 있지만, 워크스페이스가 의존성과 빌드 결과를 함께 관리하므로 관리 부담은 폴더가 늘어나는 정도에 그친다.
+검사 도구와 빌드 단위 분리는 강도가 다르다. 검사 도구는 CI나 테스트를 돌려야 위반을 알려 주지만, 빌드 단위를 나누면 금지된 import가 아예 컴파일되지 않는다. Swift는 Xcode 프로젝트의 폴더만으로는 아무것도 막지 못하므로 처음부터 Swift Package의 target으로 나눈다. 주문 컨텍스트라면 `OrderingDomain`, `OrderingApplication`, `OrderingInbound`, `OrderingOutbound` target을 두고, `OrderingDomain`의 `dependencies`는 비워 둔다. 그러면 domain 파일에 `import OrderingOutbound`를 적는 순간 빌드가 실패한다. `SwiftUI`처럼 Apple SDK에 든 모듈은 `dependencies`에 없어도 import되므로 구조 검사기가 막는다. Kotlin도 domain만큼은 순수 JVM 모듈로 떼어 같은 효과를 얻는다. 모든 계층을 모듈로 나누면 빌드 설정이 늘어나므로, Kotlin은 가장 지키고 싶은 domain부터 나누고 나머지는 Konsist로 검사한다. 백엔드는 Rust의 Cargo 워크스페이스에서 컨텍스트와 계층마다 crate를 둔다. `ordering-domain` crate의 `Cargo.toml`에는 다른 crate를 적지 않고, `ordering-application`에는 팀의 crate 가운데 `ordering-domain`만 적는다. `Cargo.toml`에 적지 않은 crate는 import할 수 없으므로, 백엔드의 의존 규칙은 별도 검사 도구 없이 컴파일러가 지킨다 [29]. crate 수가 컨텍스트 수의 다섯 배로 늘어나는 대가가 있지만, 워크스페이스가 의존성과 빌드 결과를 함께 관리하므로 관리 부담은 폴더가 늘어나는 정도에 그친다.
 
 8.3절의 두 자리도 같은 검사에 넣는다. 컨텍스트끼리는 서로 import하지 않고, `app/`만 여러 컨텍스트를 import하며, `shared/ui/`는 컨텍스트를 import하지 않는다. inbound와 outbound를 거꾸로 쓰는 실수는 이름 규칙으로 잡는다. outbound의 파일이 application의 유스케이스를 import하거나, inbound의 파일이 `Port`로 끝나는 인터페이스를 구현하면 실패하게 한다.
 
@@ -521,10 +521,10 @@ on:
     tags: ['v*']
 jobs:
   arch:
-    uses: ghingtae/blueprint/.github/workflows/arch.yml@v0.2.1
+    uses: ghingtae/blueprint/.github/workflows/arch.yml@v0.2.2
     with:
       harness_repo: ghingtae/blueprint
-      harness_ref: v0.2.1
+      harness_ref: v0.2.2
       contract_generate: ./scripts/generate-contracts.sh
   check:
     needs: arch

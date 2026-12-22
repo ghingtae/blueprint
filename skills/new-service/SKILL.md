@@ -9,11 +9,11 @@ description: 새 서비스나 새 레포를 팀 공통 구조로 시작한다. a
 
 ## 순서
 
-1. 언어와 소스 루트를 정한다.
+1. 언어와 소스 루트를 정하고, 그 언어의 문서를 읽는다. 문서는 arch 스킬의 언어 문서 표에 있다. 표에 없는 언어면 만들지 말고 사람에게 알린다.
 
    | 언어 | 루트 예 |
    |---|---|
-   | Rust | `contexts` (컨텍스트와 계층마다 crate) |
+   | Rust | `crates` (컨텍스트와 계층마다 crate) |
    | Python | `src` |
    | React | `src` |
    | Kotlin | `app/src/main/java/<회사>/<앱>` |
@@ -26,8 +26,10 @@ description: 새 서비스나 새 레포를 팀 공통 구조로 시작한다. a
      --lang <언어> --root <소스 루트> --context <이름>=<설명> [--context ...] [--org <blueprint 레포 소유자>] \
      [--python 3.12] [--alias @/=] [--generated "<생성 파일 glob>"] [--harness-ref <버전>]
    ```
-   `archcheck.toml`, `CLAUDE.md`, `.github/workflows/arch.yml` 을 만들고 소스 루트에 `.gitkeep` 을 둔다. 코드가 없는 새 레포도 CI 의 구조 검사를 통과하게 하기 위해서다. 이미 있는 파일은 덮어쓰지 않는다. 같은 대상 경로를 다른 프로세스가 동시에 바꾸는 상황은 지원하지 않는다. 그런 경우의 결과는 정의하지 않는다. `--org` 는 blueprint 레포를 가진 GitHub 계정이고 기본값은 `ghingtae` 다. blueprint 를 포크해 쓰는 경우에만 그 계정을 넣는다. 계약 코드를 생성하는 서비스는 `arch.yml` 의 `contract_generate` 에 생성 명령을 적는다.
+   `archcheck.toml`, `CLAUDE.md`, `.github/workflows/arch.yml` 을 만들고 소스 루트에 `.gitkeep` 을 둔다. 코드가 없는 새 레포도 CI 의 구조 검사를 통과하게 하기 위해서다. 이미 있는 파일은 덮어쓰지 않는다. 같은 대상 경로를 다른 프로세스가 동시에 바꾸는 상황은 지원하지 않는다. 그런 경우의 결과는 정의하지 않는다. `--org` 는 blueprint 레포를 가진 GitHub 계정이고 기본값은 `ghingtae` 다. blueprint 를 포크해 쓰는 경우에만 그 계정을 넣는다. 생성된 파일을 하나라도 고치면 스크립트를 다시 돌릴 수 없다. 그래서 아래의 수정은 사람이 `--with-claude-settings` 로 돌린 뒤에 한다. 이미 고쳤다면 사람이 `templates/settings.json` 을 `.claude/settings.json` 으로 복사하고, `<조직>` 과 `ref` 를 `arch.yml` 에 적힌 계정과 버전으로 바꾼다. 계약 코드를 생성하는 서비스는 `arch.yml` 의 `contract_generate` 에 생성 명령을 적는다.
    `.claude/settings.json`(플러그인 활성화와 deny 규칙)은 보호 파일(A10)이라 만들지 않는다. 사람에게 `--with-claude-settings` 를 붙여 스크립트를 직접 돌려 달라고 요청한다.
+   Kotlin 은 domain 모듈의 루트를 더한다. `domain/src/main/kotlin/<회사>/<앱>/.gitkeep` 을 만들고 `archcheck.toml` 에 그 경로의 `[[root]]` 를 하나 더 적는다. 빠뜨리면 domain 이 검사되지 않는다. `CLAUDE.md` 의 소스 루트 문장도 두 루트로 고친다. domain 계층은 domain 모듈에만 두고 나머지는 app 모듈에 둔다고 적는다. domain 파일을 app 모듈에 두어도 검사기는 막지 못한다.
 4. 계층 폴더는 그 계층에 코드가 생길 때 만든다. 빈 폴더를 미리 만들지 않는다.
 5. Rust, Swift, Kotlin 은 빌드 단위로도 막는다. Rust 는 `<컨텍스트>-<계층>` crate 의 `Cargo.toml` 에 허용한 crate 만 적고, Swift 는 `<Context><Layer>` target 의 `dependencies` 에 허용한 target 만 적는다. 공통 target 이름은 `CoreTypes`(기본 타입)와 `CorePlatform`(공통 절차)으로 짓는다. Kotlin 은 domain 을 순수 JVM 모듈로 뗀다.
-6. 스크립트가 끝에 돌린 구조 검사가 "위반 없음"인지 확인한다.
+6. React 가 TypeScript 7 을 쓰면 `npm install -D typescript6@npm:typescript@6` 을 하고 이어서 `npm rebuild typescript` 를 한다. 7 에는 검사기가 쓰는 파서가 없고, 별명을 더하면 `tsc` 가 6 으로 바뀐다. `npx tsc -v` 가 7 인지 확인한다. `@typescript/typescript6` 을 npm 으로 깔면 `tsc` 가 6 으로 바뀌므로 쓰지 않는다.
+7. 설정을 다 고친 뒤 구조 검사를 다시 돌려 결과가 "위반 없음"인지 확인한다.
