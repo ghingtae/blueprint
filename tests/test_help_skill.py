@@ -11,12 +11,14 @@ SKILLS = {p.parent.name for p in (HARNESS / "skills").glob("*/SKILL.md")}
 def named_in_tables(rel: str) -> set[str]:
     text = (HARNESS / rel).read_text(encoding="utf-8")
     rows = [line for line in text.splitlines() if line.lstrip().startswith("|")]
-    return {name for row in rows for name in re.findall(r"`([a-z-]+)`", row)}
+    return {name for row in rows for name in re.findall(r"`(?:/bcode:)?([a-z-]+)`", row)}
 
 
 class HelpSkill(unittest.TestCase):
-    def test_help_names_every_other_skill(self):
-        self.assertEqual(set(), SKILLS - {"help"} - named_in_tables("skills/help/SKILL.md"))
+    def test_help_screen_lists_exactly_the_commands_that_exist(self):
+        text = (HARNESS / "skills/help/SKILL.md").read_text(encoding="utf-8")
+        screen = text.split("## 화면", 1)[1].split("\n## ", 1)[0]
+        self.assertEqual(SKILLS, set(re.findall(r"^\| `/bcode:([a-z-]+)` \|", screen, re.M)))
 
     def test_install_page_names_every_skill(self):
         self.assertEqual(set(), SKILLS - named_in_tables("Docs/harness/install.md"))

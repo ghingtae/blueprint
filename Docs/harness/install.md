@@ -33,7 +33,7 @@ claude plugin install bcode@blueprint
 
 ## 처음 쓴다면
 
-Claude Code 에서 `/bcode:help` 를 입력합니다. 지금 레포의 상태를 확인하고 다음에 할 일을 알려 줍니다.
+Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 말하는 예가 한 화면에 나옵니다.
 
 스킬 이름을 외울 필요는 없습니다. "쿠폰 적용 기능을 만들어 줘"처럼 평소 말로 하면 맞는 스킬이 쓰입니다.
 
@@ -96,7 +96,7 @@ claude plugin install bcode@blueprint --scope project
 
 | 스킬 | 쓰는 때 |
 |---|---|
-| `help` | 쓰는 법을 모를 때. 레포의 상태를 보고 다음에 할 일을 알려 줍니다 |
+| `help` | 쓰는 법을 모를 때. 명령 목록과 말하는 예를 한 화면으로 보여 줍니다 |
 | `arch` | 코드를 쓰거나 고치기 전. 규칙의 원천과 작업 순서를 안내합니다 |
 | `place-feature` | 새 기능이나 파일이 어느 컨텍스트, 어느 계층에 속하는지 정할 때 |
 | `fix-violation` | 검사기가 `위반 [A03]` 같은 메시지를 알렸을 때 |
@@ -118,6 +118,14 @@ claude plugin install bcode@blueprint --scope project
 ```bash
 claude plugin marketplace update blueprint
 claude plugin update bcode@blueprint
+```
+
+마켓플레이스를 태그로 등록한 컴퓨터(`ghingtae/blueprint#v0.2.1` 처럼 `#` 뒤에 버전을 붙인 경우)에서는 위 명령이 "이미 최신"이라고만 합니다. 등록을 새 태그로 바꾸고 다시 설치합니다. 한 줄씩 실행합니다.
+
+```bash
+claude plugin marketplace remove blueprint --scope user
+claude plugin marketplace add ghingtae/blueprint#v0.2.2
+claude plugin install bcode@blueprint
 ```
 
 업데이트는 Claude Code 를 다시 시작해야 적용됩니다. 서비스 레포의 `.claude/settings.json` 은 `ref` 에 적은 태그의 버전을 씁니다. 새 버전을 쓰려면 이 값을 올립니다.
