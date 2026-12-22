@@ -1,5 +1,6 @@
 //! 셸 명령을 낱말로 가른다. 보호 경로가 낱말 하나로 드러나게 하는 것이 목적이고 셸을 그대로 흉내 내지 않는다.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 /// 명령을 읽는 셸. 따옴표와 이스케이프 규칙이 다르다.
@@ -137,40 +138,51 @@ fn by_whitespace(command: &str) -> Vec<Word> {
 /// 따옴표와 주석의 자리를 셸과 다르게 읽어 보호 경로를 놓치는 일이 이 읽기에는 없다. 그 자리를 읽지 않기 때문이다(설계 부록 Y 4번).
 /// - `$'nv'`, `$"nv"` 의 `$` 는 따옴표와 함께 지운다.
 /// - 이스케이프 글자(`escape`)는 남긴 꼴과 지운 꼴을 둘 다 낸다. 작은따옴표 안에서는 글자 그대로고 밖에서는 지워진다.
-/// - 줄 끝의 이스케이프(줄 이어쓰기)는 이은 꼴과 잇지 않은 꼴을 둘 다 읽는다. 이은 낱말의 자리는 이어진 조각들을 모두 덮는다.
+/// - 줄 이어쓰기는 명령을 두 번 읽어 본다. 적힌 그대로 한 번, 셸처럼 줄 끝의 이스케이프와 개행을 모두 지우고 한 번이다.
+///   이어쓰기의 부분 조합은 내지 않는다. 셸은 인자 안의 이어쓰기를 모두 잇거나(따옴표 밖) 모두 글자로 둔다(작은따옴표 안).
+///   일부만 이은 낱말은 셸이 넘기지 않는 인자이고, 조합의 수는 이어쓰기 수의 제곱으로 는다(28차 리뷰 8번).
 ///
 /// 같은 글의 낱말이 다른 자리에서 나오면 둘 다 낸다. 서로 다른 인자일 수 있다(27차 리뷰 8번).
 /// 값을 계산해야 아는 인자는 보지 않는다. 변수와 명령 치환의 값, 와일드카드, `$'\x2e'` 같은 이스케이프 표기가 그렇다.
 fn flat(command: &str, escape: char, more: &[char]) -> Vec<Word> {
-    let split = pieces(command, |c| is_python_space(c) || OPERATORS.contains(&c) || more.contains(&c));
-    let continues = |piece: &str, end: usize, next: usize| {
-        let between = command.get(end..next).unwrap_or_default();
-        piece.ends_with(escape) && (between == "\n" || between == "\r\n")
-    };
-    let mut out: Vec<Word> = Vec::new();
-    for (index, (piece, at)) in split.iter().enumerate() {
-        let mut spelled = vec![((*piece).to_owned(), at.clone())];
-        let (mut joined, mut end) = ((*piece).to_owned(), at.end);
-        for (next, next_at) in split.iter().skip(index + 1) {
-            if !continues(&joined, end, next_at.start) {
-                break;
-            }
-            joined.pop();
-            joined.push_str(next);
-            end = next_at.end;
-            spelled.push((joined.clone(), at.start..end));
-        }
-        for (raw, at) in spelled {
-            let bare = raw.replace("$'", "").replace("$\"", "").replace(['\'', '"'], "");
-            for text in [bare.replace(escape, ""), bare] {
-                let word = Word { text, at: at.clone() };
-                if !word.text.is_empty() && !out.contains(&word) {
-                    out.push(word);
-                }
+    let is_separator = |c: char| is_python_space(c) || OPERATORS.contains(&c) || more.contains(&c);
+    let (joined, origin) = without_continuations(command, escape);
+    let as_joined = pieces(&joined, is_separator).into_iter().filter_map(|(piece, at)| {
+        let last = at.end.checked_sub(1)?;
+        Some((piece, *origin.get(at.start)?..*origin.get(last)? + 1))
+    });
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for (raw, at) in pieces(command, is_separator).into_iter().chain(as_joined) {
+        let bare = raw.replace("$'", "").replace("$\"", "").replace(['\'', '"'], "");
+        for text in [bare.replace(escape, ""), bare] {
+            if !text.is_empty() && seen.insert((text.clone(), at.clone())) {
+                out.push(Word { text, at: at.clone() });
             }
         }
     }
+    out.sort_by_key(|word| word.at.start);
     out
+}
+
+/// 줄 끝의 이스케이프와 그 개행을 지운 명령. 지운 뒤의 바이트마다 원래 명령에서의 자리를 함께 돌려준다.
+fn without_continuations(command: &str, escape: char) -> (String, Vec<usize>) {
+    let mut joined = String::with_capacity(command.len());
+    let mut origin = Vec::with_capacity(command.len());
+    let mut rest = command;
+    while let Some(c) = rest.chars().next() {
+        let after = &rest[c.len_utf8()..];
+        let line_end = after.strip_prefix("\r\n").or_else(|| after.strip_prefix('\n'));
+        if let Some(next) = line_end.filter(|_| c == escape) {
+            rest = next;
+            continue;
+        }
+        let at = command.len() - rest.len();
+        joined.push(c);
+        origin.extend(at..at + c.len_utf8());
+        rest = after;
+    }
+    (joined, origin)
 }
 
 /// POSIX 셸의 낱말 가르기. 따옴표가 닫히지 않았거나 이스케이프 뒤가 비면 `None` 이다(shlex 의 ValueError).

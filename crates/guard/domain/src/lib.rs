@@ -102,10 +102,12 @@ pub fn judge(call: &ToolCall, protected: &[&str]) -> Vec<Violation> {
             let names_protected =
                 |word: &&shell::Word| any_matches(protected, &word.text) || any_matches(protected, &shell::tidy(&word.text));
             let words = shell::words(*dialect, command);
-            let mut hits: Vec<&shell::Word> = words.shell.iter().filter(names_protected).collect();
-            // Python 판이 보던 낱말과 따옴표를 읽지 않고 가른 낱말은 앞의 것들과 같은 자리를 다르게 읽은 것일 수 있다.
-            // 이미 걸린 낱말과 자리가 겹치지 않을 때만 더한다. 한 경로를 두 번 보고하지 않고, 다른 자리의 다른 경로를 합치지 않는다(27차 리뷰 8번).
-            for word in words.legacy.iter().filter(names_protected) {
+            // 한 자리를 다르게 읽은 낱말은 한 번만 보고한다. 이미 걸린 낱말과 자리가 겹치지 않을 때만 더한다.
+            // PowerShell 의 `-Path:값` 은 값과 낱말 전체가 같은 자리에서 나온다(28차 리뷰 9번).
+            // Python 판이 보던 낱말은 앞의 것들과 같은 자리를 다르게 읽은 것일 수 있다(27차 리뷰 8번).
+            // 자리가 다르면 다른 경로이므로 합치지 않는다.
+            let mut hits: Vec<&shell::Word> = Vec::new();
+            for word in words.shell.iter().chain(&words.legacy).filter(names_protected) {
                 if !hits.iter().any(|hit| hit.overlaps(word)) {
                     hits.push(word);
                 }

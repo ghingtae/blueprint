@@ -376,3 +376,23 @@ fn two_protected_paths_at_different_places_are_both_reported() {
         "따옴표를 읽지 않고 가른 낱말만으로는 같은 글이 같은 인자인지 알 수 없어 한 번만 보고한다"
     );
 }
+
+/// 28차 리뷰 8번. 한 인자를 여러 줄로 이어 쓰면 Bash 는 줄 끝의 `\` 와 개행을 모두 지운 인자 하나를 넘긴다.
+/// 이어쓰기의 일부만 이은 낱말(`.e` 와 `nv` 만 이은 `.env`)은 Bash 가 넘기지 않는 인자다. 기대값은 Python 판과 Bash 5.3 이 같은 명령에 낸 결과다.
+#[test]
+fn a_word_continued_over_lines_is_read_whole_and_never_in_part() {
+    assert!(shell(Dialect::Posix, "cat ordinary\\\n.e\\\nnv").is_empty());
+    assert_eq!(vec![".env"], shell(Dialect::Posix, "cat ${x:-;#} .\\\ne\\\nnv"));
+    assert_eq!(vec![".env"], shell(Dialect::Posix, "cat ${x:-;#} '\\\n' .e\\\nnv"));
+    assert!(shell(Dialect::PowerShell, "gc ordinary`\n.e`\nnv").is_empty());
+}
+
+/// 28차 리뷰 9번. PowerShell 의 `-Path:값` 은 값과 낱말 전체가 같은 자리에서 나온다. 한 번만 보고한다.
+#[test]
+fn a_powershell_named_argument_is_reported_once() {
+    assert_eq!(vec!["cert.pem"], shell(Dialect::PowerShell, "Get-Content -Path:cert.pem"));
+    assert_eq!(
+        vec!["cert.pem", ".env"],
+        shell(Dialect::PowerShell, "Get-Content -Path:cert.pem -Other:.env")
+    );
+}
