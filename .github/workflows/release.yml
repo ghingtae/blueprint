@@ -308,12 +308,13 @@ jobs:
             still_the_draft || exit 1
             gh api --method POST "$upload?name=$name" -H "Content-Type: application/octet-stream" --input "$file" > /dev/null
           done
-          # 붙든 초안이 아직 이 태그의 초안이고, 그 안에 든 것이 방금 올린 아홉 파일과 정확히 같을 때만 공개한다.
+          # 붙든 초안 안에 든 것이 방금 올린 아홉 파일과 정확히 같고, 그것을 확인한 뒤에도 아직 이 태그의 초안일 때만 공개한다.
           # 이전 작업이 남긴 다른 첨부가 있으면 무엇인지 모르므로 지우지 않고 멈춘다. 사람이 초안을 보고 지운 뒤 publish 를 다시 돌린다.
-          still_the_draft || exit 1
+          # 초안인지는 공개 바로 앞에서 본다. 첨부 목록을 쪽마다 받는 동안 태그가 바뀌면 바뀐 태그의 Release 를 공개하게 된다(28차 리뷰 5번).
           { find bin -mindepth 1 | cut -c5-; echo SHA256SUMS; } | LC_ALL=C sort > "$RUNNER_TEMP/expected.assets"
           gh api --paginate "$api/$id/assets?per_page=100" | jq --raw-output '.[].name' | LC_ALL=C sort > "$RUNNER_TEMP/draft.assets"
           diff "$RUNNER_TEMP/expected.assets" "$RUNNER_TEMP/draft.assets"
+          still_the_draft || exit 1
           gh api --method PATCH "$api/$id" -F draft=false > /dev/null
       - name: 공개된 태그와 Release 를 받아 한 번 더 확인한다
         env:

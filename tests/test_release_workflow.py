@@ -300,6 +300,9 @@ class Retry(unittest.TestCase):
             state["views"] = state.get("views", 0) + 1
             if state["views"] == state.get("publish_at_view"):
                 held["draft"] = False
+            # retag_at_view 는 같은 차례에 다른 작업자가 이 초안의 태그를 바꾼 것이다.
+            if state["views"] == state.get("retag_at_view"):
+                held["tag_name"] = "v0.0.1"
             save()
             print(json.dumps({**held, "upload_url": f"https://uploads.example.test/repos/owner/repo/releases/{held['id']}/assets{{?name,label}}"}))
         elif method == "DELETE" and re.fullmatch(r"/assets/[0-9]+", rest):
@@ -325,12 +328,12 @@ class Retry(unittest.TestCase):
             sys.exit(f"가짜 gh 가 모르는 호출: {args}")
         """)
 
-    def release_step(self, releases: list[dict], leftover: tuple[str, ...] = (), fail: dict | None = None, swap: dict | None = None, tag: str = "v9.9.9", publish_at_view: int = 0) -> tuple[int, list[str], list[dict]]:
+    def release_step(self, releases: list[dict], leftover: tuple[str, ...] = (), fail: dict | None = None, swap: dict | None = None, tag: str = "v9.9.9", publish_at_view: int = 0, retag_at_view: int = 0) -> tuple[int, list[str], list[dict]]:
         """releases 가 원격에 있을 때 공개 단계의 종료 코드, 부른 명령, 끝난 뒤의 Release 들.
         leftover 는 초안에 남아 있던 첨부, fail 은 실패시킬 조회와 그 종료 코드, swap 은 올리기 직전에 같은 태그로 바뀌어 들어온 Release,
-        publish_at_view 는 붙든 Release 를 몇 번째로 볼 때 그 바로 앞에서 다른 작업자가 공개했는가다.
+        publish_at_view 는 붙든 Release 를 몇 번째로 볼 때 그 바로 앞에서 다른 작업자가 공개했는가다. retag_at_view 는 같은 차례에 태그를 바꿨는가다.
         첨부는 넣을 때 이름으로 적고, 돌려줄 때는 이름과 id 로 적는다. 이어진 지우기와 올리기는 "delete N xM", "upload N xM" 한 줄씩으로 줄인다.
-        지우기와 올리기는 하나하나가 바로 앞에서 그 Release 를 다시 본다. 그 조회는 여기서 확인하고 부른 명령에서는 뺀다."""
+        지우기, 올리기, 공개는 하나하나가 바로 앞에서 그 Release 를 다시 본다. 그 조회는 여기서 확인하고 부른 명령에서는 뺀다."""
         body = [body for _, body in publish_steps() if "gh api --method PATCH" in body][0]
         self.assertIsNotNone(shutil.which("jq"), "워크플로가 gh 의 답을 jq 로 거른다")
         with tempfile.TemporaryDirectory() as tmp:
@@ -338,7 +341,7 @@ class Retry(unittest.TestCase):
             numbered = iter(range(100, 200))
             attach = lambda names: [{"id": next(numbered), "name": name} for name in names]  # noqa: E731
             held = [{**release, "tag_name": tag, "assets": attach(leftover)} for release in releases]
-            state = {"releases": held, "fail": fail or {}, "next_asset": 200, "publish_at_view": publish_at_view}
+            state = {"releases": held, "fail": fail or {}, "next_asset": 200, "publish_at_view": publish_at_view, "retag_at_view": retag_at_view}
             if swap:
                 state["swap"] = {**swap, "tag_name": tag, "assets": attach(swap["assets"])}
             (Path(tmp) / "state.json").write_text(json.dumps(state), encoding="utf-8")
@@ -357,7 +360,7 @@ class Retry(unittest.TestCase):
             calls: list[str] = []
             moved: dict[str, int] = {}
             logged = log.read_text(encoding="utf-8").split("\n")[:-1]
-            changes = ("gh api delete ", "gh api upload ")
+            changes = ("gh api delete ", "gh api upload ", "gh api publish ")
             for before, call in zip(["", *logged], logged):
                 if call.startswith(changes):
                     self.assertEqual(f"gh api view {call.split()[-1]}", before, f"{call} 바로 앞에서 초안인지 보지 않았다")
@@ -380,10 +383,11 @@ class Retry(unittest.TestCase):
 
     @staticmethod
     def fill(number: int, replaced: int = 0) -> list[str]:
-        """붙든 초안을 보고, 같은 이름의 첨부를 지우고, 아홉 파일을 올리고, 다시 보고, 공개한다. 모두 id 로 한다."""
-        seen = [f"gh api view {number}", f"gh api assets {number}"]
+        """붙든 초안을 보고, 같은 이름의 첨부를 지우고, 아홉 파일을 올리고, 첨부를 다시 세고, 공개한다. 모두 id 로 한다.
+        공개 바로 앞의 조회는 release_step 이 확인하고 뺀다."""
+        listed = f"gh api assets {number}"
         deleted = [f"delete {number} x{replaced}"] if replaced else []
-        return [*seen, *deleted, f"upload {number} x9", *seen, f"gh api publish {number}"]
+        return [f"gh api view {number}", listed, *deleted, f"upload {number} x9", listed, f"gh api publish {number}"]
 
     def test_a_rerun_picks_up_where_the_release_stopped(self):
         status, calls, after = self.release_step([])
@@ -453,7 +457,14 @@ class Retry(unittest.TestCase):
             self.assertEqual(9 - (1 if changed else 0), len(kept), f"{at}: 공개된 뒤에는 첨부를 하나도 지우지 않는다")
         status, calls, after = self.release_step([self.DRAFT], publish_at_view=11)
         self.assertNotEqual(0, status)
-        self.assertEqual(["git push", "gh api list", "gh api view 5", "gh api assets 5", "upload 5 x9", "gh api view 5"], calls, "공개 직전에 한 번 더 본다")
+        self.assertEqual(["git push", "gh api list", "gh api view 5", "gh api assets 5", "upload 5 x9", "gh api assets 5", "gh api view 5"], calls, "공개 직전에 한 번 더 본다")
+
+    def test_a_draft_retagged_while_its_files_were_counted_is_not_published(self):
+        """28차 리뷰 5번. 초안인지를 첨부를 세기 전에 봤다. 세는 동안 태그가 바뀌면 바뀐 태그의 Release 를 공개했다."""
+        status, calls, after = self.release_step([self.DRAFT], retag_at_view=11)
+        self.assertNotEqual(0, status)
+        self.assertEqual(["git push", "gh api list", "gh api view 5", "gh api assets 5", "upload 5 x9", "gh api assets 5", "gh api view 5"], calls)
+        self.assertEqual([("v0.0.1", True)], [(r["tag_name"], r["draft"]) for r in after], "태그가 바뀐 초안은 공개하지 않는다")
 
     def test_a_tag_with_a_double_quote_is_looked_up_as_text(self):
         """25차 리뷰 8번. 태그를 jq 식에 끼워 넣어, 큰따옴표가 든 태그에서 조회가 구문 오류로 끝났다."""
