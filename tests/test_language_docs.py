@@ -16,15 +16,25 @@ LANGUAGES = HARNESS / "Docs" / "languages"
 OUTWARD_IMPORT = {
     "kotlin.md": (
         "domain/src/main/kotlin/com/team/shop/ordering/domain/OrderDraft.kt",
+        "class OrderDraft",
         "import com.team.shop.ordering.adapter.outbound.RetrofitOrderApi",
     ),
     "python.md": (
         "src/recommendation/domain/ranking.py",
+        "def top_products",
         "from recommendation.adapter.outbound.onnx_score_adapter import OnnxScoreAdapter",
     ),
-    "react.md": ("src/ordering/domain/order.ts", 'import "@/ordering/adapter/outbound/httpOrderApi";'),
-    "rust.md": ("crates/ordering/domain/Cargo.toml", 'ordering-outbound = { path = "../adapter/outbound" }'),
-    "swift.md": ("Sources/ordering/domain/OrderDraft.swift", "import OrderingOutbound"),
+    "react.md": (
+        "src/ordering/domain/order.ts",
+        "export type OrderDraft",
+        'import "@/ordering/adapter/outbound/httpOrderApi";',
+    ),
+    "rust.md": (
+        "crates/ordering/domain/Cargo.toml",
+        "[dependencies]",
+        '[dependencies.ordering-outbound]\npath = "../adapter/outbound"\n',
+    ),
+    "swift.md": ("Sources/ordering/domain/OrderDraft.swift", "public struct OrderDraft", "import OrderingOutbound"),
 }
 PAGES = sorted(p for p in LANGUAGES.glob("*.md") if p.name != "index.md")
 TITLED = re.compile(r'^( *)```\w+ title="([^"]+)"\n(.*?)^\1```$', re.M | re.S)
@@ -84,8 +94,9 @@ class LanguageDocsTest(unittest.TestCase):
         for page in PAGES:
             with self.subTest(page=page.name), tempfile.TemporaryDirectory() as d:
                 files = example_files(page)
-                path, line = OUTWARD_IMPORT[page.name]
-                files[path] += f"{line}\n"
+                path, declaration, line = OUTWARD_IMPORT[page.name]
+                self.assertIn(declaration, files[path])
+                files[path] = files[path].replace(declaration, f"{line}\n{declaration}", 1)
                 write(files, Path(d))
                 cfg = ac.load_config(Path(d) / "archcheck.toml")
                 self.assertEqual([("A03", path)], [(v.rule, v.file) for v in ac.run(cfg, rules, None)])

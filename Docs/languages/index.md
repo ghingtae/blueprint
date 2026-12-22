@@ -43,4 +43,4 @@ Next.js, Node.js 서버, Java는 아직 이 책과 bcode가 다루지 않습니�
 Next.js와 Node.js는 같은 층의 말이 아닙니다. Node.js는 JavaScript를 서버에서 실행하는 프로그램이고, Next.js는 주로 그 위에서 도는 React 프레임워크입니다. 폴더 규칙은 프레임워크가 정하므로 페이지를 따로 둡니다.
 
 - **Next.js**는 React로 화면을 만들면서 서버 코드도 함께 두는 웹입니다.
-- **Node.js 서버**는 화면 없이 API만 제공하는 백엔드입니다. NestJS나 Fastify를 쓰는 서비스가 여기에 해당합니다.
+- **Node.js 서버**는 주로 API를 제공하는 백엔드입니다. NestJS나 Fastify를 쓰는 서비스가 여기에 해당합니다.

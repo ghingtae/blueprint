@@ -50,7 +50,7 @@ app/src/main/java/com/team/shop/
 └── core/                                 공통 기본 타입 (필요할 때 만든다)
 ```
 
-- **`app`이 두 번 나옵니다.** 맨 앞의 `app/`은 Android Studio가 만든 Gradle 모듈 이름입니다. `shop/` 아래의 `app/`이 여러 컨텍스트를 모으는 자리입니다.
+- **`app`이 두 번 나옵니다.** 맨 앞의 `app/`은 Android Studio가 만든 Gradle 모듈 이름입니다. `shop/` 아래의 `app/`이 여러 컨텍스트를 모으는 자리입니다. `MainActivity`를 이 자리로 옮기면 `AndroidManifest.xml`의 이름도 `.app.MainActivity`로 바꿉니다. 바꾸지 않으면 앱이 시작되지 않습니다.
 - **`ui/`, `data/` 폴더를 만들지 않습니다.** Android 공식 가이드의 UI 계층은 adapter/inbound, 데이터 계층은 adapter/outbound에 해당합니다.
 - **`package` 줄의 끝은 폴더와 같아야 합니다.** `ordering/domain/`의 파일은 package가 `ordering.domain`으로 끝나야 합니다. 다르면 bcode가 [A01](../harness/rules.md#a01)로 막습니다. 앞부분 `com.team.shop`이 맞는지는 bcode가 보지 않습니다.
 
@@ -212,7 +212,7 @@ class RetrofitOrderApi(private val service: OrderService) : OrderApiPort {
 }
 ```
 
-예제는 짧게 보이려고 요청과 응답 타입을 손으로 적었습니다. 실제 서비스는 서버의 OpenAPI 명세에서 생성해 `adapter/outbound/generated/`에 두고, 그 경로를 `archcheck.toml`의 `generated`에 적습니다. 근거는 [1편 8.4절](../methodology/01-clean-architecture.md)에 있습니다.
+예제는 짧게 보이려고 요청과 응답 타입을 손으로 적었습니다. 실제 서비스는 서버의 OpenAPI 명세에서 생성해 `adapter/outbound/generated/`에 두고, `archcheck.toml` 맨 위에 `generated = ["app/src/main/java/com/team/shop/*/adapter/outbound/generated/**"]`를 적습니다. 끝의 `/**`까지 적어야 bcode가 그 안의 파일을 보호합니다. 근거는 [1편 8.4절](../methodology/01-clean-architecture.md)에 있습니다.
 
 ### infrastructure와 app: 조립과 시작
 

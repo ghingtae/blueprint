@@ -204,7 +204,7 @@ public struct URLSessionOrderApi: OrderApiPort {
 }
 ```
 
-예제는 짧게 보이려고 요청과 응답 타입을 손으로 적었습니다. 실제 서비스는 서버의 OpenAPI 명세에서 생성해 `adapter/outbound/generated/`에 두고, 그 경로를 `archcheck.toml`의 `generated`에 적습니다. 근거는 [1편 8.4절](../methodology/01-clean-architecture.md)에 있습니다.
+예제는 짧게 보이려고 요청과 응답 타입을 손으로 적었습니다. 실제 서비스는 서버의 OpenAPI 명세에서 생성해 `adapter/outbound/generated/`에 두고, `archcheck.toml` 맨 위에 `generated = ["Sources/*/adapter/outbound/generated/**"]`를 적습니다. 끝의 `/**`까지 적어야 bcode가 그 안의 파일을 보호합니다. 근거는 [1편 8.4절](../methodology/01-clean-architecture.md)에 있습니다.
 
 ### infrastructure와 app: 조립과 시작
 
