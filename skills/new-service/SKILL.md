@@ -31,4 +31,5 @@ description: 새 서비스나 새 레포를 팀 공통 구조로 시작한다. a
    Kotlin 은 domain 모듈의 루트를 더한다. `domain/src/main/kotlin/<회사>/<앱>/.gitkeep` 을 만들고 `archcheck.toml` 에 그 경로의 `[[root]]` 를 하나 더 적는다. 빠뜨리면 domain 이 검사되지 않는다. `CLAUDE.md` 의 소스 루트 문장도 두 루트로 고친다. domain 계층은 domain 모듈에만 두고 나머지는 app 모듈에 둔다고 적는다. domain 파일을 app 모듈에 두어도 검사기는 막지 못한다.
 4. 계층 폴더는 그 계층에 코드가 생길 때 만든다. 빈 폴더를 미리 만들지 않는다.
 5. Rust, Swift, Kotlin 은 빌드 단위로도 막는다. Rust 는 `<컨텍스트>-<계층>` crate 의 `Cargo.toml` 에 허용한 crate 만 적고, Swift 는 `<Context><Layer>` target 의 `dependencies` 에 허용한 target 만 적는다. 공통 target 이름은 `CoreTypes`(기본 타입)와 `CorePlatform`(공통 절차)으로 짓는다. Kotlin 은 domain 을 순수 JVM 모듈로 뗀다.
-6. 설정을 다 고친 뒤 구조 검사를 다시 돌려 결과가 "위반 없음"인지 확인한다.
+6. React 가 TypeScript 7 을 쓰면 `npm install -D typescript6@npm:typescript@6` 을 한다. 7 에는 검사기가 쓰는 파서가 없다. `@typescript/typescript6` 을 npm 으로 깔면 `tsc` 가 6 으로 바뀌므로 쓰지 않는다.
+7. 설정을 다 고친 뒤 구조 검사를 다시 돌려 결과가 "위반 없음"인지 확인한다.

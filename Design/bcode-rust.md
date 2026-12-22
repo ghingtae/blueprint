@@ -677,6 +677,7 @@ ruff 가 표준 라이브러리에서 다르게 본 파일 하나는 `test_lazy_
 | `node` 를 띄우지 못했다(권한 등) | node 를 실행하지 못해 TypeScript 파일을 검사할 수 없다: <운영체제의 문장> | 묻지 않는다. Python 판은 이 경우도 위의 "찾지 못해" 문구를 쓴다 |
 | `typescript` 패키지가 세 base 어디에도 없다 | typescript 패키지를 찾지 못해 TypeScript 파일을 검사할 수 없다. 서비스에서 npm install 을 하거나 blueprint 에서 npm ci 를 한다 | 묻지 않는다 |
 | 찾은 `typescript` 를 불러오지 못했다 | typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: <자리>: <오류 첫 줄>. 진입점을 정하지 못했으면 <자리> 는 고정 표기 `require.resolve('typescript')` 이고 패키지의 자리는 node 의 말에 있다(부록 Q 5번). 불러오다 던졌으면 찾은 파일이다 | 묻지 않는다 |
+| 찾은 `typescript` 에 파서(`createSourceFile`)가 없다(TypeScript 7). 같은 폴더의 `typescript6`, `@typescript/typescript6`, 다음 base 의 것을 차례로 찾고, 어디에도 없을 때다 | typescript 패키지를 불러오지 못해 TypeScript 파일을 검사할 수 없다: <찾은 파일>: 이 버전에는 검사기가 쓰는 파서가 없다. 서비스에서 npm install -D typescript6@npm:typescript@6 을 한다 | 묻지 않는다 |
 | node 가 0 이 아닌 코드로 끝났다 | TypeScript import 를 읽지 못했다: <stderr 의 앞 300자. 줄바꿈은 " \| " 로 접어 한 줄이다> | 파일마다 다시 묻는다 |
 | node 의 출력이 약속한 꼴이 아니다 | TypeScript 컴파일러의 출력이 약속한 꼴이 아니다. 꼴은 `ts_reader.js` 머리 주석이고 두 판의 수용 규칙은 하나다(부록 Q) | 파일마다 다시 묻는다 |
 

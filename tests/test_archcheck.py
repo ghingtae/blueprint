@@ -223,6 +223,46 @@ class TypeScriptCompilerTest(unittest.TestCase):
             self.assertIsNotNone(error)
             return error.replace(str(package.resolve()), "<package>").replace(str(package), "<package>")
 
+    def service_with_packages(self, d: str, packages: dict[str, str]) -> tuple[list[str], str | None]:
+        """blueprint 에는 typescript 가 없고 서비스에 packages(이름: index.js)만 있을 때의 위반 규칙과 도구 오류."""
+        src = Path(d) / "src" / "ordering" / "domain"
+        src.mkdir(parents=True)
+        (src / "order.ts").write_text('import { api } from "../adapter/outbound/api";\n')
+        (Path(d) / "archcheck.toml").write_text('contexts = ["ordering"]\n[[root]]\npath = "src"\nlang = "typescript"\n')
+        for name, index in packages.items():
+            package = Path(d) / "node_modules" / name
+            package.mkdir(parents=True)
+            (package / "package.json").write_text(json.dumps({"name": name, "main": "index.js"}))
+            (package / "index.js").write_text(index)
+        reader = Path(d) / "harness" / "crates/structure/adapter/outbound/src"
+        reader.mkdir(parents=True)
+        shutil.copy(HARNESS / "crates/structure/adapter/outbound/src/ts_reader.js", reader)
+        original, ac.HARNESS = ac.HARNESS, Path(d) / "harness"
+        try:
+            cfg = ac.load_config(Path(d) / "archcheck.toml")
+            return [v.rule for v in ac.run(cfg, ac.load_rules(), None)], cfg.tool_error
+        finally:
+            ac.HARNESS = original
+
+    TYPESCRIPT_7 = "module.exports = { version: '7.1.2', versionMajorMinor: '7.1' };\n"
+
+    def test_typescript_7_is_read_through_the_compatibility_package(self):
+        """TypeScript 7 은 파서를 내보내지 않는다. 서비스에 함께 깐 6 으로 읽는다."""
+        import tempfile
+
+        compiler = json.dumps(str(HARNESS / "node_modules" / "typescript"))
+        for name in ("typescript6", "@typescript/typescript6"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                packages = {"typescript": self.TYPESCRIPT_7, name: f"module.exports = require({compiler});\n"}
+                self.assertEqual((["A03"], None), self.service_with_packages(d, packages))
+
+    def test_typescript_7_alone_tells_what_to_install(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            _, error = self.service_with_packages(d, {"typescript": self.TYPESCRIPT_7})
+        self.assertIn("npm install -D typescript6@npm:typescript@6", error or "")
+
     def test_a_load_error_with_an_unpaired_surrogate_keeps_its_cause(self):
         """16차 리뷰 5번. 원인의 짝 없는 서로게이트는 U+FFFD 로 바꿔 Rust 판과 같은 말을 낸다."""
         error = self.load_failure("throw new Error('oops\\ud800');\n")

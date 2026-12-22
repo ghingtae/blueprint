@@ -182,6 +182,12 @@ TypeScript 컴파일러는 폴더 사이의 import를 막지 않습니다. 그�
 
 React도 언어는 `typescript`로 적습니다. `@/`는 `src/`를 가리키게 세 곳에 적습니다. TypeScript는 `tsconfig.app.json`의 `compilerOptions`에 `"paths": { "@/*": ["./src/*"] }`로, Vite는 `vite.config.ts`의 `resolve.alias`에, bcode는 아래처럼 적습니다. Vite가 만든 `tsconfig.json`은 다른 설정 파일을 가리키기만 하므로 거기에 적으면 적용되지 않습니다.
 
+Vite가 만드는 새 프로젝트는 TypeScript 7을 씁니다. 7에는 bcode가 코드를 읽을 때 쓰는 파서가 없으므로 6을 `typescript6`라는 이름으로 함께 설치합니다. 빌드에 쓰는 `tsc`는 7 그대로입니다.
+
+```bash
+npm install -D typescript6@npm:typescript@6
+```
+
 ```toml title="archcheck.toml"
 contexts = ["ordering"]
 

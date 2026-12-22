@@ -19,7 +19,7 @@ description: bcode 를 어떻게 쓰는지 알려 준다. 지금 레포의 상�
    | 언어와 컨텍스트 | `archcheck.toml` 의 `[[root]]` 와 `contexts` |
    | 지금 위반이 있는가 | `python3 "${CLAUDE_PLUGIN_ROOT}/archcheck/archcheck.py"` 를 레포 최상위에서 돌린다 |
    | CI 에서도 막는가 | `.github/workflows/arch.yml` 이 있는가 |
-   | 팀원도 같은 버전을 쓰는가 | `.claude/settings.json` 이 있는가. 내용은 읽지 않는다 |
+   | 팀원도 같은 버전을 쓰는가 | `.claude/` 폴더의 파일 목록에 `settings.json` 이 있는가. 보호 파일이라 파일을 바로 가리키는 명령은 막힌다 |
 
 2. 상태에 맞는 다음 할 일을 하나만 고른다. 위에서부터 처음 맞는 것이다.
 
@@ -27,6 +27,7 @@ description: bcode 를 어떻게 쓰는지 알려 준다. 지금 레포의 상�
    |---|---|
    | `archcheck.toml` 이 없고 코드도 없다 | "새 서비스 시작해 줘"라고 말한다 (`new-service`) |
    | `archcheck.toml` 이 없고 코드가 있다 | "이 서비스를 우리 구조로 다시 만들어 줘"라고 말한다 (`rebuild-service`). 문서나 설정만 있는 레포라면 bcode 가 필요 없다고 알려 준다 |
+   | 검사가 끝까지 돌지 못했다 | 검사기가 알린 문장에 적힌 설치 명령을 알려 준다 |
    | 위반이 있다 | "위반을 고쳐 줘"라고 말한다 (`fix-violation`) |
    | CI 나 팀 설정이 없다 | 빠진 파일을 알려 준다. `.claude/settings.json` 은 보호 파일이라 사람이 만든다 |
    | 모두 갖췄다 | 만들고 싶은 기능을 그대로 말한다 |
