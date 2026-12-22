@@ -118,7 +118,7 @@ blueprint/
 | crate | 자리 | 내부 의존 | 외부 의존 |
 |---|---|---|---|
 | `core-types` | `crates/core/types` | 없음 | 없음. 빌드 의존으로 `toml`, `sha2`(`rules.toml` 의 해시) |
-| `core-platform` | `crates/core/platform` | core-types | `unicode-normalization`, `caseless`, `thiserror` (구현됨) |
+| `core-platform` | `crates/core/platform` | core-types | `unicode-normalization`, `caseless`, `thiserror`. Windows 에서만 `winapi-util`(파일의 신원. 부록 AB 3번). 테스트에만 `serde`, `serde_json`(`ntpath` 기록을 읽는다) (구현됨) |
 | `structure-domain` | `crates/structure/domain` | core-types | 없음 (구현됨) |
 | `structure-application` | `crates/structure/application` | core-types, core-platform, structure-domain | `thiserror` (구현됨) |
 | `structure-inbound` | `crates/structure/adapter/inbound` | core-types, core-platform, structure-domain, structure-application | `lexopt`, `serde_json`(훅 이벤트) |
@@ -302,12 +302,12 @@ pub enum ReadError { Absent, NotUtf8 { at: usize }, Fs(FsError) }
 - `starts_with`, `strip_prefix` 같은 비교는 `DiskDir` 과 `DiskFile` 사이에만 있다.
 - `DiskDir::join_raw` 의 결과가 `RawPath` 이므로, 디스크 표기 경로에 사용자 글자를 붙이면 표기를 다시 확인해야 한다는 규칙이 타입에 들어간다.
 - `NotFound` 와 `NotADirectory` 만 `Presence::Absent` 가 된다. 권한 오류와 그 밖의 I/O 오류는 `Err` 다. 6절에서 자리마다 어떻게 처리하는지 적는다.
-- **대상이 아직 없는 링크는 `Other` 다(2차 리뷰 4번).** 앞 판은 대상 없는 링크와 순환 링크를 함께 `Unresolved` 로 두었다. 그러면 `notes.txt` 가 아직 없는 `.env` 를 가리킬 때 `notes.txt` 에 쓰는 것을 보호 판정이 막지 못한다. 쓰면 `.env` 가 생기는데 대조할 대상 경로가 없기 때문이다. Python 판의 `Path.resolve()` 는 없는 경로도 끝까지 풀어 대상 경로를 돌려주고 `guard.py` 는 양쪽을 다 본다. Rust 판도 같게 했다. `Unresolved` 는 순환 링크뿐이다. 순환 링크는 운영체제도 열지 못하므로 그 링크로는 어떤 파일도 만들어지지 않는다. guard 는 `Unresolved` 에서 놓인 자리만 판정한다(Python 판과 같다). 테스트 `a_link_to_a_file_that_does_not_exist_yet_still_names_its_target`, `a_link_loop_is_a_named_state_and_not_an_error` 가 두 경우를 확인한다.
+- **대상이 아직 없는 링크는 `Other` 다(2차 리뷰 4번).** 앞 판은 대상 없는 링크와 순환 링크를 함께 `Unresolved` 로 두었다. 그러면 `notes.txt` 가 아직 없는 `.env` 를 가리킬 때 `notes.txt` 에 쓰는 것을 보호 판정이 막지 못한다. 쓰면 `.env` 가 생기는데 대조할 대상 경로가 없기 때문이다. Python 판의 `Path.resolve()` 는 없는 경로도 끝까지 풀어 대상 경로를 돌려주고 `guard.py` 는 양쪽을 다 본다. Rust 판도 같게 했다. `Unresolved` 는 순환 링크뿐이다. 순환 링크는 운영체제도 열지 못하므로 그 링크로는 어떤 파일도 만들어지지 않는다. guard 는 `Unresolved` 에서 놓인 자리만 판정했다. 28차 리뷰 뒤에는 그렇지 않다. Python 3.13 부터 `Path.resolve()` 는 순환하는 링크를 만나면 오류 대신 그 링크의 경로를 돌려주고, Python 판은 그 경로로도 판정한다. 보호 판정은 그 표기를 Python 판의 절차로 얻는다(부록 AB 10번). `Unresolved` 는 구조 검사만 쓴다. 테스트 `a_link_to_a_file_that_does_not_exist_yet_still_names_its_target`, `a_link_loop_is_a_named_state_and_not_an_error` 가 두 경우를 확인한다.
 - `disk_name` 의 일치 규칙은 그대로 옮겼다. 이름이 그대로 있으면 그 이름을 쓴다. 없으면 NFC 로 정규화하고 대소문자를 접은 키가 같으면서 같은 항목인 이름을 고른다. 같은 항목인지는 항목을 열지 않고 묻는다(24차 리뷰 3, 4번. 부록 X). unix 는 `lstat` 의 장치와 inode 를 견준다. Windows 는 목록에 그대로 없는 이름(대소문자, 8.3 짧은 이름, 끝의 점과 공백)을 `fs::canonicalize` 가 돌려준 경로의 마지막 이름으로 바꾼다. 링크는 `canonicalize` 가 따라가므로 닮은 이름이 하나일 때만 그 이름이고 그 밖에는 오류다. Python 의 `str.casefold` 와 Rust 의 `to_lowercase` 는 다르므로(`ß`) `caseless` 의 전체 대소문자 접기를 쓴다.
-- **보호 판정은 경로를 표기 하나로 줄이지 않는다(27차 리뷰 1, 2번. 부록 AA).** 23차부터 26차까지는 경로를 표기 하나(26차에는 둘)로 정규화한 뒤 판정했고, 차례마다 그 표기가 Python 판이 판정하던 표기와 어긋나는 경우가 나왔다. 8.3 짧은 이름(23, 24차), 끝의 점(25차), 닮지 않은 별칭(26차), 폴더만 긴 이름으로 풀린 짧은 이름과 대상 없는 링크의 대소문자 별칭(27차)이다. 표기를 고르는 한 고른 표기와 Python 판의 표기가 다른 입력이 남는다. 그래서 고르지 않는다. `RawPath::spellings` 는 파일의 끝(놓인 자리, 링크가 가리키는 자리)마다 얻을 수 있는 표기를 모두 낸다. (가) Python 판의 표기. `archcheck.py` 의 `on_disk`, `on_disk_file`, `disk_name` 을 그대로 옮겼다(`resolve.rs` 의 `Rule::Python`). 링크를 풀고(`Path.resolve`), 폴더에 그대로 적히지 않은 이름은 닮은 이름 가운데 같은 파일을 여는 첫 이름으로 바꾸고, 그런 이름이 없거나 견줄 대상을 열지 못하면 요청한 글자를 둔다. Windows 에서 `Path.resolve` 는 운영체제가 답한 최종 경로라 `canonicalize` 로 얻는다. (나) 요청한 글자 그대로의 표기. 절대 경로로만 만들고 `..` 는 운영체제가 여는 것과 같게 지운다. (다) 디스크 표기. guard 는 표기마다 그 표기의 위에서 `archcheck.toml` 을 찾아 판정하고 하나라도 걸리면 막는다(4.5절). Python 판의 표기가 언제나 후보에 있고 같은 절차로 판정하므로 Python 판이 막던 호출은 막힌다. 표기를 얻다가 난 오류는 그 표기만 빼지 않고 호출을 막는다. Python 판은 `disk_name` 의 오류를 모두 요청한 글자로 바꿨다. Rust 판은 없다는 답(대상 없는 링크, 순환)만 그렇게 한다. 구조 검사는 경로끼리 견줘야 하므로 디스크 표기 하나만 쓴다(`file_ends`). 닮은 이름 여럿이 같은 항목이면(대소문자만 구분하는 볼륨의 하드 링크 `é.rs` 와 `É.rs` 를 분해형 이름으로 가리킨다) 디스크 표기는 폴더 목록의 순서로 고르지 않고 오류다(26차 리뷰 10번).
+- **보호 판정은 경로를 표기 하나로 줄이지 않는다(27차 리뷰 1, 2번. 부록 AA).** 23차부터 26차까지는 경로를 표기 하나(26차에는 둘)로 정규화한 뒤 판정했고, 차례마다 그 표기가 Python 판이 판정하던 표기와 어긋나는 경우가 나왔다. 8.3 짧은 이름(23, 24차), 끝의 점(25차), 닮지 않은 별칭(26차), 폴더만 긴 이름으로 풀린 짧은 이름과 대상 없는 링크의 대소문자 별칭(27차)이다. 표기를 고르는 한 고른 표기와 Python 판의 표기가 다른 입력이 남는다. 그래서 고르지 않는다. `RawPath::spellings` 는 파일의 끝(놓인 자리, 링크가 가리키는 자리)마다 얻을 수 있는 표기를 모두 낸다. (가) Python 판의 표기. `archcheck.py` 의 `file_ends`, `on_disk`, `on_disk_file`, `disk_name` 과 그것이 부르는 CPython 3.15 의 `Path.resolve` 를 절차째 옮겼다(`python.rs`. 28차 리뷰 뒤. 부록 AB). 링크를 풀고, 폴더에 그대로 적히지 않은 이름은 닮은 이름 가운데 같은 파일을 여는 첫 이름으로 바꾸고, 그런 이름이 없거나 견줄 대상을 열지 못하면 요청한 글자를 둔다. `Path.resolve` 는 Unix 에서 `posixpath.realpath`(`python/posix.rs`), Windows 에서 `ntpath.realpath`(`python/nt.rs`)다. 후보 모음 `Ends` 는 이 표기 없이는 만들 수 없고 만든 뒤에는 더할 수만 있다. (나) 요청한 글자 그대로의 표기. 절대 경로로만 만들고 `..` 는 운영체제가 여는 것과 같게 지운다. (다) 디스크 표기. guard 는 표기마다 그 표기의 위에서 `archcheck.toml` 을 찾아 판정하고 하나라도 걸리면 막는다(4.5절). Python 판의 표기가 언제나 후보에 있고 같은 절차로 판정하므로 Python 판이 막던 호출은 막힌다. 표기를 얻다가 난 오류는 그 표기만 빼지 않고 호출을 막는다. Python 판은 `disk_name` 의 오류를 모두 요청한 글자로 바꿨다. Rust 판은 없다는 답(대상 없는 링크, 순환)만 그렇게 한다. 구조 검사는 경로끼리 견줘야 하므로 디스크 표기 하나만 쓴다(`file_ends`). 닮은 이름 여럿이 같은 항목이면(대소문자만 구분하는 볼륨의 하드 링크 `é.rs` 와 `É.rs` 를 분해형 이름으로 가리킨다) 디스크 표기는 폴더 목록의 순서로 고르지 않고 오류다(26차 리뷰 10번).
 - `Path.resolve()` 는 없는 경로도 풀 수 있는 데까지 푼다. `fs::canonicalize` 는 없는 경로에서 실패하고 Windows 에서는 `\\?\` 접두사를 붙인다. 그래서 링크를 직접 푼다(`resolve.rs`). 요소마다 `symlink_metadata` 로 묻고, 링크면 `read_link` 의 결과를 남은 요소 앞에 끼워 넣고, 없는 요소는 글자 그대로 붙인다. 링크를 40번 넘게 따라가면 순환이다(Linux 의 한도와 같다). 이전에서 가장 틀리기 쉬운 곳이다.
 - `walk` 는 폴더를 직접 훑는다. 하위 폴더는 부르는 쪽이 준 함수가 참일 때만 들어가므로 `node_modules` 같은 제외 폴더를 읽지 않는다(Python 판은 `rglob` 로 전부 읽은 뒤 걸렀다. 결과는 같다). 심볼릭 링크는 파일을 가리킬 때만 파일로 치고, 폴더를 가리키는 링크는 따라 들어가지 않는다. 대상이 없거나 순환하는 링크는 건너뛴다.
-- 테스트는 25개다(`crates/core/platform/tests/paths.rs`. 그 가운데 다섯은 `cfg(windows)` 다). 임시 폴더에 실제 파일, 링크, 권한 000 폴더를 만든다. 대소문자와 정규화를 구분하지 않는 볼륨의 테스트는 그런 볼륨에서만 단언한다(이 장비의 APFS 에서 돈다). 링크와 권한 테스트는 `cfg(unix)` 다. Windows 에서는 한 번도 돌리지 않았다.
+- 테스트는 30개다(`crates/core/platform/tests/paths.rs`. 그 가운데 다섯은 `cfg(windows)` 다). `ntpath` 를 옮긴 것은 `python/nt.rs` 의 단위 테스트 둘이 CPython 의 기록과 맞춘다(부록 AB). 임시 폴더에 실제 파일, 링크, 권한 000 폴더를 만든다. 대소문자와 정규화를 구분하지 않는 볼륨의 테스트는 그런 볼륨에서만 단언한다(이 장비의 APFS 에서 돈다). 링크와 권한 테스트는 `cfg(unix)` 다. Windows 에서는 한 번도 돌리지 않았다.
 
 ### 4.3 structure-domain
 
@@ -1954,3 +1954,51 @@ JSDoc 의 의존을 놓친 넷(1, 2, 3, 4번)과 12, 13, 14번은 하나씩 고�
 - 5번의 확인과 동작 사이에는 틈이 남는다. 본 직후에 초안이 공개되면 그 지우기나 올리기 하나는 공개본에 닿는다. GitHub API 에는 초안일 때만 바꾸는 호출이 없다. `release.yml` 은 여전히 한 번도 돌리지 않은 초안이다.
 - `new-service` 가 만드는 도중에 실패하면 덜 만들어진 레포가 남는다(12절). Python 판은 만든 파일을 지운다.
 - 8번의 자리 견주기는 따옴표를 읽지 않고 가른 낱말끼리는 쓰지 못한다. 한 자리에서 여러 꼴이 나오기 때문이다. 그 낱말들만으로 걸린 같은 글의 인자 둘은 한 번만 보고한다. 막는 것은 같다.
+
+## 부록 AB. 28차 독립 리뷰 지적 11건 처리
+
+대상은 fddf324..d760626 이다. 리뷰는 Codex(GPT)가 보았고 판정은 병합 보류였다. 열한 건을 모두 받아들였다.
+
+**경로 지적 다섯(1, 2, 3, 4, 10번)이 함께 가리킨 것.** 27차에 넣은 구조(표기를 고르지 않고 모두 낸다)는 맞았다. 다섯 건은 모두 그 구조 안의 어느 단계가 후보를 바꿔치기하거나 버린 자리다. Unix 에서 `\` 를 구분자로 바꿨고(1번), Windows 에서 대상 없는 링크의 대상을 다시 풀어 중간 링크의 이름을 잃었고(2번), 같은 파일인지를 글자로 견줘 하드 링크의 이름을 버렸고(3번), `\\?\` 접두사를 떼어 다른 폴더를 봤고(4번), 순환하는 링크의 대상 표기를 버렸다(10번). 하나씩 막지 않고 규칙 하나를 구조에 넣었다.
+
+> 단계는 후보를 더하기만 한다. Python 판의 표기는 어떤 입력에서도 후보에 있다.
+
+구조로 지키는 곳은 셋이다.
+
+1. **Python 판의 표기는 Python 판의 절차를 옮겨 얻는다(`python.rs`).** 27차까지는 Rust 판의 링크 풀이(`real_path`)에 이름 고르는 규칙만 Python 판의 것을 얹었다. 풀이가 Python 판과 다른 입력마다 표기가 어긋났다. 이제 `archcheck.py` 의 `file_ends` 와 CPython 3.15 의 `posixpath.realpath`, `ntpath.realpath`, `os.path.samefile` 을 줄마다 옮긴다. 더 나은 표기로 고치지 않는다. 고친 표기는 다른 후보다.
+2. **후보 모음은 더하기만 된다(`resolve.rs` 의 `Ends`).** `Ends::new` 는 Python 판의 두 표기를 받는다. 그것 없이는 만들 수 없다. 만든 뒤에 쓸 수 있는 것은 `add_here`, `add_there` 와 꺼내기뿐이다. 필드는 따로 둔 모듈 안에 있어 `resolve.rs` 의 다른 코드가 표기를 바꾸거나 뺄 수 없다.
+3. **패턴에 댈 글은 한 곳에서 만든다(`core_platform::as_posix`).** Python 의 `as_posix()` 와 같다. `\` 는 Windows 에서만 구분자다. guard-application 의 `slashed` 는 지웠다. 구분자를 한쪽으로 모아 보는 일은 guard-domain 의 `matches` 가 이 글에 더해서 한다.
+
+불변식은 두 가지로 돌려 본다.
+
+- **두 판의 실행(`Parity/diff_cli.py` 의 `pinned-*`).** 나무마다 Python 판의 `file_ends` 를 불러 표기를 얻고, 표기마다 그 표기에만 맞는 `generated` 패턴을 건 설정에서 두 판의 guard 를 돌린다. Python 판은 그 표기로 A09 를 낸다. Rust 판의 후보에 그 표기가 없으면 Rust 판이 통과시켜 시나리오가 어긋난다. 나무는 여섯이고(이름의 `\`, 순환하는 링크를 가리키는 링크, 46단 링크 사슬, 링크인 폴더를 거치는 대상 없는 링크, 마지막 조각 `..`, 대소문자를 접으면 같은 하드 링크 둘) 시나리오는 아홉이다. d760626 의 실행 파일은 넷에서 어긋난다(실측. 셋은 Rust 판이 통과시켰고 하나는 보고한 경로가 달랐다). 지금은 아홉이 모두 같다(실측).
+- **CPython 의 기록(`Parity/gen_ntpath_cases.py`).** Windows 쪽은 이 장비에서 돌릴 수 없다. `ntpath.realpath` 가 운영체제에 묻는 것은 둘뿐이다(`_getfinalpathname`, `readlink`). `nt.rs` 는 그 둘만 밖에 두고(`Os`) 나머지를 글자 위에서 한다. 스크립트는 `ntpath.py` 에서 Windows 쪽 `realpath` 의 정의를 꺼내 가짜 운영체제 위에서 돌리고 물음과 답을 모두 적는다. `cargo test` 는 같은 물음에 같은 답을 주고 같은 경로가 나오는지 본다. 기록에 없는 물음을 하면 실패한다. 경로는 24개(2번과 4번의 입력 포함), 글자 위의 함수(`splitroot`, `isabs`, `join`, `split`, `normcase`, `normpath`)는 966건이다(실측. 불일치 0). 옮긴 코드에서 접두사를 언제나 떼게 바꾸면 이 테스트가 실패한다(실측). 맞추는 것은 "같은 답을 받으면 같은 경로를 내는가"다. 가짜가 Windows 와 닮았는지, `fs::canonicalize` 가 `_getfinalpathname` 과 같은 답을 주는지는 보지 못한다.
+
+| # | 지적 | Python 판 | 처리 | 확인 |
+|---|---|---|---|---|
+| 1 | Unix 에서 파일 이름의 `\` 를 구분자로 바꿔 A09 를 놓친다(`src/\file.ts`, `generated = ["src/[!/]file.ts"]`) | `as_posix()` 가 `\` 를 둔다. 막는다 | 고침. `as_posix` 한 곳에서 글을 만든다. Unix 에서는 바꾸지 않는다 | `a_backslash_in_a_file_name_is_not_read_as_a_separator`(실행 파일), `a_backslash_in_a_name_stays_a_backslash_in_the_text_matched`, `pinned-backslash-name-0` |
+| 2 | Windows 에서 대상 없는 링크를 풀 때 중간 폴더의 링크 이름이 사라진다(`entry.txt -> .claude\settings.json`, `.claude -> config`) | `_readlink_deep` 이 마지막 조각의 링크만 글자로 따라가 `.claude\settings.json` 을 돌려준다. A10 | 고침. `ntpath.realpath` 를 옮겼다 | `realpath_gives_what_ntpath_gave_for_the_same_answers` 의 `review-28-2-...`. Unix 의 같은 꼴은 `pinned-dangling-through-linked-folder-*`. Windows 에서는 돌려 보지 못했다 |
+| 3 | Windows 의 최종 경로 글자 비교는 `samefile` 의 하드 링크 판정과 다르다(`STRASSE.ts`, `straße.ts`) | 볼륨 일련번호와 파일 번호를 견준다. 폴더 목록에서 먼저 나온 이름을 고른다 | 고침. `winapi-util` 로 같은 둘을 얻어 견준다. 읽기 권한 없이 연다. `unsafe` 는 없다 | Windows 대상 clippy 까지. 같은 판정의 Unix 쪽은 `pinned-hard-links-alike-0` 이 본다(이 장비의 APFS) |
+| 4 | 입력의 `\\?\` 접두사까지 떼어 끝에 점이 붙은 폴더를 다른 폴더로 읽는다 | 입력에 접두사가 있으면 둔다. 없으면 뗀 경로가 같은 파일로 풀릴 때만 뗀다 | 고침. 2번과 같은 이식 | 같은 테스트의 `review-28-4-...`, `a-link-into-the-dotted-folder-keeps-the-prefix`. Windows 에서는 돌려 보지 못했다 |
+| 5 | `release.yml` 이 공개 PATCH 직전에 초안과 태그를 다시 보지 않는다 | 해당 없음 | 고침. 확인을 첨부 목록의 diff 뒤, PATCH 바로 앞으로 옮겼다 | `test_a_draft_retagged_while_its_files_were_counted_is_not_published`. "바로 앞의 호출이 그 Release 의 조회다"를 공개에도 건다. 고치기 전 워크플로에서 다섯 테스트가 실패한다(실측) |
+| 6 | `--root src/`, `--root app/./src` 가 같은 폴더를 두 번 만들다 실패한다 | 처리한다 | 고침. `RelPath` 가 만들어질 때 빈 조각과 `.` 을 버린다 | `a_root_written_with_empty_or_dot_parts_plans_the_same_file_as_the_plain_one`, `a_root_written_with_a_trailing_slash_or_a_dot_is_created_in_one_run`(실행 파일) |
+| 7 | `--root archcheck.toml` 처럼 계획 안에서 파일과 폴더가 자리를 다투면 다시 돌려도 끝나지 않는 레포가 남는다 | 만들다 실패하고 만든 파일을 지운다 | 고침. `FilePlan` 은 어느 파일도 다른 파일의 자리나 그 아래에 두지 않는다. 어긴 계획은 디스크를 건드리기 전에 입력 오류다. 대소문자만 다른 이름도 같은 자리로 본다 | `a_root_that_sits_on_a_file_to_create_is_rejected_before_anything_is_made`, `a_root_that_sits_on_a_file_to_create_leaves_the_folder_empty`(실행 파일) |
+| 8 | 줄 이어쓰기의 모든 부분 조합을 낱말로 내 없는 보호 경로를 보고하고 비용이 급증한다 | 이어쓰기를 읽지 않는다 | 고침. 적힌 그대로 한 번, 줄 끝의 이스케이프와 개행을 모두 지우고 한 번 읽는다 | `a_word_continued_over_lines_is_read_whole_and_never_in_part`. 이어쓰기 200개(601바이트)가 3.9초(리뷰의 실측)에서 0.03초가 됐다(실측. release, 이 장비, 한 번). `fuzz_guard.py` 놓침 0 |
+| 9 | PowerShell 의 `-Path:값` 이 같은 자리에서 A10 을 두 번 낸다 | 해당 없음 | 고침. 자리가 겹치는 낱말을 한 번만 더하는 규칙을 셸 낱말에도 건다 | `a_powershell_named_argument_is_reported_once` |
+| 10 | 순환하는 링크를 가리키는 링크에서 대상 표기를 버린다(`notes.txt -> .env`, `.env -> .env`) | Python 3.13 부터 `realpath` 가 순환하는 링크의 경로를 돌려준다. `.env` 로 A10 | 고침. `posixpath.realpath` 를 옮겼다. 따라가는 횟수의 한도도 없다 | `a_link_to_a_looping_link_is_judged_by_the_looping_name`(실행 파일), `a_link_to_a_looping_link_keeps_the_target_the_python_guard_judged`, `pinned-loop-target-*`, `pinned-long-chain-*` |
+| 11 | 대소문자 떠보기의 모든 오류를 테스트 생략으로 읽는다 | 해당 없음 | 고침. 없다는 답만 생략한다. 짚은 두 곳과 같은 꼴의 여덟 곳을 함께 고쳤다 | 테스트 자신 |
+
+**Python 판보다 더 막는 곳.** 승인받지 않았다. 두 판 비교의 시나리오 305개에서는 새 차이가 나오지 않아 예외 파일에 더한 것은 없다(실측).
+
+- `new-service` 가 계획 안의 충돌을 입력 오류로 거절한다(7번). Python 판은 만들다 실패하고 만든 파일을 지운다. 끝은 같고(아무 파일도 남지 않는다) 글이 다르다. 대소문자만 다른 이름(`--root claude.md`)은 대소문자를 구분하는 볼륨에서 Python 판이 만들던 것이다.
+- Python 판의 표기를 얻다가 운영체제가 "없다"와 순환 밖의 까닭(권한, 공유 위반, 그 밖의 I/O)으로 답하지 못하면 호출을 막는다. `ntpath.realpath` 와 `posixpath.realpath` 는 그때 그 이름을 풀지 않고 넘어간다.
+
+**남은 위험.**
+
+- Windows 쪽 코드는 여전히 한 줄도 돌려 보지 못했다(`x86_64-pc-windows-msvc` 대상 clippy 까지). 이번에 달라진 것은 `nt.rs` 의 글자 위 절차가 CPython 의 기록과 맞는다는 것까지다. 운영체제에 닿는 곳(`nt::Windows` 의 `fs::canonicalize`, `fs::read_link`, `python.rs` 의 `same_target`)은 추정이다. 알고 있는 차이가 둘 있다. Rust 의 `read_link` 는 절대 경로 대상의 `\\?\` 를 떼어 돌려줄 수 있고 Python 의 `readlink` 는 붙여 돌려준다. 대상 없는 절대 경로 링크에서 두 판의 표기가 접두사만큼 다를 수 있다. Rust 의 `is_symlink` 는 정션도 참이고 Python 의 `islink` 는 거짓이다. 정션의 대상은 절대 경로라 `_readlink_deep` 의 그 갈래에 닿지 않는다(추정).
+- 순환하는 링크에서 Python 3.15 는 Windows 의 `_findfirstfile` 로 폴더에 적힌 이름을 얻는다. `nt.rs` 는 요청한 글자를 둔다. 폴더에 적힌 이름은 디스크 표기가 후보로 낸다(추정).
+- `ntpath_cases.json` 은 CPython 3.15.0 의 것이다. Windows 의 CPython 은 `normpath` 를 C 로 구현한 것을 쓴다. 기록은 Python 구현의 것이다. 두 구현이 다른 입력이 있으면 그만큼 어긋난다(확인하지 못했다).
+- Python 3.12 이하에서 Python 판은 순환하는 링크에서 놓인 자리만 판정한다. Rust 판은 3.15 의 표기를 낸다. 더 막는 쪽이다.
+- UTF-8 이 아닌 이름은 패턴에 댈 글을 만들 때 U+FFFD 로 바뀐다. Python 판은 바이트마다 대리 문자 하나로 둔다. `?` 가 든 패턴에서 글자 수가 달라질 수 있다. 훅 이벤트의 경로는 JSON 의 글이라 링크의 대상에 그런 이름이 있을 때만 생긴다. 이번에 고치지 않았다.
+- 5번의 확인과 PATCH 사이의 틈은 남는다(부록 AA 와 같다). `release.yml` 은 여전히 한 번도 돌리지 않은 초안이다.
+- 8번. 따옴표를 읽지 않는 읽기는 이어쓰기를 모두 잇거나 하나도 잇지 않는다. 인자 하나 안에서 일부는 진짜 이어쓰기고 일부는 작은따옴표 안의 글자인 경우는 인자에 개행이 들어가므로 보호 경로가 되지 않는다고 보았다(추론. `fuzz_guard.py` 의 Bash 명령 6000개에서 놓침 0 은 실측).
