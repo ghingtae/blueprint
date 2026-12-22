@@ -272,7 +272,7 @@ app 모듈 안의 계층 사이는 컴파일러가 막지 않습니다. bcode가
 
 ## bcode 설정
 
-`path`에는 회사와 앱 이름까지 적습니다. 모듈마다 `[[root]]`를 하나씩 둡니다. domain 모듈을 빠뜨리면 bcode는 domain을 검사하지 않습니다.
+`path`에는 회사와 앱 이름까지 적습니다. 모듈마다 `[[root]]`를 하나씩 둡니다. domain 모듈을 빠뜨리면 bcode는 domain을 검사하지 않습니다. domain 파일을 app 모듈에 잘못 넣는 것은 bcode가 막지 못하므로 리뷰에서 봅니다.
 
 ```toml title="archcheck.toml"
 contexts = ["ordering"]

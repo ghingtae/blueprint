@@ -38,7 +38,7 @@ src/
 ```
 
 - **`components/`, `hooks/`, `services/` 폴더를 만들지 않습니다.** 화면과 훅은 그 업무의 adapter/inbound에, API 호출은 adapter/outbound에 둡니다. 여러 업무가 함께 쓰는 버튼만 `shared/ui/`에 둡니다.
-- **`main.tsx`는 `src/app/`에 둡니다.** Vite가 처음 만들어 주는 자리는 `src/main.tsx`입니다. 파일을 옮기고 `index.html`의 경로를 `/src/app/main.tsx`로 바꿉니다.
+- **`main.tsx`는 `src/app/`에 둡니다.** Vite가 처음 만들어 주는 자리는 `src/main.tsx`입니다. 파일을 옮기고 `index.html`의 경로를 `/src/app/main.tsx`로 바꿉니다. `src/App.tsx`처럼 함께 생긴 예시 파일은 지웁니다. `src/` 바로 아래에 코드 파일이 남으면 [A01](../harness/rules.md#a01) 위반입니다.
 - **서버의 계산을 다시 하지 않습니다.** 최종 금액은 서버가 정합니다. 웹의 domain에는 입력 규칙과 표시 규칙만 둡니다.
 
 ## 코드
@@ -180,7 +180,7 @@ TypeScript 컴파일러는 폴더 사이의 import를 막지 않습니다. 그�
 
 ## bcode 설정
 
-React도 언어는 `typescript`로 적습니다. `@/`는 `tsconfig.json`과 Vite 설정에서 `src/`를 가리키게 하고, 여기에도 같은 뜻으로 적습니다.
+React도 언어는 `typescript`로 적습니다. `@/`는 `src/`를 가리키게 세 곳에 적습니다. TypeScript는 `tsconfig.app.json`의 `compilerOptions`에 `"paths": { "@/*": ["./src/*"] }`로, Vite는 `vite.config.ts`의 `resolve.alias`에, bcode는 아래처럼 적습니다. Vite가 만든 `tsconfig.json`은 다른 설정 파일을 가리키기만 하므로 거기에 적으면 적용되지 않습니다.
 
 ```toml title="archcheck.toml"
 contexts = ["ordering"]
