@@ -354,4 +354,25 @@ fn a_path_is_reported_once_however_many_ways_it_was_read() {
     // 26차 리뷰 11번. 따옴표 안의 다른 따옴표 글자는 낱말에 남는다. 따옴표를 읽지 않고 가른 낱말에서는 지워진다.
     assert_eq!(vec!["team's.pem"], shell(Dialect::Posix, "cat \"team's.pem\""));
     assert_eq!(vec!["a\"b.pem"], shell(Dialect::Posix, "cat 'a\"b.pem'"));
+    // 27차 리뷰 8번. `$'` 는 큰따옴표 안에서 글자 그대로다. 따옴표를 읽지 않고 가른 낱말에서는 지워진다. 같은 자리의 같은 인자다.
+    assert_eq!(vec!["team$'s.pem"], shell(Dialect::Posix, "cat \"team$'s.pem\""));
+}
+
+/// 27차 리뷰 8번. 다른 자리에 적힌 다른 보호 파일은 글자가 닮아도 따로 보고한다. Bash 가 넘기는 인자는 `team's.pem`, `teams.pem`, `foo` 다.
+#[test]
+fn two_protected_paths_at_different_places_are_both_reported() {
+    assert_eq!(
+        vec!["team's.pem", "teams.pem"],
+        shell(Dialect::Posix, "cat \"team's.pem\" {teams.pem,foo}")
+    );
+    assert_eq!(
+        vec![".env", ".env"],
+        shell(Dialect::Posix, "cat .env; cat .env"),
+        "Python 판도 낱말마다 보고한다"
+    );
+    assert_eq!(
+        vec![".env"],
+        shell(Dialect::Posix, "cat ${x:-;#} .env {.env,x}"),
+        "따옴표를 읽지 않고 가른 낱말만으로는 같은 글이 같은 인자인지 알 수 없어 한 번만 보고한다"
+    );
 }

@@ -99,26 +99,27 @@ pub fn judge(call: &ToolCall, protected: &[&str]) -> Vec<Violation> {
     match call {
         ToolCall::Shell { dialect, command } => {
             // 같은 파일을 가리키는 다른 표기(`.claude/./settings.json`)도 걸려야 한다. 보고에는 명령에 적힌 낱말을 쓴다.
-            let names_protected = |token: &String| any_matches(protected, token) || any_matches(protected, &shell::tidy(token));
+            let names_protected =
+                |word: &&shell::Word| any_matches(protected, &word.text) || any_matches(protected, &shell::tidy(&word.text));
             let words = shell::words(*dialect, command);
-            let mut hits: Vec<String> = words.shell.into_iter().filter(names_protected).collect();
-            // Python 판이 보던 낱말은 셸의 낱말로 걸린 것을 품고 있지 않을 때만 더한다. 같은 낱말을 두 번 보고하지 않는다.
-            let only_legacy: Vec<String> = words
-                .legacy
-                .into_iter()
-                .filter(|token| names_protected(token) && !hits.iter().any(|hit| token.contains(hit.as_str())))
-                .collect();
-            hits.extend(only_legacy);
-            // 따옴표를 읽지 않고 가른 낱말은 앞의 것들의 조각이다. 이미 걸린 낱말에 들어 있지 않은 것만 더한다. 한 경로를 두 번 보고하지 않는다.
-            // 그 낱말은 이스케이프 글자를 남긴 꼴과 지운 꼴로 두 번 나오고 따옴표 글자가 지워져 있으므로 그 글자들을 빼고 견준다.
-            let bare = |word: &str| word.replace(['\\', '`', '\'', '"'], "");
-            for token in words.flat {
-                if names_protected(&token) && !hits.iter().any(|hit| bare(hit).contains(&bare(&token))) {
-                    hits.push(token);
+            let mut hits: Vec<&shell::Word> = words.shell.iter().filter(names_protected).collect();
+            // Python 판이 보던 낱말과 따옴표를 읽지 않고 가른 낱말은 앞의 것들과 같은 자리를 다르게 읽은 것일 수 있다.
+            // 이미 걸린 낱말과 자리가 겹치지 않을 때만 더한다. 한 경로를 두 번 보고하지 않고, 다른 자리의 다른 경로를 합치지 않는다(27차 리뷰 8번).
+            for word in words.legacy.iter().filter(names_protected) {
+                if !hits.iter().any(|hit| hit.overlaps(word)) {
+                    hits.push(word);
+                }
+            }
+            // 따옴표를 읽지 않고 가른 낱말은 한 자리에서 여러 꼴로 나온다. 그 가운데 글이 같은 것은 한 번만 더한다.
+            let read_with_quotes = hits.len();
+            for word in words.flat.iter().filter(names_protected) {
+                let same_text = |hit: &&shell::Word| hit.text == word.text;
+                if !hits.iter().any(|hit| hit.overlaps(word)) && !hits.iter().skip(read_with_quotes).any(same_text) {
+                    hits.push(word);
                 }
             }
             hits.into_iter()
-                .map(|token| Violation::new(RuleId::A10, ReportPath::new(token), 0, "셸 명령이 보호된 파일을 다룬다"))
+                .map(|word| Violation::new(RuleId::A10, ReportPath::new(word.text.clone()), 0, "셸 명령이 보호된 파일을 다룬다"))
                 .collect()
         }
         ToolCall::File { access, targets } => targets

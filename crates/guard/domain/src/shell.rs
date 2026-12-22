@@ -1,5 +1,7 @@
 //! 셸 명령을 낱말로 가른다. 보호 경로가 낱말 하나로 드러나게 하는 것이 목적이고 셸을 그대로 흉내 내지 않는다.
 
+use std::ops::Range;
+
 /// 명령을 읽는 셸. 따옴표와 이스케이프 규칙이 다르다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
@@ -12,18 +14,31 @@ pub enum Dialect {
 /// 낱말을 끝내는 연산자 글자. `>.env`, `(cat .env)`, `cat .env;ls` 처럼 붙여 쓴 것을 가른다.
 const OPERATORS: &[char] = &['<', '>', '|', ';', '&', '(', ')'];
 
+/// 낱말 하나와 그것이 명령에서 차지한 자리(바이트). 같은 자리를 다르게 읽은 낱말을 한 번만 보고하는 데 쓴다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Word {
+    pub(crate) text: String,
+    pub(crate) at: Range<usize>,
+}
+
+impl Word {
+    pub(crate) fn overlaps(&self, other: &Self) -> bool {
+        self.at.start < other.at.end && other.at.start < self.at.end
+    }
+}
+
 /// 명령의 낱말을 세 가지로 가른 것.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Words {
     /// 셸이 보는 낱말. 연산자에서 갈리고 `#` 는 낱말 처음에서만 주석이다. 따옴표가 닫히지 않은 명령에서는 비어 있다.
     /// 따옴표와 주석이 어디서 열리고 닫히는지를 셸과 다르게 읽을 수 있다(매개변수 확장, `$'...'`, 줄 이어쓰기). 그 자리는 `flat` 이 본다.
-    pub(crate) shell: Vec<String>,
+    pub(crate) shell: Vec<Word>,
     /// Python 판이 보던 낱말(`shlex.split(command, comments=True)` 뒤에 양 끝의 연산자를 뗀 것).
     /// 연산자에서 가르지 않고 낱말 중간의 `#` 뒤를 줄 끝까지 버린다. Python 판이 막던 명령을 놓치지 않으려고 함께 본다.
     /// PowerShell 은 Python 판이 판정하지 않았으므로 비어 있다.
-    pub(crate) legacy: Vec<String>,
+    pub(crate) legacy: Vec<Word>,
     /// 따옴표와 주석을 읽지 않고 가른 낱말([`flat`]). 위의 둘이 따옴표나 주석을 잘못 읽어도 달라지지 않는다.
-    pub(crate) flat: Vec<String>,
+    pub(crate) flat: Vec<Word>,
 }
 
 pub(crate) fn words(dialect: Dialect, command: &str) -> Words {
@@ -69,15 +84,18 @@ enum Split {
 }
 
 impl Split {
-    /// 모은 낱말 하나를 내보낸다.
-    fn emit(self, token: &mut String, out: &mut Vec<String>) {
+    /// 모은 낱말 하나를 내보낸다. `start` 는 낱말이 시작된 자리, `end` 는 끝난 자리다.
+    fn emit(self, token: &mut String, start: Option<usize>, end: usize, out: &mut Vec<Word>) {
         let token = std::mem::take(token);
         let kept = match self {
             Self::Shell => token.as_str(),
             Self::Shlex => token.trim_matches(OPERATORS),
         };
         if !kept.is_empty() {
-            out.push(kept.to_owned());
+            out.push(Word {
+                text: kept.to_owned(),
+                at: start.unwrap_or(end)..end,
+            });
         }
     }
 }
@@ -87,13 +105,30 @@ fn is_python_space(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{1c}'..='\u{1f}')
 }
 
+/// `text` 를 `is_separator` 인 글자에서 가른 조각과 그 자리. 빈 조각은 내지 않는다.
+fn pieces(text: &str, is_separator: impl Fn(char) -> bool) -> Vec<(&str, Range<usize>)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let ends = text
+        .char_indices()
+        .filter(|(_, c)| is_separator(*c))
+        .map(|(at, c)| (at, at + c.len_utf8()));
+    for (end, next) in ends.chain([(text.len(), text.len())]) {
+        if let Some(piece) = text.get(start..end).filter(|piece| !piece.is_empty()) {
+            out.push((piece, start..end));
+        }
+        start = next;
+    }
+    out
+}
+
 /// 따옴표가 닫히지 않은 명령을 Python 판은 공백으로만 가른다(`str.split()`).
-fn by_whitespace(command: &str) -> Vec<String> {
-    command
-        .split(is_python_space)
-        .map(|word| word.trim_matches(OPERATORS))
-        .filter(|word| !word.is_empty())
-        .map(str::to_owned)
+fn by_whitespace(command: &str) -> Vec<Word> {
+    pieces(command, is_python_space)
+        .into_iter()
+        .map(|(word, at)| (word.trim_matches(OPERATORS), at))
+        .filter(|(word, _)| !word.is_empty())
+        .map(|(word, at)| Word { text: word.to_owned(), at })
         .collect()
 }
 
@@ -102,17 +137,34 @@ fn by_whitespace(command: &str) -> Vec<String> {
 /// 따옴표와 주석의 자리를 셸과 다르게 읽어 보호 경로를 놓치는 일이 이 읽기에는 없다. 그 자리를 읽지 않기 때문이다(설계 부록 Y 4번).
 /// - `$'nv'`, `$"nv"` 의 `$` 는 따옴표와 함께 지운다.
 /// - 이스케이프 글자(`escape`)는 남긴 꼴과 지운 꼴을 둘 다 낸다. 작은따옴표 안에서는 글자 그대로고 밖에서는 지워진다.
-/// - 줄 끝의 이스케이프(줄 이어쓰기)는 이은 꼴과 잇지 않은 꼴을 둘 다 읽는다.
+/// - 줄 끝의 이스케이프(줄 이어쓰기)는 이은 꼴과 잇지 않은 꼴을 둘 다 읽는다. 이은 낱말의 자리는 이어진 조각들을 모두 덮는다.
 ///
+/// 같은 글의 낱말이 다른 자리에서 나오면 둘 다 낸다. 서로 다른 인자일 수 있다(27차 리뷰 8번).
 /// 값을 계산해야 아는 인자는 보지 않는다. 변수와 명령 치환의 값, 와일드카드, `$'\x2e'` 같은 이스케이프 표기가 그렇다.
-fn flat(command: &str, escape: char, more: &[char]) -> Vec<String> {
-    let joined = command.replace(&format!("{escape}\r\n"), "").replace(&format!("{escape}\n"), "");
-    let mut out: Vec<String> = Vec::new();
-    for text in [command, joined.as_str()] {
-        for piece in text.split(|c: char| is_python_space(c) || OPERATORS.contains(&c) || more.contains(&c)) {
-            let bare = piece.replace("$'", "").replace("$\"", "").replace(['\'', '"'], "");
-            for word in [bare.replace(escape, ""), bare] {
-                if !word.is_empty() && !out.contains(&word) {
+fn flat(command: &str, escape: char, more: &[char]) -> Vec<Word> {
+    let split = pieces(command, |c| is_python_space(c) || OPERATORS.contains(&c) || more.contains(&c));
+    let continues = |piece: &str, end: usize, next: usize| {
+        let between = command.get(end..next).unwrap_or_default();
+        piece.ends_with(escape) && (between == "\n" || between == "\r\n")
+    };
+    let mut out: Vec<Word> = Vec::new();
+    for (index, (piece, at)) in split.iter().enumerate() {
+        let mut spelled = vec![((*piece).to_owned(), at.clone())];
+        let (mut joined, mut end) = ((*piece).to_owned(), at.end);
+        for (next, next_at) in split.iter().skip(index + 1) {
+            if !continues(&joined, end, next_at.start) {
+                break;
+            }
+            joined.pop();
+            joined.push_str(next);
+            end = next_at.end;
+            spelled.push((joined.clone(), at.start..end));
+        }
+        for (raw, at) in spelled {
+            let bare = raw.replace("$'", "").replace("$\"", "").replace(['\'', '"'], "");
+            for text in [bare.replace(escape, ""), bare] {
+                let word = Word { text, at: at.clone() };
+                if !word.text.is_empty() && !out.contains(&word) {
                     out.push(word);
                 }
             }
@@ -122,115 +174,125 @@ fn flat(command: &str, escape: char, more: &[char]) -> Vec<String> {
 }
 
 /// POSIX 셸의 낱말 가르기. 따옴표가 닫히지 않았거나 이스케이프 뒤가 비면 `None` 이다(shlex 의 ValueError).
-fn posix(command: &str, split: Split) -> Option<Vec<String>> {
+fn posix(command: &str, split: Split) -> Option<Vec<Word>> {
     let mut out = Vec::new();
     let mut token = String::new();
-    // 낱말이 시작됐는가. 빈 따옴표(`""`)는 글자를 더하지 않고도 낱말을 시작한다. 그 뒤의 `#` 는 주석이 아니다.
-    let mut in_word = false;
-    let mut chars = command.chars();
-    while let Some(c) = chars.next() {
-        let was_in_word = std::mem::replace(&mut in_word, true);
+    // 낱말이 시작된 자리. 빈 따옴표(`""`)는 글자를 더하지 않고도 낱말을 시작한다. 그 뒤의 `#` 는 주석이 아니다.
+    let mut start = None;
+    let mut chars = command.char_indices();
+    while let Some((at, c)) = chars.next() {
         match c {
-            ' ' | '\t' | '\r' | '\n' => {
-                split.emit(&mut token, &mut out);
-                in_word = false;
+            ' ' | '\t' | '\r' | '\n' => split.emit(&mut token, start.take(), at, &mut out),
+            '#' if split == Split::Shlex || start.is_none() => {
+                split.emit(&mut token, start.take(), at, &mut out);
+                chars.by_ref().take_while(|(_, skipped)| *skipped != '\n').for_each(drop);
             }
-            '#' if split == Split::Shlex || !was_in_word => {
-                split.emit(&mut token, &mut out);
-                in_word = false;
-                chars.by_ref().take_while(|skipped| *skipped != '\n').for_each(drop);
-            }
-            _ if split == Split::Shell && OPERATORS.contains(&c) => {
-                split.emit(&mut token, &mut out);
-                in_word = false;
-            }
-            '\\' => token.push(chars.next()?),
-            '\'' => loop {
-                match chars.next()? {
-                    '\'' => break,
-                    inner => token.push(inner),
-                }
-            },
-            '"' => loop {
-                match chars.next()? {
-                    '"' => break,
-                    '\\' => match chars.next()? {
-                        escaped @ ('"' | '\\') => token.push(escaped),
-                        other => {
-                            token.push('\\');
-                            token.push(other);
+            _ if split == Split::Shell && OPERATORS.contains(&c) => split.emit(&mut token, start.take(), at, &mut out),
+            _ => {
+                start.get_or_insert(at);
+                match c {
+                    '\\' => token.push(chars.next()?.1),
+                    '\'' => loop {
+                        match chars.next()?.1 {
+                            '\'' => break,
+                            inner => token.push(inner),
                         }
                     },
-                    inner => token.push(inner),
+                    '"' => loop {
+                        match chars.next()?.1 {
+                            '"' => break,
+                            '\\' => match chars.next()?.1 {
+                                escaped @ ('"' | '\\') => token.push(escaped),
+                                other => {
+                                    token.push('\\');
+                                    token.push(other);
+                                }
+                            },
+                            inner => token.push(inner),
+                        }
+                    },
+                    other => token.push(other),
                 }
-            },
-            other => token.push(other),
+            }
         }
     }
-    split.emit(&mut token, &mut out);
+    split.emit(&mut token, start.take(), command.len(), &mut out);
     Some(out)
 }
 
 /// PowerShell 의 낱말 가르기. 작은따옴표는 글자 그대로(`''` 는 작은따옴표 하나), 큰따옴표 안과 밖의 이스케이프는 백틱이다.
 /// 닫히지 않은 따옴표는 끝까지 읽는다. 연산자와 묶음 글자(`;|&(){},=<>`)에서도 낱말이 끝난다.
 /// `-Path:값` 꼴의 인자는 값도 낱말로 낸다. 주석은 줄 주석(`#` 부터 줄 끝)과 블록 주석(`<#` 부터 `#>`)이다. 주석 안의 글은 [`flat`] 이 본다.
-fn powershell(command: &str) -> Vec<String> {
+fn powershell(command: &str) -> Vec<Word> {
     let mut out = Vec::new();
     let mut token = String::new();
-    let mut chars = command.chars().peekable();
-    let flush = |token: &mut String, out: &mut Vec<String>| {
+    let mut start = None;
+    let mut chars = command.char_indices().peekable();
+    let flush = |token: &mut String, start: Option<usize>, end: usize, out: &mut Vec<Word>| {
         if token.is_empty() {
             return;
         }
-        let word = std::mem::take(token);
-        if let Some((name, value)) = word.split_once(':')
+        let text = std::mem::take(token);
+        let at = start.unwrap_or(end)..end;
+        if let Some((name, value)) = text.split_once(':')
             && name.starts_with('-')
             && !value.is_empty()
         {
-            out.push(value.to_owned());
+            out.push(Word {
+                text: value.to_owned(),
+                at: at.clone(),
+            });
         }
-        out.push(word);
+        out.push(Word { text, at });
     };
-    while let Some(c) = chars.next() {
+    while let Some((at, c)) = chars.next() {
         match c {
-            '`' => token.extend(chars.next().filter(|next| *next != '\n')),
-            '\'' => {
-                while let Some(inner) = chars.next() {
-                    if inner != '\'' {
-                        token.push(inner);
-                    } else if chars.next_if_eq(&'\'').is_some() {
-                        token.push('\'');
-                    } else {
-                        break;
-                    }
-                }
+            '#' if token.is_empty() => {
+                start = None;
+                chars.by_ref().take_while(|(_, skipped)| *skipped != '\n').for_each(drop);
             }
-            '"' => {
-                while let Some(inner) = chars.next() {
-                    match inner {
-                        '`' => token.extend(chars.next()),
-                        '"' if chars.next_if_eq(&'"').is_some() => token.push('"'),
-                        '"' => break,
-                        other => token.push(other),
-                    }
-                }
-            }
-            '#' if token.is_empty() => chars.by_ref().take_while(|skipped| *skipped != '\n').for_each(drop),
-            '<' if chars.next_if_eq(&'#').is_some() => {
-                flush(&mut token, &mut out);
-                while let Some(inner) = chars.next() {
-                    if inner == '#' && chars.next_if_eq(&'>').is_some() {
+            '<' if chars.next_if(|(_, next)| *next == '#').is_some() => {
+                flush(&mut token, start.take(), at, &mut out);
+                while let Some((_, inner)) = chars.next() {
+                    if inner == '#' && chars.next_if(|(_, next)| *next == '>').is_some() {
                         break;
                     }
                 }
             }
             c if c.is_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')' | '{' | '}' | ',' | '=' | '<' | '>') => {
-                flush(&mut token, &mut out)
+                flush(&mut token, start.take(), at, &mut out);
             }
-            other => token.push(other),
+            _ => {
+                start.get_or_insert(at);
+                match c {
+                    '`' => token.extend(chars.next().map(|(_, next)| next).filter(|next| *next != '\n')),
+                    '\'' => {
+                        while let Some((_, inner)) = chars.next() {
+                            if inner != '\'' {
+                                token.push(inner);
+                            } else if chars.next_if(|(_, next)| *next == '\'').is_some() {
+                                token.push('\'');
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    '"' => {
+                        while let Some((_, inner)) = chars.next() {
+                            match inner {
+                                '`' => token.extend(chars.next().map(|(_, next)| next)),
+                                '"' if chars.next_if(|(_, next)| *next == '"').is_some() => token.push('"'),
+                                '"' => break,
+                                other => token.push(other),
+                            }
+                        }
+                    }
+                    other => token.push(other),
+                }
+            }
         }
     }
-    flush(&mut token, &mut out);
+    flush(&mut token, start.take(), command.len(), &mut out);
     out
 }
 
@@ -238,12 +300,16 @@ fn powershell(command: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
-    fn pieces(dialect: Dialect, command: &str) -> Vec<String> {
-        words(dialect, command).shell
+    fn texts(words: Vec<Word>) -> Vec<String> {
+        words.into_iter().map(|word| word.text).collect()
+    }
+
+    fn shell_words(dialect: Dialect, command: &str) -> Vec<String> {
+        texts(words(dialect, command).shell)
     }
 
     fn legacy(command: &str) -> Vec<String> {
-        words(Dialect::Posix, command).legacy
+        texts(words(Dialect::Posix, command).legacy)
     }
 
     /// 기대값은 Python 판의 `guard.command_tokens` 가 같은 입력에 돌려주는 값이다(CPython 3.15.0).
@@ -294,29 +360,29 @@ mod tests {
             ("cat 'unclosed;x .env", &[]),
         ];
         for (command, wanted) in cases {
-            assert_eq!(*wanted, pieces(Dialect::Posix, command), "{command:?}");
+            assert_eq!(*wanted, shell_words(Dialect::Posix, command), "{command:?}");
         }
     }
 
-    /// 따옴표와 주석의 자리를 읽지 않는다. 셸이 따옴표를 벗겨 넘기는 인자가 그대로 낱말로 나온다.
+    /// 따옴표와 주석의 자리를 읽지 않는다. 셸이 따옴표를 벗겨 넘기는 인자가 그대로 낱말로 나온다. 다른 자리의 같은 글은 따로 나온다.
     #[test]
     fn flat_words_do_not_depend_on_where_quotes_and_comments_open() {
-        let flat = |dialect, command: &str| words(dialect, command).flat;
+        let flat = |dialect, command: &str| texts(words(dialect, command).flat);
         let cases: &[(&str, &[&str])] = &[
             ("cat .env", &["cat", ".env"]),
             ("cat ${x:-;#} .e\"nv\"", &["cat", "$", "x", "-", ".env"]),
-            ("cat .e$'nv' .e$\"nv\"", &["cat", ".env"]),
+            ("cat .e$'nv' .e$\"nv\"", &["cat", ".env", ".env"]),
             ("ls # see '.env', \"a b\"", &["ls", "see", ".env", "a", "b"]),
             (
                 "echo `cat .env`; cat {.env,x} --file=x.pem HEAD:.env",
-                &["echo", "cat", ".env", "x", "--file", "x.pem", "HEAD"],
+                &["echo", "cat", ".env", "cat", ".env", "x", "--file", "x.pem", "HEAD", ".env"],
             ),
             (
                 "cat 'ios\\dist.p12' a\\ b",
                 &["cat", "iosdist.p12", "ios\\dist.p12", "a", "a\\", "b"],
             ),
-            ("cat .e\\\n\"nv\"", &["cat", ".e", ".e\\", "nv", ".env"]),
-            ("cat .e\\\r\nnv", &["cat", ".e", ".e\\", "nv", ".env"]),
+            ("cat .e\\\n\"nv\"", &["cat", ".e", ".e\\", ".env", "nv"]),
+            ("cat .e\\\r\nnv", &["cat", ".e", ".e\\", ".env", "nv"]),
         ];
         for (command, wanted) in cases {
             assert_eq!(*wanted, flat(Dialect::Posix, command), "{command:?}");
@@ -344,7 +410,7 @@ mod tests {
             ("gc 'unclosed .env", &["gc", "unclosed .env"]),
         ];
         for (command, wanted) in cases {
-            assert_eq!(*wanted, pieces(Dialect::PowerShell, command), "{command:?}");
+            assert_eq!(*wanted, shell_words(Dialect::PowerShell, command), "{command:?}");
         }
     }
 
