@@ -3,7 +3,7 @@
 팀의 모든 서비스(AI, 프론트, 백엔드, 앱)가 같은 구조와 개발 규칙으로 지어지게 하는 레포입니다. 이 구조를 AI가 지키게 하는 Claude Code 플러그인의 이름은 bcode(bluecode)이고, 이 레포가 그 마켓플레이스(`blueprint`)입니다. 설치는 Claude Code 에서 다음 한 줄이고, 자세한 내용은 [bcode 설치와 사용](https://ghingtae.github.io/blueprint-book/harness/install/)에 있습니다.
 
 ```text
-/plugin install bcode --marketplace ghingtae/blueprint
+/plugin install bcode --marketplace ghingtae/blueprint#stable
 ```
 
 **전자책 사이트(공개): <https://ghingtae.github.io/blueprint-book/>**

@@ -28,7 +28,7 @@ impl TemplatePort for EmbeddedTemplates {
         let template_ref = self.default_harness_ref()?;
         Ok(Templates {
             workflow: WORKFLOW.replace(ORG_PLACEHOLDER, org).replace(&template_ref, harness_ref),
-            settings: settings(org, harness_ref)?,
+            settings: settings(org)?,
             folder_names: template_folder_names(GUIDE)
                 .ok_or("templates/CLAUDE.md 에 ## 폴더 이름 절이 없다")?
                 .to_owned(),
@@ -36,15 +36,14 @@ impl TemplatePort for EmbeddedTemplates {
     }
 }
 
-/// 마켓플레이스 항목의 저장소와 버전만 바꾼다. 나머지는 템플릿 그대로이고 키 순서도 지킨다.
-fn settings(org: &str, harness_ref: &str) -> Result<String, String> {
+/// 마켓플레이스 항목의 저장소만 바꾼다. 플러그인은 `stable` 을 따라가고, 버전을 고정하는 것은 CI 뿐이다. 나머지는 템플릿 그대로이고 키 순서도 지킨다.
+fn settings(org: &str) -> Result<String, String> {
     let mut data: Value = serde_json::from_str(SETTINGS).map_err(|e| format!("templates/settings.json: {e}"))?;
     let source = data
         .pointer_mut("/extraKnownMarketplaces/blueprint/source")
         .and_then(Value::as_object_mut)
         .ok_or("templates/settings.json 에 마켓플레이스 source 가 없다")?;
     source.insert("repo".to_owned(), Value::from(format!("{org}/blueprint")));
-    source.insert("ref".to_owned(), Value::from(harness_ref));
     let text = serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?;
     Ok(text + "\n")
 }
@@ -92,8 +91,13 @@ mod tests {
                 .and_then(Value::as_str)
         );
         assert_eq!(
-            Some("v1.2.3"),
+            Some("stable"),
             data.pointer("/extraKnownMarketplaces/blueprint/source/ref").and_then(Value::as_str)
+        );
+        assert_eq!(
+            Some(true),
+            data.pointer("/extraKnownMarketplaces/blueprint/autoUpdate")
+                .and_then(Value::as_bool)
         );
         assert_eq!(Some(true), data.pointer("/enabledPlugins/bcode@blueprint").and_then(Value::as_bool));
         assert_eq!(SETTINGS.lines().count(), filled.settings.lines().count());
