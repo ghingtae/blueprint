@@ -102,6 +102,23 @@ class UpdateNoticeTest(unittest.TestCase):
                 (self.dir / "data" / "latest-version.json").write_text(record, errors="surrogateescape")
                 self.assertIn("99.0.0", self.session('{"version": "99.0.0"}'))
 
+    def test_a_broken_record_does_not_ask_every_session_while_offline(self):
+        self.session(None)
+        (self.dir / "data" / "latest-version.json").write_text("[]")
+        self.session(None)
+        self.session(None)
+        self.assertEqual(2, len(self.calls()))
+
+    def test_a_late_older_answer_does_not_replace_a_newer_one(self):
+        self.session('{"version": "99.1.0"}')
+        self.a_day_passes()
+        self.assertIn("99.1.0", self.session('{"version": "99.0.0"}'))
+
+    def test_a_missing_manifest_says_nothing(self):
+        plugin = self.plugin(version="0.1.0")
+        (plugin / ".claude-plugin/plugin.json").unlink()
+        self.assertEqual("", self.session('{"version": "99.0.0"}', plugin=plugin))
+
     def test_a_fork_asks_its_own_repository(self):
         self.session('{"version": "99.0.0"}')
         fork = self.plugin(version="0.1.0", repository="https://github.com/acme/blueprint")

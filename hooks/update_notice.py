@@ -61,7 +61,10 @@ def saved(record: Path, repository: str) -> str | None:
 
 
 def refresh(record: Path, repository: str) -> None:
-    """마지막으로 물은 때는 asked 파일의 수정 시각이다. 묻기 전에 적어, 실패해도 하루에 한 번만 묻고 앞서 받은 답은 남긴다."""
+    """마지막으로 물은 때는 asked 파일의 수정 시각이다. 묻기 전에 적어, 실패해도 하루에 한 번만 묻고 앞서 받은 답은 남긴다.
+
+    동시에 시작한 세션은 저마다 물을 수 있다. stable 은 뒤로 가지 않으므로 더 높은 답만 적으면 순서가 섞여도 옳다.
+    """
     asked = record.with_name("asked")
     try:
         recent = 0 <= time.time() - asked.stat().st_mtime < DAY
@@ -71,8 +74,10 @@ def refresh(record: Path, repository: str) -> None:
         pass  # 물은 적이 없다
     record.parent.mkdir(parents=True, exist_ok=True)
     asked.write_text("")
+    if not saved(record, repository):
+        record.unlink(missing_ok=True)  # 깨졌거나 다른 저장소의 답이다. 남겨 두면 세션마다 다시 묻는다
     version = fetch(repository)
-    if version:
+    if (parse(version) or ()) > (parse(saved(record, repository)) or ()):
         fresh = record.with_name(f"{record.name}.{os.getpid()}")
         fresh.write_text(json.dumps({"repository": repository, "version": version}), encoding="utf-8")
         fresh.replace(record)
@@ -82,7 +87,10 @@ def main(argv: list[str]) -> int:
     data = os.environ.get("CLAUDE_PLUGIN_DATA")
     if not data or os.environ.get("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"):
         return 0
-    manifest = read_object((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    try:
+        manifest = read_object((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return 0  # 자기 버전을 모르면 견줄 것이 없다
     repository, mine = str(manifest.get("repository")), manifest.get("version")
     record = Path(data) / "latest-version.json"
     if argv == ["--refresh"]:
