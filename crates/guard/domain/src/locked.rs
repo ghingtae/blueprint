@@ -4,18 +4,19 @@
 
 use core_types::{ReportPath, RuleId, Violation};
 
-use crate::{Access, Generated, Target, any_matches};
+use crate::{Access, Generated, Matcher, Target};
 
 /// 파일을 고치는 호출이 잠근 파일을 다루는가. archcheck.toml 이 없는 레포는 묻지 않는다.
 pub fn locked_files(access: Access, targets: &[Target], locked: &[&str]) -> Vec<Violation> {
     if access == Access::Read {
         return Vec::new();
     }
+    let locked = Matcher::new(locked);
     let governed = |target: &&Target| target.spellings.iter().any(|at| at.generated != Generated::NoConfig);
     targets
         .iter()
         .filter(governed)
-        .filter_map(|target| target.spellings.iter().find(|at| any_matches(locked, &at.rel)))
+        .filter_map(|target| target.spellings.iter().find(|at| locked.matches(&at.rel)))
         .map(|at| Violation::new(RuleId::A13, ReportPath::new(at.rel.clone()), 0, "구조를 지키는 설정 파일을 고친다"))
         .collect()
 }
@@ -154,7 +155,8 @@ fn parts_of(text: &str) -> Vec<(&str, bool)> {
 
 /// 셸 명령이 고치는 잠근 파일. 적힌 순서대로이고 같은 글은 한 번만 낸다.
 pub fn locked_words(command: &str, locked: &[&str]) -> Vec<Violation> {
-    let is_locked = |word: &str| any_matches(locked, word.trim_end_matches('/'));
+    let locked = Matcher::new(locked);
+    let is_locked = |word: &str| locked.matches(word.trim_end_matches('/'));
     let mut found: Vec<&str> = Vec::new();
     let text = command
         .replace("\\\n", " ")

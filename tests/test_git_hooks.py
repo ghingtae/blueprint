@@ -70,6 +70,52 @@ class GitHooks(unittest.TestCase):
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertFalse(log.exists(), "지우기만 하는 푸시는 검사하지 않는다")
 
+    def push(self, ref="main", remote=None):
+        return self.git("push", "-q", remote or "origin", ref)
+
+    def with_remote(self):
+        self.install("--lint", "true", "--test", "true", "--build", "echo B >> ../log")
+        self.commit()
+        self.git("init", "-q", "--bare", str(self.home / "remote.git"))
+        self.git("remote", "add", "origin", str(self.home / "remote.git"))
+        r = self.push()
+        self.assertEqual(0, r.returncode, r.stderr)
+
+    def test_a_push_stops_when_the_folder_is_not_what_is_pushed(self):
+        """검사하는 것은 폴더다. 폴더에만 있는 파일로 통과하면 깨진 커밋이 올라간다."""
+        self.with_remote()
+        self.commit("b.txt")
+        for name, text in (("새 파일.txt", "x"), ("a.txt", "고침")):
+            before = (self.repo / name).read_text() if (self.repo / name).exists() else None
+            (self.repo / name).write_text(text)
+            r = self.push()
+            self.assertNotEqual(0, r.returncode, name)
+            self.assertIn(name, r.stderr)
+            (self.repo / name).unlink() if before is None else (self.repo / name).write_text(before)
+        (self.repo / "src/.DS_Store").write_text("")
+        self.assertEqual(0, self.push().returncode, "Finder 가 만드는 파일은 코드가 아니다")
+
+    def test_a_push_of_another_commit_than_the_one_checked_out_stops(self):
+        self.with_remote()
+        self.git("switch", "-q", "-c", "other")
+        self.commit("b.txt")
+        self.git("switch", "-q", "main")
+        r = self.push("other")
+        self.assertNotEqual(0, r.returncode)
+        self.assertIn("꺼내", r.stderr)
+
+    def test_a_push_without_new_commits_is_not_checked(self):
+        """배포할 때 이미 올린 커밋에 태그를 붙이거나 stable 을 옮긴다. 다른 일을 하던 폴더에서도 할 수 있어야 한다."""
+        self.with_remote()
+        self.git("tag", "v1.0.0")
+        self.commit("b.txt")
+        (self.repo / "c.txt").write_text("하던 일")
+        (self.home / "log").unlink()
+        for ref in ("refs/tags/v1.0.0", "v1.0.0^{}:refs/heads/stable"):
+            r = self.push(ref)
+            self.assertEqual(0, r.returncode, r.stderr)
+        self.assertFalse((self.home / "log").exists())
+
     def test_a_failure_in_any_line_stops_the_commit_and_says_which_step(self):
         self.install("--lint", "true", "--test", "false", "--test", "true", "--build", "true")
         r = self.commit()
@@ -264,6 +310,14 @@ class GitHooks(unittest.TestCase):
         r = self.commit()
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("구조 검사를 하지 못했다", r.stderr)
+        self.git("init", "-q", "--bare", str(self.home / "remote.git"))
+        self.assertNotEqual(0, self.push(remote=str(self.home / "remote.git")).returncode, "대신 보는 곳이 없으면 올리지 않는다")
+        ci = self.repo / ".github/workflows/arch.yml"
+        ci.parent.mkdir(parents=True)
+        ci.write_text((HARNESS / "templates/arch.yml").read_text())
+        self.commit("a.txt", "y")
+        r = self.push(remote=str(self.home / "remote.git"))
+        self.assertEqual(0, r.returncode, r.stderr)
         plugin = self.home / ".claude/plugins/cache/blueprint/bcode"
         for folder in (plugin / "0.2.9", plugin / "0.2.10", self.home / ".claude/plugins/cache/zfork/bcode/0.2.9"):
             (folder / "scripts").mkdir(parents=True)

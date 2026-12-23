@@ -34,7 +34,7 @@ mkdocs serve
 `stable` 브랜치에 올라간 버전은 자동 업데이트를 켠 모든 사람에게 저절로 갑니다. 그래서 다음을 마친 뒤에만 올립니다.
 
 1. PR 에서 버전을 올립니다. `.claude-plugin/plugin.json` 의 `version` 과, `templates/arch.yml`, `scripts/new_service.py`, 1편의 CI 예제에 적힌 태그입니다.
-2. 독립 리뷰와 CI 를 통과하면 `main` 에 병합합니다.
+2. 독립 리뷰와 푸시 전 검사(`.githooks/pre-push`)를 통과하면 `main` 에 병합합니다.
 3. 병합 커밋에 태그를 붙이고, 태그와 `stable` 을 한 번에 올립니다.
 
     ```bash
