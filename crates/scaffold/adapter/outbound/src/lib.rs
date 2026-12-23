@@ -43,7 +43,7 @@ fn settings(org: &str) -> Result<String, String> {
         .pointer_mut("/extraKnownMarketplaces/blueprint/source")
         .and_then(Value::as_object_mut)
         .ok_or("templates/settings.json 에 마켓플레이스 source 가 없다")?;
-    source.insert("repo".to_owned(), Value::from(format!("{org}/blueprint")));
+    source.insert("repo".to_owned(), Value::from(format!("{org}/tool-rust-blueprint-bcode")));
     let text = serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?;
     Ok(text + "\n")
 }
@@ -71,9 +71,9 @@ mod tests {
         assert!(
             templates
                 .workflow
-                .contains("uses: acme/blueprint/.github/workflows/arch.yml@v1.2.3")
+                .contains("uses: acme/tool-rust-blueprint-bcode/.github/workflows/arch.yml@v1.2.3")
         );
-        assert!(templates.workflow.contains("harness_repo: acme/blueprint\n"));
+        assert!(templates.workflow.contains("harness_repo: acme/tool-rust-blueprint-bcode\n"));
         assert!(templates.workflow.contains("harness_ref: v1.2.3\n"));
         assert!(!templates.workflow.contains(ORG_PLACEHOLDER));
     }
@@ -86,7 +86,7 @@ mod tests {
         let filled = EmbeddedTemplates.render("acme", "v1.2.3").expect("템플릿");
         let data: Value = serde_json::from_str(&filled.settings).expect("JSON");
         assert_eq!(
-            Some("acme/blueprint"),
+            Some("acme/tool-rust-blueprint-bcode"),
             data.pointer("/extraKnownMarketplaces/blueprint/source/repo")
                 .and_then(Value::as_str)
         );

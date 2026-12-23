@@ -18,7 +18,7 @@ class NewServiceTest(unittest.TestCase):
             for rel in ("archcheck.toml", "CLAUDE.md", ".github/workflows/arch.yml", "src/.gitkeep"):
                 self.assertTrue((Path(d) / rel).is_file(), rel)
             self.assertFalse((Path(d) / ".claude/settings.json").exists(), "권한 파일은 사람이 옵션을 줄 때만 만든다")
-            self.assertIn("uses: acme/blueprint/", (Path(d) / ".github/workflows/arch.yml").read_text())
+            self.assertIn("uses: acme/tool-rust-blueprint-bcode/", (Path(d) / ".github/workflows/arch.yml").read_text())
             guide = (Path(d) / "CLAUDE.md").read_text(encoding="utf-8")
             self.assertIn("`ordering`: 주문", guide)
             template = (HARNESS / "templates" / "CLAUDE.md").read_text(encoding="utf-8")
@@ -32,7 +32,7 @@ class NewServiceTest(unittest.TestCase):
             r = subprocess.run(SCRIPT + [d] + ARGS + ["--with-claude-settings"], capture_output=True, text=True)
             self.assertEqual(0, r.returncode, r.stderr)
             data = json.loads((Path(d) / ".claude/settings.json").read_text())
-            self.assertEqual("acme/blueprint", data["extraKnownMarketplaces"]["blueprint"]["source"]["repo"])
+            self.assertEqual("acme/tool-rust-blueprint-bcode", data["extraKnownMarketplaces"]["blueprint"]["source"]["repo"])
             self.assertTrue(data["enabledPlugins"]["bcode@blueprint"])
             self.assertEqual("stable", data["extraKnownMarketplaces"]["blueprint"]["source"]["ref"])
             self.assertTrue(data["extraKnownMarketplaces"]["blueprint"]["autoUpdate"])
@@ -142,7 +142,7 @@ class NewServiceTest(unittest.TestCase):
             args = ARGS[: ARGS.index("--org")]
             r = subprocess.run(SCRIPT + [d] + args, capture_output=True, text=True)
             self.assertEqual(0, r.returncode, r.stderr)
-            self.assertIn("uses: ghingtae/blueprint/", (Path(d) / ".github/workflows/arch.yml").read_text())
+            self.assertIn("uses: ghingtae/tool-rust-blueprint-bcode/", (Path(d) / ".github/workflows/arch.yml").read_text())
 
     def test_never_overwrites_an_existing_repo(self):
         with tempfile.TemporaryDirectory() as d:

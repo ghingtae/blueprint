@@ -19,12 +19,14 @@
 | `frontend-react-shop-admin` | shop 제품의 관리자 화면 |
 | `ios-swift-common-memo` | 어느 제품에도 속하지 않는 메모 앱 |
 | `tool-python-common-content-generator` | 여러 곳에서 쓰는 콘텐츠 생성 도구 |
+| `tool-rust-blueprint-bcode` | blueprint 제품의 도구 bcode. 이 책의 원본이 있는 레포 |
+| `frontend-react-blueprint-book` | blueprint 제품의 책을 보여 주는 화면 |
 
 - **제품 자리에는 데이터베이스 이름이 아니라 제품 이름을 씁니다.** 제품의 정보가 쌓이는 곳이 그 데이터베이스라 둘은 대개 같습니다. 데이터베이스를 나누거나 이름을 바꿔도 제품은 그대로라서, 레포 이름을 바꿀 일이 없습니다.
 - 마지막 자리에 `service`, `app`, `server` 처럼 종류를 되풀이하는 말을 붙이지 않습니다.
 - 네 자리를 모두 채웁니다. `backend-node-common` 처럼 이름이 빠지면 무엇을 하는 레포인지 알 수 없습니다.
 - AI 서비스도 다른 서비스가 부르는 서버면 `backend` 입니다.
-- 이미 있는 레포의 이름은 주소와 설치 명령이 함께 바뀌므로 그대로 둡니다. 새 레포부터 이 규칙을 씁니다. 이 책의 레포(`blueprint`)도 플러그인 설치 주소라서 예외입니다.
+- 이미 있는 레포의 이름은 주소와 설치 명령이 함께 바뀌므로 그대로 둡니다. 새 레포부터 이 규칙을 씁니다.
 
 ## 워크플로
 

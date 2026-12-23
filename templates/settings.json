@@ -3,7 +3,7 @@
     "blueprint": {
       "source": {
         "source": "github",
-        "repo": "<조직>/blueprint",
+        "repo": "<조직>/tool-rust-blueprint-bcode",
         "ref": "stable"
       },
       "autoUpdate": true

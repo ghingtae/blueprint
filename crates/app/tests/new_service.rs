@@ -63,7 +63,7 @@ fn a_new_repo_passes_the_structure_check_before_any_code_exists() -> Check {
         files_under(tmp.path())?,
         "권한 파일은 사람이 옵션을 줄 때만 만든다"
     );
-    assert!(fs::read_to_string(tmp.path().join(".github/workflows/arch.yml"))?.contains("uses: acme/blueprint/"));
+    assert!(fs::read_to_string(tmp.path().join(".github/workflows/arch.yml"))?.contains("uses: acme/tool-rust-blueprint-bcode/"));
     let guide = fs::read_to_string(tmp.path().join("CLAUDE.md"))?;
     assert!(guide.contains("`ordering`: 주문"));
     let template = fs::read_to_string(common::repo().join("templates/CLAUDE.md"))?;
@@ -91,7 +91,7 @@ fn writes_claude_settings_only_when_asked() -> Check {
     assert_eq!(Some(0), output.status.code(), "{}", stderr(&output));
     let data: serde_json::Value = serde_json::from_str(&fs::read_to_string(tmp.path().join(".claude/settings.json"))?)?;
     assert_eq!(
-        Some("acme/blueprint"),
+        Some("acme/tool-rust-blueprint-bcode"),
         data.pointer("/extraKnownMarketplaces/blueprint/source/repo")
             .and_then(|v| v.as_str())
     );
@@ -233,7 +233,7 @@ fn the_github_org_defaults_to_the_public_home_of_blueprint() -> Check {
     let output = new_service(tmp.path(), &args)?;
     assert_eq!(Some(0), output.status.code(), "{}", stderr(&output));
     let workflow = fs::read_to_string(tmp.path().join(".github/workflows/arch.yml"))?;
-    assert!(workflow.contains("uses: ghingtae/blueprint/"), "{workflow}");
+    assert!(workflow.contains("uses: ghingtae/tool-rust-blueprint-bcode/"), "{workflow}");
     Ok(())
 }
 
