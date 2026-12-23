@@ -17,7 +17,7 @@ pub fn check() {
         panic!("{} 에서 위로 올라가며 {CONFIG} 를 찾지 못했다", package.display());
     };
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("build.rs 에서 부른다"));
-    watch(repo, &out);
+    watch(repo, &out, &Config::read(repo));
     let bcode = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../bin")
         .join(if cfg!(windows) { "bcode.exe" } else { "bcode" });
@@ -35,19 +35,52 @@ pub fn check() {
 
 /// 다른 crate 의 파일이 바뀌어도 다시 검사하게 한다. cargo 는 적힌 폴더의 안까지 본다.
 /// 빌드가 스스로 쓰는 폴더를 넣으면 바뀐 것이 없어도 빌드할 때마다 다시 돈다. 그래서 그 폴더에 닿을 때까지만 한 단계씩 내려간다.
-fn watch(dir: &Path, out: &Path) {
+fn watch(dir: &Path, out: &Path, config: &Config) {
+    // 내려간 단계에 나중에 생긴 폴더는 cargo 가 알지 못한다. 거기가 검사하는 자리면 빌드할 때마다 검사한다.
+    if config.may_check(dir) {
+        // 없는 파일을 적으면 cargo 는 늘 바뀐 것으로 본다.
+        println!("cargo:rerun-if-changed={}", out.join("always").display());
+        return;
+    }
     let entries = fs::read_dir(dir).unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", dir.display()));
     for entry in entries {
         let path = entry.unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", dir.display())).path();
         let hidden = path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.'));
-        // cargo 는 빌드 폴더에 이 표시를 둔다. 이름은 target 이 아닐 수 있다.
-        if hidden || path.ends_with("node_modules") || path.join("CACHEDIR.TAG").is_file() {
+        if hidden || path.ends_with("node_modules") || is_build_dir(&path) {
             continue;
         }
         if out.starts_with(&path) {
-            watch(&path, out);
+            watch(&path, out, config);
         } else {
             println!("cargo:rerun-if-changed={}", path.display());
         }
+    }
+}
+
+/// cargo 의 빌드 폴더인가. 이름은 target 이 아닐 수 있다.
+/// cargo 는 폴더를 스스로 만들 때만 CACHEDIR.TAG 를 둔다. 미리 만들어 둔 폴더는 그 안의 잠금 파일로 안다.
+fn is_build_dir(path: &Path) -> bool {
+    path.join("CACHEDIR.TAG").is_file()
+        || fs::read_dir(path).is_ok_and(|entries| entries.flatten().any(|entry| entry.path().join(".cargo-lock").is_file()))
+}
+
+struct Config {
+    repo: PathBuf,
+    text: String,
+}
+
+impl Config {
+    fn read(repo: &Path) -> Self {
+        let file = repo.join(CONFIG);
+        let text = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", file.display()));
+        Self { repo: repo.into(), text }
+    }
+
+    /// `dir` 이 설정에 적힌 어느 경로와 같거나 그 안인가. 설정의 뜻은 bcode 만 안다.
+    /// 여기서는 따옴표로 나뉜 조각을 모두 경로로 본다. 아닌 것을 맞다고 하면 검사를 더 할 뿐이다.
+    fn may_check(&self, dir: &Path) -> bool {
+        self.text
+            .split(['"', '\''])
+            .any(|piece| !piece.is_empty() && dir.starts_with(self.repo.join(piece)))
     }
 }

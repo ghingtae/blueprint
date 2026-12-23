@@ -62,23 +62,43 @@ class BuildLibraries(unittest.TestCase):
 
     def test_a_cargo_build_stops_until_the_violation_is_gone(self):
         """cargo workspace 가 레포의 하위 폴더에 있어도, 빌드 폴더의 이름이 달라도 같다."""
-        for base, target in ((".", "target"), ("backend", "target"), ("backend", "out/build")):
-            with self.subTest(base=base, target=target):
+        for base, target, made in ((".", "target", False), (".", "target", True), ("backend", "target", False), ("backend", "out/build", True)):
+            with self.subTest(base=base, target=target, made=made):
                 shutil.rmtree(self.repo, ignore_errors=True)
-                self.check_cargo(base, target)
+                self.check_cargo(base, target, made)
 
-    def check_cargo(self, base, target):
+    def test_a_new_folder_next_to_the_build_folder_is_checked(self):
+        """검사하는 폴더 안에 빌드 폴더가 있으면 cargo 는 그 옆에 새로 생긴 폴더를 알지 못한다."""
+        for path in ('"backend"', "'./backend'"):
+            with self.subTest(path=path):
+                shutil.rmtree(self.repo, ignore_errors=True)
+                self.write("archcheck.toml", (CONFIG % "rust").replace('"src"', path))
+                self.service("backend/")
+                cargo = lambda: subprocess.run(["cargo", "build", "--offline"], cwd=self.repo / "backend", capture_output=True, text=True)
+                r = cargo()
+                self.assertEqual(0, r.returncode, r.stderr)
+                self.write("backend/billing/domain/src/lib.rs", "")
+                self.assertIn("[A02]", cargo().stderr)
+                shutil.rmtree(self.repo / "backend/billing")
+                self.assertEqual(0, cargo().returncode)
+
+    def service(self, base, app="app"):
+        self.write(f"{base}Cargo.toml", f'[workspace]\nresolver = "3"\nmembers = ["{app}"]\n')
+        self.write(f"{base}{app}/Cargo.toml", '[package]\nname = "order-api"\nversion = "0.1.0"\nedition = "2024"\n'
+                   f"[build-dependencies]\nbcode-build = {{ path = {json.dumps(str(HARNESS / 'libraries/rust'))} }}\n")
+        self.write(f"{base}{app}/build.rs", "fn main() { bcode_build::check(); }\n")
+        self.write(f"{base}{app}/src/main.rs", "fn main() {}\n")
+
+    def check_cargo(self, base, target, made):
         repo = self.repo
         self.write("archcheck.toml", (CONFIG % "rust").replace('"src"', json.dumps(f"{base}/src".removeprefix("./"))))
         self.repo = repo / base
         self.addCleanup(setattr, self, "repo", repo)
+        if made:
+            (self.repo / target).mkdir(parents=True)
         env = os.environ | {"CARGO_TARGET_DIR": str(self.repo / target)}
         cargo = lambda: subprocess.run(["cargo", "build", "--offline"], cwd=self.repo, env=env, capture_output=True, text=True)
-        self.write("Cargo.toml", '[workspace]\nresolver = "3"\nmembers = ["src/app"]\n')
-        self.write("src/app/Cargo.toml", '[package]\nname = "order-api"\nversion = "0.1.0"\nedition = "2024"\n'
-                   f"[build-dependencies]\nbcode-build = {{ path = {json.dumps(str(HARNESS / 'libraries/rust'))} }}\n")
-        self.write("src/app/build.rs", "fn main() { bcode_build::check(); }\n")
-        self.write("src/app/src/main.rs", "fn main() {}\n")
+        self.service("", "src/app")
         r = cargo()
         self.assertEqual(0, r.returncode, r.stderr)
         # 이 crate 밖의 파일이라 cargo 가 스스로는 다시 보지 않는다.

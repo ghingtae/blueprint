@@ -73,7 +73,9 @@ import { bcode } from "bcode/vite";
 export default defineConfig({ plugins: [bcode(), react()] });
 ```
 
-Rust 는 실행 파일을 만드는 `app` crate 에 넣습니다. 다른 crate 만 따로 빌드하면(`cargo build -p ordering-domain`) 검사하지 않습니다.
+`vite build` 에서만 검사합니다. 개발 서버(`vite dev`)와 테스트는 검사하지 않습니다.
+
+Rust 는 실행 파일을 만드는 `app` crate 에 넣습니다. 다른 crate 만 따로 빌드하면(`cargo build -p ordering-domain`) 검사하지 않습니다. 검사하는 폴더 안에 빌드 폴더(`target`)가 있으면 바뀐 것이 없어도 빌드할 때마다 `app` 을 다시 컴파일합니다. `cargo vendor` 로 받은 의존성에는 검사기가 들어 있지 않아 빌드가 실패합니다.
 
 ```toml title="Cargo.toml"
 [build-dependencies]
