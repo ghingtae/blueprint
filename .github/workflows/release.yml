@@ -1,7 +1,6 @@
-# 초안이다. 한 번도 돌리지 않았다(설계 Design/bcode-rust.md 8절, 11절의 3단계에서 시험판 태그로 확인한다).
-# 소스 태그 src-v* 의 커밋에서만 빌드한다. 리뷰가 끝난 main 의 커밋에 사람이 그 태그를 붙인다.
-# 아직 없는 것: launcher/bcode.sh(선택 스크립트), launcher/windows-selector(32비트 x86 선택기 crate), scripts/verify_release.sh.
-# 셋 다 3단계에서 만든다. 없으면 아래 "3단계 준비물" 단계가 이유를 쓰고 실패한다. 반쯤 된 배포를 내지 않는다.
+# 소스 태그 src-v<버전> 의 커밋에서 실행 파일을 빌드해 배포 태그 v<버전> 을 낸다(설계 Design/bcode-rust.md 8절).
+# 리뷰가 끝난 main 의 커밋에 사람이 소스 태그를 붙이는 것이 배포의 시작이다. stable 은 옮기지 않는다. 시험판을 확인한 뒤 사람이 옮긴다(Docs/contributing.md).
+# 배포에 쓰는 파일을 바꾼 PR 에서는 빌드와 장비별 실행 시험까지만 돈다. 아무것도 공개하지 않는다.
 #
 # 공개하는 순서(설계 8.4절). 받은 실행 파일을 빌드 작업이 남긴 해시와 대조한다 → 출처 증명을 만든다 → 배포 트리를 러너 안에서 커밋으로 만든다
 # → verify_release.sh --local 이 그 커밋과 bin/ 을 소스 태그와 대조한다 → 통과한 뒤에만 배포 태그를 밀고 Release 를 초안으로 만들어 채운 뒤 공개한다
@@ -13,6 +12,8 @@ name: release
 on:
   push:
     tags: ["src-v*"]
+  pull_request:
+    paths: [".github/workflows/release.yml", "launcher/**", "scripts/verify_release.sh", "Cargo.lock", "rust-toolchain.toml"]
 
 permissions:
   contents: read
@@ -28,22 +29,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: 3단계 준비물이 있는가
+      - name: 태그와 적힌 버전이 같은가
+        if: github.event_name == 'push'
         run: |
-          missing=""
-          for path in launcher/bcode.sh launcher/windows-selector/Cargo.toml scripts/verify_release.sh; do
-            [ -e "$path" ] || missing="$missing $path"
-          done
-          if [ -n "$missing" ]; then
-            echo "배포에 필요한 파일이 없다:$missing" >&2
-            exit 1
-          fi
+          version="${GITHUB_REF_NAME#src-v}"
+          plugin="$(jq --raw-output .version .claude-plugin/plugin.json)"
+          crate="$(grep --max-count=1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          echo "태그 $version, plugin.json $plugin, Cargo.toml $crate"
+          [ "$version" = "$plugin" ] && [ "$version" = "$crate" ]
       - name: 태그가 main 에 든 커밋인가
+        if: github.event_name == 'push'
         run: |
           git fetch --quiet origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       # 같은 버전을 두 번 내지 않는다. 빌드와 증명을 만든 뒤에 태그가 겹쳐 실패하면 반쯤 된 배포가 남는다.
       - name: 이 버전의 배포 태그가 아직 없는가
+        if: github.event_name == 'push'
         run: |
           version="${GITHUB_REF_NAME#src-}"
           # git ls-remote --exit-code 는 맞는 태그가 없으면 2, 조회 자체가 실패하면(통신, 인증) 다른 값으로 끝난다.
@@ -161,14 +162,48 @@ jobs:
           [ -n "$FIRST" ]
           echo "$FIRST  target/${{ matrix.target }}/release/bcode" | sha256sum --check --strict
 
+  # 배포할 bin/ 을 그대로 놓고 장비마다 실행한다. 훅이 부르는 방식(셸 없이, 확장자 없는 경로)으로 부른다.
+  smoke:
+    needs: [build, selector]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest }
+          - { os: ubuntu-latest }
+          - { os: ubuntu-24.04-arm }
+          - { os: windows-latest }
+          - { os: windows-11-arm }
+          - { os: ubuntu-latest, container: "node:22-alpine" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: bin
+          merge-multiple: true
+      - name: 배포와 같은 bin/ 을 만든다
+        run: |
+          cp launcher/bcode.sh bin/bcode
+          chmod +x bin/*
+      - name: 훅이 부르는 방식으로 실행한다
+        env:
+          IMAGE: ${{ matrix.container }}
+        run: |
+          if [ -n "$IMAGE" ]; then
+            docker run --rm --volume "$PWD:/work" --workdir /work "$IMAGE" node launcher/smoke.mjs
+          else
+            node launcher/smoke.mjs
+          fi
+
   publish:
-    needs: [build, selector, reproduce]
+    if: github.event_name == 'push'
+    needs: [build, selector, reproduce, smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
       attestations: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -212,7 +247,7 @@ jobs:
         with:
           subject-path: bin/*
       # SHA256SUMS 는 Release 에만 올린다. 배포 트리에 넣으면 bin/ 밖에 소스 태그에 없는 파일이 생긴다(설계 8.4절).
-      - name: 배포 트리를 부모 없는 커밋으로 만든다(아직 올리지 않는다)
+      - name: 배포 트리를 stable 을 잇는 커밋으로 만든다(아직 올리지 않는다)
         run: |
           version="${GITHUB_REF_NAME#src-}"
           (cd bin && sha256sum * > "$RUNNER_TEMP/SHA256SUMS")
@@ -230,11 +265,14 @@ jobs:
           # 커밋의 날짜는 소스 커밋의 것으로 고정한다. publish 를 다시 돌려도 같은 산출물에서 같은 커밋이 나와, 이미 민 태그와 부딪히지 않는다.
           when="$(git show --no-patch --format=%cI "$GITHUB_SHA")"
           export GIT_AUTHOR_DATE="$when" GIT_COMMITTER_DATE="$when"
-          git checkout --orphan "release-$version"
+          # 부모는 지금의 stable 이다. 그래야 사람이 stable 을 이 커밋으로 앞으로만 옮길 수 있다.
+          git fetch --quiet --depth=1 origin refs/heads/stable
+          parent="$(git rev-parse FETCH_HEAD)"
           git add --force bin
-          git add --all
-          git commit --quiet --message "bcode $version (소스 $GITHUB_REF_NAME, $GITHUB_SHA)"
-          git tag "$version"
+          git add .claude-plugin/marketplace.json
+          tree="$(git write-tree)"
+          commit="$(git commit-tree "$tree" -p "$parent" -m "bcode $version (소스 $GITHUB_REF_NAME, $GITHUB_SHA)")"
+          git tag "$version" "$commit"
       - name: 올리기 전에 배포 트리와 리뷰한 소스의 대응을 확인한다
         env:
           GH_TOKEN: ${{ github.token }}
@@ -335,5 +373,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/verify_release.sh "${GITHUB_REF_NAME#src-}"
-      # main 의 marketplace.json 이 새 배포 태그와 커밋을 가리키게 하는 PR 은 사람이 verify_release.sh 를 다시 돌려 본 뒤 병합한다(설계 8.4절).
-      # 그 PR 을 여는 단계는 3단계에서 더한다.
