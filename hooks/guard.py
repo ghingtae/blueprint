@@ -70,51 +70,91 @@ EDITORS = {"sed", "perl", "ruby"}
 SCRIPT_WRITES = ("write", '"w"', "'w'")
 # 읽기만 한다고 아는 명령. 이 조각의 낱말은 리다이렉트만 본다. 모르는 명령은 쓴다고 의심한다.
 READERS = {"cat", "head", "tail", "less", "grep", "egrep", "rg", "wc", "diff", "ls", "stat", "file", "jq", "echo", "printf", "gh"}
-GIT_READERS = {"add", "commit", "log", "diff", "show", "status", "grep", "blame", "push"}
-SPACE = re.compile(r"[ \t\n\r\f\v]+")
+GIT_READERS = {"add", "commit", "log", "diff", "show", "status", "grep", "blame", "push", "tag"}
+SPACES = " \t\n\r\f\v"
+
+
+def words_of(part: str) -> list:
+    return [w for w in (w.strip("\"'()`{}") for w in re.split(f"[{SPACES}]+", part)) if w]
 
 
 def only_reads(words: list) -> bool:
-    called = [w for w in words if "=" not in w][:2]
+    called = [w for w in words if "=" not in w and not w.startswith("-")][:2]
     name = called[0].rsplit("/", 1)[-1] if called else ""
     return name in READERS or (name == "git" and called[1:] != [] and called[1] in GIT_READERS)
 
 
 def heredoc_end(words: list) -> str | None:
-    """`<<'EOF'` 의 EOF. 읽기만 하는 명령에 딸린 글(커밋 메시지 같은 것)은 명령이 아니다."""
+    """`<<'EOF'` 의 EOF. `<<<` 는 heredoc 이 아니다."""
     for i in range(2, len(words)):
-        if words[i - 2 : i] == ["<", "<"]:
-            return words[i].lstrip("-").strip("\"'")
+        if words[i - 2 : i] == ["<", "<"] and words[i] != "<" and words[i - 3 : i - 2] != ["<"]:
+            return re.sub(r"[\"'\\]", "", words[i].lstrip("-"))
     return None
 
 
+def split_line(line: str, later: list, quote: str | None) -> tuple:
+    """줄을 `;`, `&`, `|` 에서 자른다. 조각마다 따옴표 안에서 시작했는지 함께 낸다. 끝내 닫히지 않는 따옴표는 글자로 본다."""
+    pieces, start, began = [], 0, quote is not None
+    escaped, before = False, " "
+    for i, c in enumerate(line):
+        if escaped:
+            escaped = False
+        elif c == "\\" and quote != "'":
+            escaped = True
+        elif c == quote:
+            quote = None
+        elif quote is None and c == "#" and before in SPACES:
+            break
+        elif quote is None and c in "\"'" and (c in line[i + 1 :] or any(c in other for other in later)):
+            quote = c
+        if c in ";&|":
+            pieces.append((line[start:i], began))
+            start, began = i + 1, quote is not None
+        before = c
+    pieces.append((line[start:], began))
+    return pieces, quote
+
+
+def parts_of(command: str) -> list:
+    """명령을 조각으로 나누고, 조각마다 읽기만 하는지 낸다. 따옴표와 heredoc 안의 글은 그것을 연 명령을 따른다."""
+    text = command.replace("\\\n", " ").replace(">|", ">").replace(">&", ">").replace(">", " > ").replace("<", " < ")
+    lines = text.split("\n")
+    out, quote, reads, n = [], None, False, 0
+    while n < len(lines):
+        pieces, quote = split_line(lines[n], lines[n + 1 :], quote)
+        n += 1
+        end, body_reads = None, True
+        for part, began in pieces:
+            words = words_of(part)
+            reads = reads if began else only_reads(words)
+            out.append((part, reads))
+            end = end or heredoc_end(words)
+            body_reads = body_reads and (reads or end is None)
+        closing = next((k for k in range(n, len(lines)) if lines[k].strip(SPACES) == end), None) if end else None
+        if closing is not None:
+            if not body_reads:
+                out += [(part, False) for line in lines[n:closing] for part in re.split("[;&|]", line)]
+            n = closing + 1
+    return out
+
+
 def locked_words(command: str, rules: dict) -> list:
-    found, suspects = [], []
-    until = None
-    spaced = command.replace(">|", ">").replace(">&", ">").replace(">", " > ").replace("<", " < ")
-    for line in spaced.split("\n"):
-        if until is not None:
-            if line.strip() == until:
-                until = None
-            continue
-        for part in re.split(r"[;&|]", line):
-            words = [w for w in (w.strip("\"'()`{}") for w in SPACE.split(part)) if w]
-            reads = only_reads(words)
-            if reads:
-                until = until or heredoc_end(words)
-            else:
-                suspects.append(part)
-            names = set() if reads else {w.rsplit("/", 1)[-1].lower() for w in words}
-            in_place = any(w.startswith("--in-place") or (w.startswith("-") and not w.startswith("--") and "i" in w) for w in words)
-            writes_all = bool(names & WRITERS) or (bool(names & EDITORS) and in_place)
-            writes_last = bool(names & COPIERS)
-            for i, w in enumerate(words):
-                before = words[i - 1] if i else ""
-                written = before == ">" or (before != "<" and (writes_all or (writes_last and i + 1 == len(words))))
-                if written and locked(w, rules):
-                    found.append(w)
+    found = []
+    parts = parts_of(command)
+    for part, reads in parts:
+        words = words_of(part)
+        names = set() if reads else {w.rsplit("/", 1)[-1].lower() for w in words}
+        in_place = any(w.startswith("--in-place") or (w.startswith("-") and not w.startswith("--") and "i" in w) for w in words)
+        writes_all = bool(names & WRITERS) or (bool(names & EDITORS) and in_place)
+        writes_last = bool(names & COPIERS)
+        for i, w in enumerate(words):
+            before = words[i - 1] if i else ""
+            written = before == ">" or (before != "<" and (writes_all or (writes_last and i + 1 == len(words))))
+            if written and locked(w, rules):
+                found.append(w)
+    suspects = [part for part, reads in parts if not reads]
     if any(mark in part for part in suspects for mark in SCRIPT_WRITES):
-        found += [w for part in suspects for w in re.split(r"[ \t\n\r\f\v\"'()`,>]", part) if locked(w, rules)]
+        found += [w for part in suspects for w in re.split(f"[{SPACES}\"'()`,>]", part) if locked(w, rules)]
     return [ac.Violation("A13", w, 0, "셸 명령이 구조를 지키는 설정 파일을 고친다") for w in dict.fromkeys(found)]
 
 
