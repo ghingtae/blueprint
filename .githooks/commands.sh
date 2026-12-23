@@ -16,6 +16,8 @@ together() {
 }
 
 lint() {
+  # 설치된 bcode 가 아니라 고치고 있는 검사기로 자기 자신을 본다.
+  python3 archcheck/archcheck.py
   cargo fmt --check
   cargo clippy --workspace --all-targets --locked -- -D warnings
 }
