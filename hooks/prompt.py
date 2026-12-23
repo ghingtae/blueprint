@@ -12,10 +12,13 @@ MODE_FIRST = "이 메시지가 코드, 설정, 문서를 만들거나 고치는 
 def main() -> int:
     cwd = Path(read_event().get("cwd") or ".")
     try:
-        config = ac.find_config(ac.on_disk(cwd))
-    except (OSError, RuntimeError, ValueError):
-        # 폴더를 읽지 못하는 문제는 세션을 열 때의 훅이 알린다. Python 3.13 까지는 순환 링크나 너무 긴 경로에서 예외가 난다.
-        return 0
+        # 폴더를 읽을 수 있는지 먼저 본다. find_config 는 Python 버전에 따라 예외를 내거나 없는 것으로 친다.
+        (cwd / ac.CONFIG_NAME).stat()
+    except (FileNotFoundError, NotADirectoryError):
+        pass  # 여기에 없을 뿐이다. 위 폴더에서 찾는다
+    except (OSError, ValueError):
+        return 0  # 읽지 못하는 문제는 세션을 열 때의 훅이 알린다
+    config = ac.find_config(ac.on_disk(cwd))
     if config is not None:
         context = {"hookEventName": "UserPromptSubmit", "additionalContext": MODE_FIRST}
         print(json.dumps({"hookSpecificOutput": context}, ensure_ascii=False, separators=(",", ":")))
