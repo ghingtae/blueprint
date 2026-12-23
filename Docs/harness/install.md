@@ -1,6 +1,6 @@
 # bcode 설치와 사용
 
-bcode 는 blueprint 의 구조를 AI가 지키게 하는 Claude Code 플러그인입니다. 이름은 bluecode 를 줄인 것입니다. 구조 검사기, 훅, 스킬, 에이전트가 한 묶음으로 들어 있습니다. 레포 이름은 `tool-rust-blueprint-bcode`, 마켓플레이스 이름은 `blueprint`, 플러그인 이름은 `bcode` 입니다. 레포의 예전 이름은 `blueprint` 입니다. 예전 주소로 설치했다면 아래 등록 명령으로 새 주소를 다시 등록하고, `arch.yml` 의 `uses:` 와 `harness_repo` 도 새 주소로 고칩니다.
+bcode 는 blueprint 의 구조를 AI가 지키게 하는 Claude Code 플러그인입니다. 이름은 bluecode 를 줄인 것입니다. 구조 검사기, 훅, 스킬, 에이전트가 한 묶음으로 들어 있습니다. 레포 이름은 `tool-rust-blueprint-bcode`, 마켓플레이스 이름은 `blueprint`, 플러그인 이름은 `bcode` 입니다. 레포의 예전 이름은 `blueprint` 이고, 예전 주소로 설치했다면 아래 "예전 주소로 등록한 컴퓨터"를 봅니다.
 
 ## 전제
 
@@ -153,6 +153,13 @@ claude plugin update bcode@blueprint
     ```
 
 5. `/plugin` 의 **Marketplaces** 탭에서 `blueprint` 의 자동 업데이트를 켭니다.
+
+**예전 주소로 등록한 컴퓨터.** v0.2.6 까지는 레포 이름이 `blueprint` 였습니다. 예전 주소로 등록했어도 GitHub 이 새 주소로 이어 주므로 업데이트는 계속 됩니다. 새 주소로 옮기려면 바로 위의 3번과 4번을 합니다. 지우지 않고 새 주소를 더하면 등록된 주소와 다르다는 오류로 끝납니다.
+
+서비스 레포에서는 두 파일을 고칩니다.
+
+- `.github/workflows/arch.yml` 의 `uses:` 와 `harness_repo`, 두 곳의 버전. GitHub Actions 는 이름이 바뀐 레포를 이어 준다고 보장하지 않으므로 먼저 고칩니다.
+- `.claude/settings.json` 의 `repo`. 보호 파일이라 사람이 고칩니다.
 
 **새 버전 알림.** 새 버전이 있는데 옛 버전을 쓰고 있으면 세션을 시작할 때 한 줄로 알려 줍니다. 하루에 한 번 뒤에서 GitHub 의 공개 파일을 확인하고 다음 세션에서 알리므로, 세션 시작이 늦어지지 않습니다. 보내는 정보는 없습니다. 환경 변수 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` 을 켜면 확인하지 않습니다.
 
