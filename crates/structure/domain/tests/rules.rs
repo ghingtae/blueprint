@@ -24,10 +24,14 @@ fn strings(parts: &[&str]) -> Vec<String> {
 
 /// `from` 파일에서 `raw` 를 import 했을 때 나오는 규칙 번호들.
 fn rules(declared: &Declared, root: &RootLang, shape: RootShape, from: &str, raw: RawImport) -> Vec<RuleId> {
+    judged(declared, root, "src", shape, from, raw)
+}
+
+fn judged(declared: &Declared, root: &RootLang, root_path: &str, shape: RootShape, from: &str, raw: RawImport) -> Vec<RuleId> {
     let scope = Scope {
         declared,
         root,
-        root_path: "src",
+        root_path,
         shape,
         kotlin_prefixes: &[strings(&["com", "team", "shop"])],
     };
@@ -201,7 +205,7 @@ fn a_typescript_specifier_is_relative_aliased_or_a_package() {
         ],
     };
     let mut d = declared(&["ordering", "payment"]);
-    for path in ["src", "./packages/kit/"] {
+    for path in ["src", "./packages/kit/", "web/src"] {
         d.roots.push(RootDecl {
             path: path.to_owned(),
             lang: root.clone(),
@@ -226,7 +230,25 @@ fn a_typescript_specifier_is_relative_aliased_or_a_package() {
     ] {
         assert_eq!([RuleId::A01], check("ordering/domain/a.ts", outside).as_slice(), "{outside}");
     }
-    for data in ["../../../data/rate.json", "/content/rules.TOML?raw", "@/../styles/base.css#x"] {
+    let mut whole = declared(&["ordering"]);
+    whole.roots.push(RootDecl {
+        path: ".".to_owned(),
+        lang: root.clone(),
+    });
+    let in_whole = |text: &str| judged(&whole, &root, ".", RootShape::default(), "ordering/domain/a.ts", spec(text));
+    assert_eq!([RuleId::A01], in_whole("../../../sibling/x").as_slice());
+    assert_eq!([RuleId::A01], in_whole("/../sibling/x").as_slice());
+    assert_eq!([RuleId::A03], in_whole("/ordering/application/x").as_slice());
+    let in_web = |text: &str| judged(&d, &root, "web/src", RootShape::default(), "ordering/domain/a.ts", spec(text));
+    assert!(in_web("/src/ordering/domain/o").is_empty(), "번들러의 프로젝트 폴더는 web 이다");
+    assert_eq!([RuleId::A03], in_web("/src/ordering/application/o").as_slice());
+    assert_eq!([RuleId::A01], in_web("/lib/rate").as_slice());
+    for data in [
+        "../../../data/rate.json",
+        "/content/rules.TOML?raw",
+        "../../../a/beep.wav",
+        "@/../styles/base.css#x",
+    ] {
         assert!(check("ordering/domain/a.ts", data).is_empty(), "{data}");
     }
     for back_inside in [

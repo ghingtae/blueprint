@@ -49,7 +49,9 @@ def check_path(path, tool, rules) -> list:
 
 
 def locked(rel: str, rules: dict) -> bool:
-    return any(ac.glob_match(rel, p) for p in rules["locked"]["paths"])
+    """macOS 와 Windows 의 볼륨은 대소문자를 구분하지 않으므로 접어서도 견준다."""
+    name = rel.rstrip("/")
+    return any(ac.glob_match(name, p) or ac.glob_match(name.lower(), p.lower()) for p in rules["locked"]["paths"])
 
 
 def locked_file(path, tool, rules) -> list:
@@ -66,22 +68,49 @@ WRITERS = {"tee", "rm", "mv", "truncate", "set-content", "add-content", "out-fil
 COPIERS = {"cp", "ln", "copy-item"}
 EDITORS = {"sed", "perl", "ruby"}
 SCRIPT_WRITES = ("write", '"w"', "'w'")
+INTERPRETERS = ("python", "node", "ruby", "perl", "php", "deno", "bun", "pwsh", "powershell")
+# 뒤에 오는 낱말이 명령인 것.
+PREFIXES = {"git", "sudo", "xargs", "command", "env", "then", "do", "else", "exec", "time", "nohup", "sh", "bash", "zsh", "pwsh", "powershell"}
+SPACE = re.compile(r"[ \t\n\r\f\v]+")
+
+
+def commands_of(words: list) -> set:
+    """이 조각이 부르는 명령들. `sudo rm` 은 둘 다다. 인자와 커밋 메시지에 적힌 이름은 넣지 않는다."""
+    out = set()
+    for w in words:
+        if w.startswith("-") or "=" in w:
+            continue
+        name = w.rsplit("/", 1)[-1].lower()
+        out.add(name)
+        if name not in PREFIXES:
+            break
+    return out
 
 
 def locked_words(command: str, rules: dict) -> list:
     found = []
-    for part in re.split(r"[;&|\n]", command.replace(">", " > ")):
-        words = [w for w in (w.strip("\"'()`{}") for w in part.split()) if w]
-        names = {w.rsplit("/", 1)[-1].lower() for w in words}
+    runs_script = False
+    spaced = command.replace(">|", ">").replace(">&", ">").replace(">", " > ").replace("<", " < ")
+    for part in re.split(r"[;&|\n]", spaced):
+        words = [w for w in (w.strip("\"'()`{}") for w in SPACE.split(part)) if w]
+        names = commands_of(words)
+        runs_script = runs_script or any(n.startswith(INTERPRETERS) for n in names)
         in_place = any(w.startswith("--in-place") or (w.startswith("-") and not w.startswith("--") and "i" in w) for w in words)
         writes_all = bool(names & WRITERS) or (bool(names & EDITORS) and in_place)
         writes_last = bool(names & COPIERS)
         for i, w in enumerate(words):
-            if (writes_all or (i and words[i - 1] == ">") or (writes_last and i + 1 == len(words))) and locked(w, rules):
+            before = words[i - 1] if i else ""
+            written = before == ">" or (before != "<" and (writes_all or (writes_last and i + 1 == len(words))))
+            if written and locked(w, rules):
                 found.append(w)
-    if any(mark in command for mark in SCRIPT_WRITES):
-        found += [w for w in re.split(r"[\s\"'()`,;>]", command) if locked(w, rules)]
+    if runs_script and any(mark in command for mark in SCRIPT_WRITES):
+        found += [w for w in re.split(r"[ \t\n\r\f\v\"'()`,;>]", command) if locked(w, rules)]
     return [ac.Violation("A13", w, 0, "셸 명령이 구조를 지키는 설정 파일을 고친다") for w in dict.fromkeys(found)]
+
+
+def governed(cwd: Path, name: str) -> bool:
+    """명령을 부른 폴더나 명령이 가리키는 파일이 archcheck.toml 이 있는 레포에 드는가."""
+    return any(ac.find_config(ac.on_disk(d)) is not None for d in (cwd, (cwd / name).parent))
 
 
 def ask(hits: list, rules: dict) -> None:
@@ -102,8 +131,9 @@ def main() -> int:
             if protected(token, rules):
                 hits.append(ac.Violation("A10", token, 0, "셸 명령이 보호된 파일을 다룬다"))
         asks = locked_words(command, rules)
-        if asks and ac.find_config(ac.on_disk(Path(event.get("cwd") or "."))) is None:
-            asks = []
+        if asks:
+            cwd = Path(event.get("cwd") or ".")
+            asks = [v for v in asks if governed(cwd, v.file)]
     else:
         for path in target_paths(event):
             hits += check_path(path, event.get("tool_name"), rules)

@@ -7,7 +7,7 @@ use core_types::{ContextName, Segments};
 use crate::config::{PythonMinor, RootLang};
 
 /// TypeScript 루트에서 검사하는 파일의 확장자. 어떤 문법으로 읽을지는 TypeScript 컴파일러가 파일 이름으로 정한다.
-const SCRIPT_EXTENSIONS: [&str; 8] = ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"];
+pub(crate) const SCRIPT_EXTENSIONS: [&str; 8] = ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"];
 
 /// 구문 해석기에 넘기는 "이 글을 어떤 문법으로 읽는가". 언어만으로는 모자라다.
 /// 같은 글이라도 `python = "3.10"` 과 `"3.12"` 에서 판정이 다르다.

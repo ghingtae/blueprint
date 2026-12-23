@@ -83,9 +83,15 @@ class LockedConfigTest(unittest.TestCase):
                 self.assert_asks(hook("PreToolUse", "Edit", FX / "clean" / name))
 
     def test_shell_writes_ask(self):
-        for command in ("echo x > archcheck.toml", "sed -i '' s/a/b/ archcheck.toml", "rm archcheck.toml", "python3 -c \"open('archcheck.toml', 'w')\""):
+        for command in ("echo x > archcheck.toml", "sed -i '' s/a/b/ archcheck.toml", "rm archcheck.toml", "rm -rf .github", "echo x > ARCHCHECK.TOML", "echo x >| archcheck.toml", "python3 -c \"open('archcheck.toml', 'w')\""):
             with self.subTest(command=command):
                 self.assert_asks(self.shell(command))
+
+    def test_a_shell_outside_the_repo_asks_about_a_file_inside_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assert_asks(self.shell(f"echo x > {FX / 'clean/archcheck.toml'}", cwd=d))
+            shutil.copytree(FX / "clean", Path(d) / "clean")
+            self.assert_asks(self.shell("rm clean/package.json", cwd=d))
 
     def test_reading_and_other_repos_do_not_ask(self):
         with tempfile.TemporaryDirectory() as d:
@@ -95,6 +101,9 @@ class LockedConfigTest(unittest.TestCase):
                 self.shell("sed -n 1,5p archcheck.toml"),
                 hook("PreToolUse", "Write", Path(d) / "package.json", cwd=d),
                 self.shell("rm package.json", cwd=d),
+                self.shell("grep -n rm package.json"),
+                self.shell("tee /tmp/x < package.json"),
+                self.shell('git add package.json && git commit -m "rewrite config"'),
             ):
                 self.assertEqual((0, ""), (r.returncode, r.stdout), r.stderr)
 

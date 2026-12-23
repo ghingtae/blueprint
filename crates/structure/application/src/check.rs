@@ -7,8 +7,8 @@ use std::ffi::OsStr;
 use core_platform::{DiskDir, DiskFile, FsError, LinkEnd, Presence, RawPath, ReadError, read_text};
 use core_types::{ReportPath, RuleId, Segments, Violation};
 use structure_domain::{
-    ConfigError, Import, Place, RootLang, Scope, SourceFacts, SourceFile, SourceKind, Unparseable, classify, judge, kotlin_prefix,
-    locate_file, locate_target, resolve, rust_crate_dir, skipped,
+    ConfigError, Import, Place, RootLang, Scope, SourceFacts, SourceFile, SourceKind, Unparseable, classify, code_behind, judge,
+    kotlin_prefix, locate_file, locate_target, resolve, rust_crate_dir, skipped,
 };
 
 use crate::port::{ConfigPort, ManifestPort, ScriptPort, ScriptToolError, SyntaxPort};
@@ -326,8 +326,25 @@ impl<'c, 'p> Run<'c, 'p> {
         self.judge(&place, imports, &shown, &scope);
     }
 
-    fn judge(&mut self, place: &Place, imports: Vec<Import>, shown: &ReportPath, scope: &Scope<'_>) {
+    fn judge(&mut self, place: &Place, mut imports: Vec<Import>, shown: &ReportPath, scope: &Scope<'_>) {
+        for import in &mut imports {
+            if let Import::Outside { paths, code, .. } = import {
+                *code = *code || paths.iter().any(|path| self.hides_code(path));
+            }
+        }
         self.report.violations.extend(judge(place, &imports, shown, scope));
+    }
+
+    /// 자료 이름으로 가리킨 경로가 실제로는 코드로 풀리는가.
+    fn hides_code(&mut self, path: &str) -> bool {
+        for candidate in code_behind(path) {
+            match self.workspace.config_dir.presence(candidate) {
+                Ok(Presence::File) => return true,
+                Ok(_) => {}
+                Err(e) => self.report.gaps.push(Gap::unknowable(&e)),
+            }
+        }
+        false
     }
 
     /// Rust 는 컨텍스트와 계층마다 crate 를 둔다. `.rs` 파일은 자리와 그 계층 폴더의 Cargo.toml 만 본다.

@@ -60,8 +60,13 @@ impl Guard<'_> {
         let asked = match (request, &call) {
             (_, ToolCall::File { access, targets }) => locked_files(*access, targets, LOCKED_PATHS),
             (Request::Shell { command, cwd, .. }, _) => {
-                let asked = locked_words(command, LOCKED_PATHS);
-                if asked.is_empty() || !governed(cwd)? { Vec::new() } else { asked }
+                let mut asked = Vec::new();
+                for hit in locked_words(command, LOCKED_PATHS) {
+                    if governed(cwd, &hit.file.to_string())? {
+                        asked.push(hit);
+                    }
+                }
+                asked
             }
             (Request::File { .. }, ToolCall::Shell { .. }) => Vec::new(),
         };
@@ -89,12 +94,13 @@ impl Guard<'_> {
     }
 }
 
-/// 이 폴더나 그 위에 archcheck.toml 이 있는가.
-fn governed(dir: &Path) -> Result<bool, FsError> {
-    let inside = RawPath::new(dir.join(CONFIG_NAME)).spellings()?;
-    for at in inside.each() {
-        if at.config_above()?.is_some() {
-            return Ok(true);
+/// 명령을 부른 폴더나 명령이 가리키는 파일이 archcheck.toml 이 있는 레포에 드는가.
+fn governed(cwd: &Path, name: &str) -> Result<bool, FsError> {
+    for file in [cwd.join(CONFIG_NAME), cwd.join(name)] {
+        for at in RawPath::new(file).spellings()?.each() {
+            if at.config_above()?.is_some() {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
