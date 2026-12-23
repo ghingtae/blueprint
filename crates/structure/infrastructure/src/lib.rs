@@ -70,7 +70,7 @@ pub fn check_command(args: Vec<OsString>) -> u8 {
     finish(on_parser_stack(run), structure_inbound::FAILED)
 }
 
-/// `bcode hook <이름>` 가운데 구조 검사의 훅(`session-start`, `post-edit`, `post-bash`)을 돌린다. `event` 는 stdin 으로 받은 훅 이벤트다.
+/// `bcode hook <이름>` 가운데 구조 검사의 훅(`session-start`, `prompt`, `post-edit`, `post-bash`)을 돌린다. `event` 는 stdin 으로 받은 훅 이벤트다.
 /// 이 컨텍스트의 훅이 아니면 `None` 이다.
 pub fn hook_command(name: &str, event: Vec<u8>) -> Option<u8> {
     let hook = Hook::from_name(name)?;
@@ -84,7 +84,7 @@ pub fn hook_command(name: &str, event: Vec<u8>) -> Option<u8> {
         let (mut out, mut err) = (io::stdout().lock(), io::stderr().lock());
         structure_inbound::hook(hook, &event, &ports, &mut out, &mut err).map_err(written)
     };
-    Some(finish(on_parser_stack(run), structure_inbound::REPORTED))
+    Some(finish(on_parser_stack(run), hook.failed()))
 }
 
 fn written(error: io::Error) -> String {

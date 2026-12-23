@@ -1,5 +1,5 @@
 ---
-name: independent-reviewer
+name: reviewer
 description: Codex 가 돌지 못할 때 머지 전 독립 리뷰를 대신하는 에이전트. 변경을 쓰지 않은 눈으로, 직접 빌드하고 실행해서 결함을 찾는다. review 스킬이 부른다.
 tools: Read, Grep, Glob, Bash
 model: fable

@@ -613,6 +613,24 @@ fn session_start_gives_guidance_only_inside_a_service() -> Check {
 }
 
 #[test]
+fn every_message_points_at_mode_only_inside_a_service_and_is_never_blocked() -> Check {
+    let inside = hook("prompt", &serde_json::json!({ "cwd": fixture("clean") }))?;
+    assert_eq!(Some(0), inside.status.code());
+    assert!(stdout(&inside).contains("bcode:mode"), "{}", stdout(&inside));
+
+    let tmp = tempfile::tempdir()?;
+    let top = tmp.path().ancestors().last().unwrap_or(tmp.path());
+    let outside = hook("prompt", &serde_json::json!({ "cwd": top }))?;
+    assert_eq!((Some(0), String::new()), (outside.status.code(), stdout(&outside)));
+
+    for broken in ["", "{", "[]"] {
+        let output = hook_with(bcode(), "prompt", broken.as_bytes())?;
+        assert_eq!(Some(1), output.status.code(), "{broken}: {}", stderr(&output));
+    }
+    Ok(())
+}
+
+#[test]
 fn an_unknown_hook_name_is_a_usage_error() -> Check {
     let output = hook_with(bcode(), "pre-commit", b"{}")?;
     assert_eq!(Some(2), output.status.code());
