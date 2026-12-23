@@ -48,7 +48,7 @@ if [ "$stage" = pre-push ] && [ $# -gt 1 ]; then
     [ "$sha" = "$zero" ] && continue
     [ -n "$(git rev-list -n 1 "$sha" --not --remotes="$2")" ] || continue
     # 원격에 태그로만 있는 커밋(배포 도구가 만든 것)과 주소로 하는 푸시는 원격에 물어야 안다.
-    git ls-remote "$3" </dev/null 2>/dev/null | grep -q "^$(git rev-parse "$sha^{commit}")" && continue
+    git ls-remote --heads --tags "$3" </dev/null 2>/dev/null | grep -q "^$(git rev-parse "$sha^{commit}")" && continue
     fresh=1
     if [ "$(git rev-parse -q --verify "$sha^{tree}")" != "$(git rev-parse -q --verify "HEAD^{tree}")" ]; then
       echo "bcode: 지금 꺼내 둔 커밋이 아닌 것을 올리려 해서 멈췄다. 검사는 지금 폴더에서 한다. 올릴 브랜치를 git switch 로 꺼내고, 하나씩 올린다." >&2

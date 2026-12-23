@@ -123,6 +123,11 @@ class GitHooks(unittest.TestCase):
             r = self.push("v2.0.0^{}:refs/heads/stable" if to == "origin" else "v2.0.0^{}:refs/heads/again", to)
             self.assertEqual(0, r.returncode, r.stderr)
         self.assertFalse((self.home / "log").exists())
+        # PR 의 커밋은 브랜치에 들어온 것이 아니다. 훅 없이 올라왔을 수 있다.
+        pull = self.git("commit-tree", "v1.0.0^{tree}", "-p", "v1.0.0", "-m", "PR", cwd=remote).stdout.strip()
+        self.git("update-ref", "refs/pull/1/head", pull, cwd=remote)
+        self.git("fetch", "-q", "origin", "refs/pull/1/head")
+        self.assertNotEqual(0, self.push("FETCH_HEAD:refs/heads/from-pr").returncode)
 
     def test_a_failure_in_any_line_stops_the_commit_and_says_which_step(self):
         self.install("--lint", "true", "--test", "false", "--test", "true", "--build", "true")
