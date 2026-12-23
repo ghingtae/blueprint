@@ -104,7 +104,7 @@ def main() -> int:
         return bool(r.stdout)
 
     def verdicts(report: Path) -> tuple[int, int]:
-        sh = subprocess.run(["sh", "-c", passed, str(HARNESS / "scripts" / "evidence.sh"), str(report)], env={**os.environ, "LC_ALL": "C"}, capture_output=True, timeout=60)
+        sh = subprocess.run(["sh", "-c", passed, str(HARNESS / "Parity" / "evidence_python.sh"), str(report)], env={**os.environ, "LC_ALL": "C"}, capture_output=True, timeout=60)
         rs = subprocess.run([binary, "review-verdict", str(report)], capture_output=True, timeout=60)
         return sh.returncode, rs.returncode
 

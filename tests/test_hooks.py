@@ -330,16 +330,47 @@ class PromptTest(unittest.TestCase):
             r = subprocess.run([sys.executable, str(HOOKS / "prompt.py")], input=broken, capture_output=True, text=True)
             self.assertNotEqual(2, r.returncode, broken)
 
-    @unittest.skipIf(os.name == "nt", "훅 명령은 sh 로 돌린다")
-    def test_the_command_in_the_plugin_never_blocks_even_when_the_plugin_folder_is_gone(self):
-        """세션을 연 채 플러그인이 갱신되면 옛 폴더가 사라질 수 있다. Python 은 파일을 열지 못하면 2 로 끝난다."""
-        groups = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))["hooks"]["UserPromptSubmit"]
-        command = groups[0]["hooks"][0]["command"]
-        event = json.dumps({"cwd": str(FX / "clean")})
-        for root, expected in ((HERE.parent, 0), (HERE / "no-such-plugin", 1)):
-            r = subprocess.run(["sh", "-c", command], input=event, capture_output=True, text=True, env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(root)})
-            self.assertEqual(expected, r.returncode, r.stderr)
-            self.assertEqual(expected == 0, "bcode:mode" in r.stdout)
+
+class RegisteredHooksTest(unittest.TestCase):
+    """hooks.json 에 적힌 그대로, 셸 없이 부른다."""
+
+    ROOT = HERE.parent
+
+    def hooks(self):
+        groups = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        return [(event, g.get("matcher", ""), h) for event, listed in groups.items() for g in listed for h in g["hooks"]]
+
+    def call(self, hook, event, root):
+        argv = [w.replace("${CLAUDE_PLUGIN_ROOT}", str(root)) for w in (hook["command"], *hook["args"])]
+        return subprocess.run(argv, input=json.dumps(event), capture_output=True, text=True, env={"PATH": "/nonexistent", "HOME": str(HERE)})
+
+    def test_no_hook_needs_python(self):
+        for event, _, hook in self.hooks():
+            self.assertNotIn("python", hook["command"], event)
+
+    def test_every_registered_hook_is_one_the_binary_knows(self):
+        for event, _, hook in self.hooks():
+            if hook.get("args", ["", "update"])[1].startswith("update"):
+                continue
+            with self.subTest(hook=hook["args"]):
+                r = self.call(hook, {"cwd": str(FX / "clean"), "tool_name": "Read", "tool_input": {"file_path": "a.txt"}}, self.ROOT)
+                self.assertEqual((0, ""), (r.returncode, r.stderr))
+
+    def test_shell_commands_are_watched_in_both_shells(self):
+        """Git Bash 가 없는 Windows 에서는 셸 명령이 PowerShell 도구로 온다."""
+        for event, matcher, hook in self.hooks():
+            tools = matcher.split("|")
+            self.assertEqual("Bash" in tools, "PowerShell" in tools, f"{event} {hook}")
+
+    def test_only_the_guard_blocks_when_the_binary_is_missing(self):
+        """메시지 훅이 2 로 끝나면 사용자의 메시지가 지워진다. 지원하지 않는 장비에서도 말은 할 수 있어야 한다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "bin").mkdir()
+            shutil.copy(self.ROOT / "bin/bcode", Path(tmp) / "bin/bcode")
+            for _, _, hook in self.hooks():
+                if "args" in hook:
+                    with self.subTest(hook=hook["args"]):
+                        self.assertEqual(2 if hook["args"][1] == "guard" else 1, self.call(hook, {}, tmp).returncode)
 
 
 class AgentNameTest(unittest.TestCase):

@@ -3,12 +3,12 @@
 use std::env;
 use std::process::{Command, exit};
 
-const CANNOT_RUN: i32 = 2;
-
 fn main() {
     exit(run().unwrap_or_else(|reason| {
         eprintln!("bcode: {reason}");
-        CANNOT_RUN
+        // 훅에서 2 는 막는다는 뜻이다. 지키지 못하면 막아야 하는 것은 guard 뿐이다(launcher/bcode.sh 와 같다).
+        let guards = env::args().skip(1).take(2).eq(["hook", "guard"]);
+        if guards { 2 } else { 1 }
     }));
 }
 

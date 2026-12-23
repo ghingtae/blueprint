@@ -842,7 +842,7 @@ def merge_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     (used / "archcheck.toml").write_text("")
 
     def gate(name: str, stdin: bytes) -> Scenario:
-        commands = {"python": ["sh", str(HARNESS / "scripts" / "evidence.sh"), "gate"], "rust": sides.hook("rust", "merge-gate")}
+        commands = {"python": ["sh", str(HARNESS / "Parity" / "evidence_python.sh"), "gate"], "rust": sides.hook("rust", "merge-gate")}
         return Scenario(f"hook:merge-gate:{name}", lambda side: outcome([execute(commands[side], HARNESS, stdin)], sandbox))
 
     def event(command: object, cwd: object) -> bytes:
@@ -884,7 +884,7 @@ def verdict_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     for n, text in enumerate([t.encode() for t in REPORTS] + [b"\xff\n\xeb\xa8\xb8\n", "머지해도 된다\n".encode() + b"\xff\n", b"\xff\n" + "머지해도 된다\n".encode()]):
         report = sandbox / f"report-{n}"
         report.write_bytes(text)
-        commands = {"python": ["sh", "-c", PASSED, str(HARNESS / "scripts" / "evidence.sh"), str(report)], "rust": [sides.bcode, "review-verdict", str(report)]}
+        commands = {"python": ["sh", "-c", PASSED, str(HARNESS / "Parity" / "evidence_python.sh"), str(report)], "rust": [sides.bcode, "review-verdict", str(report)]}
         out.append(Scenario(f"cli:review-verdict:{n}", lambda side, commands=commands: outcome([execute(commands[side], HARNESS, env=env)], sandbox)))
     return out
 

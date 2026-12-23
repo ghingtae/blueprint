@@ -90,7 +90,7 @@ class GitHooks(unittest.TestCase):
 
     def test_a_document_that_no_longer_matches_the_code_stops_the_commit(self):
         self.install("--lint", "true", "--test", 'test -z "${BCODE_INDEX:-}${GIT_INDEX_FILE:-}"', "--build", "true")
-        r = self.run_in("python3", str(HARNESS / "scripts" / "docs.py"), "write")
+        r = self.run_in(str(HARNESS / "bin/bcode"), "docs", "write")
         self.assertEqual(0, r.returncode, r.stderr)
         r = self.commit()
         self.assertEqual(0, r.returncode, r.stderr)
@@ -100,7 +100,7 @@ class GitHooks(unittest.TestCase):
         self.assertIn("domains/ordering.md", r.stderr)
         (self.repo / "Docs/domains").mkdir()
         (self.repo / "Docs/domains/ordering.md").write_text("# 주문\n")
-        r = self.run_in("python3", str(HARNESS / "scripts" / "docs.py"), "write")
+        r = self.run_in(str(HARNESS / "bin/bcode"), "docs", "write")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertNotEqual(0, self.git("commit", "-q", "-m", "문서를 넣지 않음").returncode)
         self.git("add", "Docs/domains")

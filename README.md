@@ -16,12 +16,12 @@
 |---|---|
 | 개발 방법론 1~5편(클린 아키텍처, DDD, SDD·WBS, 디자인 시스템, AI 하네스) | `Docs/methodology/` |
 | 규칙 목록. 검사기, 훅, 스킬, 문서 사이트가 모두 이 파일을 읽는다 | `rules/rules.toml` |
-| 구조 검사기, Claude Code 훅·스킬·에이전트, 재사용 CI 워크플로 | `archcheck/`, `hooks/`, `skills/`, `agents/`, `.github/workflows/arch.yml` |
-| 새 서비스 시작 스크립트와 템플릿 | `scripts/new_service.py`, `templates/` |
+| 구조 검사기, Claude Code 훅·스킬·에이전트, 재사용 CI 워크플로 | `crates/`, `hooks/`, `skills/`, `agents/`, `.github/workflows/arch.yml` |
+| 새 서비스 시작 스크립트와 템플릿 | `crates/scaffold/`, `templates/` |
 
 도구 사용법과 알려진 한계는 사이트의 [도구 안내](https://ghingtae.github.io/blueprint-book/harness/), 문서를 고치는 방법은 [고치는 방법](https://ghingtae.github.io/blueprint-book/contributing/)에 있습니다.
 
 ```bash
-python3 -m unittest discover -s tests -v   # 검사기 테스트
+sh .githooks/run.sh pre-push   # 구조 검사, 린트, 테스트, 빌드
 mkdocs serve                               # 문서 사이트 미리 보기 (pip install -r requirements-docs.txt)
 ```
