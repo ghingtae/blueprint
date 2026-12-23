@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills/independent-review/scripts/review.sh"
+SCRIPT = Path(__file__).resolve().parents[1] / "skills/review/scripts/review.sh"
 FAKE = """#!/bin/sh
 [ "$1" = login ] && exit 0
 while [ $# -gt 0 ]; do
@@ -17,7 +17,7 @@ done
 [ -n "$FAKE_ERROR" ] && { echo "$FAKE_ERROR"; exit 1; }
 echo 깨뜨림 > a.txt
 echo 새로 > node_modules/new
-printf '{"at":"%s","head":"%s","box":"%s","dep":"%s"}' "$PWD" "$(git rev-parse HEAD)" "$box" "$(cat node_modules/dep)" > "$out"
+printf '{"at":"%s","head":"%s","box":"%s","dep":"%s","merge_ready":%s}' "$PWD" "$(git rev-parse HEAD)" "$box" "$(cat node_modules/dep)" "${FAKE_READY:-false}" > "$out"
 """
 
 
@@ -68,6 +68,14 @@ class IndependentReview(unittest.TestCase):
         self.assertEqual(4, self.review(FAKE_ERROR="boom")[0].returncode)
         about_quota = "quota 를 다루는 코드\n" + "리뷰\n" * 10 + "stream disconnected"
         self.assertEqual(4, self.review(FAKE_ERROR=about_quota)[0].returncode, "읽은 코드에 든 낱말은 한도가 아니다")
+
+    def test_only_a_pass_is_recorded_for_the_merge(self):
+        evidence = SCRIPT.parents[3] / "scripts/evidence.sh"
+        show = lambda: subprocess.run(["sh", str(evidence), "show"], cwd=self.repo, env=self.env, capture_output=True, text=True).stdout
+        self.assertEqual(0, self.review()[0].returncode)
+        self.assertNotIn("Codex", show())
+        self.assertEqual(0, self.review(FAKE_READY="true")[0].returncode)
+        self.assertIn("Codex", show())
 
     def test_nothing_to_review_is_not_a_pass(self):
         (self.dir / "goal").unlink()

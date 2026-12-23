@@ -7,7 +7,7 @@
 #   git_hooks.sh on <레포> [--replace]
 #       이미 .githooks/ 가 있는 레포를 새로 받았을 때 켠다. 켜는 것은 컴퓨터마다 한 번이다.
 #   git_hooks.sh notice      SessionStart 훅. 없거나 꺼져 있으면 알린다.
-#   git_hooks.sh structure   지금 폴더의 구조 검사. .githooks/run.sh 가 부른다.
+#   git_hooks.sh structure   지금 폴더의 구조와 문서 검사. .githooks/run.sh 가 부른다.
 set -u
 home="$(cd "$(dirname "$0")/.." && pwd)"
 nl='
@@ -153,7 +153,7 @@ setup() {
     switch_on "$top"
     return
   fi
-  [ -f "$top/archcheck.toml" ] || die "$top 에 archcheck.toml 이 없다. new-service 스킬로 먼저 만든다"
+  [ -f "$top/archcheck.toml" ] || die "$top 에 archcheck.toml 이 없다. new 스킬로 먼저 만든다"
   found="$(roots "$top")"
   [ -n "$found" ] || die "archcheck.toml 에서 [[root]] 의 path 와 lang 을 찾지 못했다"
   if ours "$top" && [ -f "$top/.githooks/commands.sh" ] && [ -n "$lint$test$build" ]; then
@@ -203,7 +203,7 @@ notice() {
   if ours "$top"; then
     echo "이 레포의 커밋·푸시 전 검사가 이 컴퓨터에서는 꺼져 있다. 사용자에게 알리고, 켜도 된다고 하면 다음을 실행한다: sh \"$home/scripts/git_hooks.sh\" on \"$top\""
   else
-    echo "이 레포에는 커밋·푸시 전 검사가 없다. 사용자에게 한 번 알리고, 원하면 git-hooks 스킬로 만든다."
+    echo "이 레포에는 커밋·푸시 전 검사가 없다. 사용자에게 한 번 알리고, 원하면 setup 스킬로 만든다."
   fi
 }
 
@@ -212,6 +212,6 @@ command="${1:-}"
 case "$command" in
   install | on) setup "$command" "$@" ;;
   notice) notice ;;
-  structure) exec python3 "$home/archcheck/archcheck.py" ;;
+  structure) python3 "$home/archcheck/archcheck.py" && exec python3 "$home/scripts/docs.py" check ;;
   *) die "install, on, notice, structure 가운데 하나를 적는다" ;;
 esac

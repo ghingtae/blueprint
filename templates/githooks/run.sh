@@ -56,6 +56,15 @@ if [ "$stage" = pre-push ] && [ $# -gt 1 ]; then
   fi
 fi
 
+# 문서 검사는 폴더가 아니라 만들고 있는 커밋을 본다. git commit -a 는 따로 만든 인덱스를 쓴다.
+index=""
+if [ "$stage" = pre-commit ] && [ -n "${GIT_INDEX_FILE:-}" ]; then
+  case "$GIT_INDEX_FILE" in
+    /* | ?:*) index="$GIT_INDEX_FILE" ;;
+    *) index="$PWD/$GIT_INDEX_FILE" ;;
+  esac
+fi
+
 # git 이 훅에 넘긴 GIT_DIR, GIT_INDEX_FILE 이 남으면 테스트가 부르는 git 이 이 레포를 건드린다.
 unset $(git rev-parse --local-env-vars)
 
@@ -84,7 +93,8 @@ structure() {
     echo "bcode: 이 컴퓨터에 bcode 0.2.9 이상이 없어 구조 검사를 하지 못했다. PR 의 검사가 본다." >&2
     return
   fi
-  sh "$plugin/scripts/git_hooks.sh" structure </dev/null >&2 || failed "구조 검사"
+  # 테스트가 부르는 git 에 새지 않게 이 단계에만 넘긴다.
+  BCODE_INDEX="$index" sh "$plugin/scripts/git_hooks.sh" structure </dev/null >&2 || failed "구조 검사"
 }
 
 structure

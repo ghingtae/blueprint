@@ -45,6 +45,8 @@ jobs:
           fi
       - name: 구조 검사
         run: python3 .blueprint/archcheck/archcheck.py
+      - name: 문서 비교
+        run: python3 .blueprint/scripts/docs.py check
       - name: 실패 삼킴 검사(Python)
         run: |
           if git ls-files '*.py' | grep -q .; then

@@ -11,7 +11,9 @@
 | `hooks/` | 비밀 파일과 생성 코드 수정 차단, 파일 저장과 셸 명령 뒤 구조 검사, 세션 시작 안내 |
 | `agents/` | 읽기 전용 탐색 에이전트(`explorer`)와 구조 검토 에이전트(`arch-reviewer`) |
 | `scripts/git_hooks.sh`, `templates/githooks/` | 커밋·푸시 전 검사(pre-commit, pre-push)를 만들고 켠다 |
-| `skills/` | 판단이 필요한 절차. 진입점은 `arch` |
+| `skills/` | 판단이 필요한 절차. 진입점은 `mode` |
+| `scripts/docs.py` | 구조와 API 문서를 코드에서 만들고, 커밋된 문서와 다르면 알린다 |
+| `scripts/evidence.sh` | 실행해서 확인한 것과 통과한 리뷰를 커밋의 내용에 묶어 남기고, 기록이 있을 때만 PR 을 합친다. 이것을 거치지 않고 합치려 하면 훅이 사람에게 묻는다 |
 | `templates/` | 새 서비스 설정 파일의 원본 |
 | `scripts/new_service.py` | 템플릿을 채워 새 서비스 레포를 시작한다 |
 | `.github/workflows/arch.yml` | 서비스 레포가 부르는 재사용 CI 워크플로 |
@@ -23,7 +25,7 @@
 
 ## 서비스에 적용하기
 
-1. `scripts/new_service.py` 로 설정 파일을 만든다. 자세한 순서는 `new-service` 스킬에 있다. `.claude/settings.json` 은 보호 파일이라 사람이 `--with-claude-settings` 를 붙여 직접 만든다.
+1. `scripts/new_service.py` 로 설정 파일을 만든다. 자세한 순서는 `new` 스킬에 있다. `.claude/settings.json` 은 보호 파일이라 사람이 `--with-claude-settings` 를 붙여 직접 만든다.
 2. 레포 최상위에서 검사기를 돌린다.
    ```bash
    python3 <blueprint>/archcheck/archcheck.py
@@ -44,7 +46,7 @@ python3 -m unittest discover -s tests -v
 
 ## 알려진 한계
 
-- Python 은 `ast`, TypeScript 는 TypeScript 컴파일러의 구문 트리, Rust 는 각 crate 의 `Cargo.toml` 의존 목록, Kotlin·Swift 는 줄 처음의 `import` 문으로 의존을 읽는다. 동적 import 와 문자열 경로는 잡지 못한다. `fix-violation` 스킬이 이런 우회를 금지한다.
+- Python 은 `ast`, TypeScript 는 TypeScript 컴파일러의 구문 트리, Rust 는 각 crate 의 `Cargo.toml` 의존 목록, Kotlin·Swift 는 줄 처음의 `import` 문으로 의존을 읽는다. 동적 import 와 문자열 경로는 잡지 못한다. `mode` 스킬이 이런 우회를 금지한다.
 - Kotlin, Swift 의 import 는 줄 처음에서 시작할 때만 인정한다. 줄 중간에서 시작한 블록 주석 안에 import 줄이 있으면 실제 import 로 보고 막는다. `import /* 주석 */ X` 처럼 import 문 안에 주석을 넣으면 읽지 못한다.
 - TypeScript 검사에는 Node.js 와 `typescript` 패키지가 필요하다. blueprint 의 것(`npm ci`)을 먼저 쓰고, 없으면 서비스 레포의 `node_modules` 를 쓴다. 그래서 새 문법을 읽으려면 blueprint 의 `typescript` 버전을 올린다. 둘 다 없으면 검사가 실패를 알린다. 서비스가 TypeScript 7 을 쓰면 `npm install -D typescript6@npm:typescript@6` 으로 6 을 별명으로 함께 설치하고, 이어서 `npm rebuild typescript` 를 실행한다. 7 의 패키지에는 검사기가 쓰는 파서가 없다. 별명을 더하면 `tsc` 명령이 6 으로 바뀌므로 둘째 명령으로 7 로 되돌린다.
 - JSDoc 주석은 두 가지로 읽는다. 의존(`import("x")`, `@import`)은 주석의 첫 `@` 뒤 원문에서 그 꼴을 모두 찾는다. 타입 식의 문법 오류(A12)는 태그와 타입의 구조를 읽어 찾고, 이쪽은 최선 노력이다. TypeScript 컴파일러가 거절하는 깨진 JSDoc 타입을 전부 잡지는 못한다. 문법 오류를 놓쳐도 그 주석의 의존은 따로 읽으므로 숨지 않는다. 반대로 태그의 설명 글이나 `@example` 에 적은 `import("x")` 도 그 파일의 의존으로 판정한다. Rust 실행 파일(전환 중)의 동작이고, 지금 배포된 Python 검사기는 TypeScript 컴파일러가 읽는 자리만 읽는다.
@@ -58,5 +60,7 @@ python3 -m unittest discover -s tests -v
 - 셸 명령은 문자열을 완전히 해석할 수 없다. 보호 파일 이름이 명령에 그대로 나올 때만 막고, 파일 내용 변경은 명령이 끝난 뒤 git 변경 목록으로 검사한다. git 정보를 얻지 못하면 레포 전체를 검사한다.
 - 설정 파일을 고치기 전에 묻는 보호(A13)는 셸에서 흔한 쓰기(`>`, `tee`, `rm`, `mv`, `cp`, `sed -i`, 명령에 적은 스크립트의 `write`)만 알아본다. 파일 이름이 명령에 나오지 않는 `npm install`, 공백이 든 경로, 다른 폴더에서 `cd` 로 들어간 뒤의 쓰기, `echo $(rm …)` 처럼 읽는 명령 안에 숨긴 쓰기는 묻지 않는다. bcode 를 끈 도구도 묻지 않는다. 그래서 이 파일이 바뀐 PR 은 사람이 본다.
 - TypeScript 는 소스 루트 밖의 코드를 경로로 import 하면 A01 이다. JSON, 마크다운, 이미지, 소리 같은 자료는 된다. 모르는 확장자는 코드로 본다. `/` 로 시작하는 경로는 소스 루트의 위 폴더 가운데 하나를 프로젝트 폴더로 보고 푼다. `import.meta.glob` 의 경로와, 패키지로 설치한 로컬 폴더(`file:`, workspace)는 보지 않는다. 다른 언어도 아직 보지 않는다.
+- 병합 전에 보는 기록(`scripts/evidence.sh`)은 이 컴퓨터의 `.git` 안에만 있고, AI가 셸 명령에 적은 `gh pr merge` 와 `gh api` 의 병합만 알아본다. `curl`, 변수에 담은 명령, 해석기의 표준 입력으로 넘긴 프로그램(`python3 - <<EOF`), 스크립트 파일 안에서 부르는 병합, GitHub 화면에서 사람이 하는 병합, 거짓으로 적은 기록은 막지 못한다.
+- 문서 비교(`scripts/docs.py check`)는 bcode 가 만든 `Docs/structure.md` 나 API 문서가 있는 레포에서만 한다. 모두 지우면 검사도 꺼진다. `openapi.json` 이 서버 코드와 같은지는 서비스 레포의 시험이 본다. 응답 헤더와 예시, `callbacks` 는 문서로 옮기지 않는다. 글로 쓴 업무 규칙이 맞는지는 사람과 리뷰가 본다.
 - 로컬 훅은 끌 수 있으므로 최종 관문은 CI 다. git 의 pre-commit 과 pre-push 도 `--no-verify` 로 건너뛸 수 있고, 받은 컴퓨터마다 한 번 켜야 한다. 검사하는 것은 커밋이 아니라 지금 폴더의 파일이다. CI 를 머지 필수 조건으로 건다.
 - 대소문자를 구분하지 않는 볼륨(macOS 기본)에서 `archcheck.toml` 의 `generated` 패턴을 실제 폴더와 다른 대소문자로 적으면(`Sources` 를 `sources` 로) 생성 코드 보호(A09)가 그 패턴에 걸리지 않는다. 패턴은 실제 폴더 표기 그대로 적는다. CI(Linux)는 대소문자를 구분하므로 같은 오타가 CI 에서도 드러나지 않는다는 점에 주의한다.

@@ -88,6 +88,25 @@ class GitHooks(unittest.TestCase):
         self.assertIn("[A03]", r.stderr)
         self.assertIn("'구조 검사' 에서 멈췄다", r.stderr)
 
+    def test_a_document_that_no_longer_matches_the_code_stops_the_commit(self):
+        self.install("--lint", "true", "--test", 'test -z "${BCODE_INDEX:-}${GIT_INDEX_FILE:-}"', "--build", "true")
+        r = self.run_in("python3", str(HARNESS / "scripts" / "docs.py"), "write")
+        self.assertEqual(0, r.returncode, r.stderr)
+        r = self.commit()
+        self.assertEqual(0, r.returncode, r.stderr)
+        r = self.commit("src/ordering/domain/order.ts", "export const x = 1;\n")
+        self.assertNotEqual(0, r.returncode)
+        self.assertIn("structure.md 이 코드와 다르다", r.stderr)
+        self.assertIn("domains/ordering.md", r.stderr)
+        (self.repo / "Docs/domains").mkdir()
+        (self.repo / "Docs/domains/ordering.md").write_text("# 주문\n")
+        r = self.run_in("python3", str(HARNESS / "scripts" / "docs.py"), "write")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertNotEqual(0, self.git("commit", "-q", "-m", "문서를 넣지 않음").returncode)
+        self.git("add", "Docs/domains")
+        r = self.git("commit", "-q", "-a", "-m", "모두")
+        self.assertEqual(0, r.returncode, r.stderr)
+
     def test_tests_that_use_git_do_not_touch_this_repo(self):
         self.install("--lint", "true", "--test", "git init -q ../inner && git -C ../inner commit -q --allow-empty -m inner", "--build", "true")
         r = self.commit()
@@ -234,7 +253,7 @@ class GitHooks(unittest.TestCase):
         self.assertIn("commit-msg", self.install("--replace").stdout, "꺼지는 훅을 모두 알린다")
 
     def test_notice_speaks_only_in_a_service_without_hooks(self):
-        self.assertIn("git-hooks 스킬", self.script("notice", CLAUDE_PROJECT_DIR=str(self.repo)).stdout)
+        self.assertIn("setup 스킬", self.script("notice", CLAUDE_PROJECT_DIR=str(self.repo)).stdout)
         (self.repo / "archcheck.toml").unlink()
         self.assertEqual("", self.script("notice", CLAUDE_PROJECT_DIR=str(self.repo)).stdout)
         self.assertEqual("", self.script("notice", CLAUDE_PROJECT_DIR=str(self.home)).stdout)

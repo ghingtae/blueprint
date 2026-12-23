@@ -1,9 +1,6 @@
----
-name: git-hooks
-description: 커밋과 푸시 전에 이 컴퓨터에서 검사하게 한다(pre-commit, pre-push). 새 레포를 만들 때, 기존 레포를 bcode 로 옮길 때, 레포를 새로 받았을 때, "커밋 전에 검사해 줘", "pre-commit 붙여 줘", "커밋이 막혔어" 요청에 쓴다.
----
+# 커밋·푸시 전 검사
 
-# git-hooks
+`<bcode>` 는 `../SKILL.md` 에 적힌 플러그인 폴더다.
 
 | 언제 | 하는 일 |
 |---|---|
@@ -19,7 +16,7 @@ GitHub 의 장비 사정과 상관없이 올리기 전에 틀린 것을 안다.
 1. **레포의 명령을 찾는다.** `CLAUDE.md`, `package.json` 의 `scripts`, `Makefile`, `.github/workflows/` 에서 린트, 테스트, 빌드 명령을 찾는다. 언어의 기본 명령과 다르면 옵션으로 넘긴다. 없는 명령을 지어내지 않는다. 린트가 없는 레포면 그 사실을 알리고 무엇을 쓸지 정한다.
 2. 만든다. 옵션은 되풀이할 수 있다. 주지 않은 단계는 `archcheck.toml` 의 언어로 정한다.
    ```bash
-   sh "${CLAUDE_PLUGIN_ROOT}/scripts/git_hooks.sh" install <레포> [--lint "<명령>"] [--test "<명령>"] [--build "<명령>"]
+   sh "<bcode>/scripts/git_hooks.sh" install <레포> [--lint "<명령>"] [--test "<명령>"] [--build "<명령>"]
    ```
    다른 훅(husky, lefthook, 직접 만든 `.githooks/` 등)을 이미 쓰면 멈춘다. 그 훅이 하던 일을 옵션으로 옮기고, 바꿔도 되는지 사용자에게 확인받은 뒤 `--replace` 를 붙인다. 스크립트가 "이제 돌지 않는 옛 훅"으로 알린 것 가운데 `commit-msg` 나 Git LFS 의 훅처럼 옵션으로 옮길 수 없는 것은 `.githooks/` 에 같은 이름으로 옮긴다. LFS 의 `pre-push` 를 빠뜨리면 큰 파일이 올라가지 않는다.
 3. **실제로 돌려 본다.** `sh .githooks/run.sh pre-push` 가 끝까지 통과해야 한다. 전부터 실패하던 것이 있으면 고친 뒤에 끝낸다. 고칠 수 없으면 무엇이 막히는지 알린다. 통과하지 않는 훅을 두고 끝내면 다음 사람은 커밋하지 못한다.
@@ -32,7 +29,7 @@ GitHub 의 장비 사정과 상관없이 올리기 전에 틀린 것을 안다.
 git 은 받은 레포의 훅을 저절로 켜지 않는다. 컴퓨터마다 한 번 켠다. 받은 레포의 명령이 이 컴퓨터에서 돌게 되므로 사용자에게 확인받는다.
 
 ```bash
-sh "${CLAUDE_PLUGIN_ROOT}/scripts/git_hooks.sh" on <레포>
+sh "<bcode>/scripts/git_hooks.sh" on <레포>
 ```
 
 ## 막혔을 때

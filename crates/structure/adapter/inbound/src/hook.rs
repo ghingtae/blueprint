@@ -94,14 +94,14 @@ impl Shown {
             Self::Guidance => {
                 writeln!(
                     out,
-                    "이 레포는 팀 공통 아키텍처를 쓴다(bcode). 코드를 쓰기 전에 arch 스킬을 읽는다. 파일을 고치면 구조 검사가 자동으로 돌고, 위반은 예외로 두지 않고 고친다. 규칙 원천: {rules_source}"
+                    "이 레포는 팀 공통 아키텍처를 쓴다(bcode). 코드를 만들거나 고치는 일은 mode 스킬로 시작한다. 파일을 고치면 구조 검사가 자동으로 돌고, 위반은 예외로 두지 않고 고친다. 규칙 원천: {rules_source}"
                 )?;
                 return Ok(QUIET);
             }
-            Self::Edited(outcome) => (outcome, "이 위반을 예외로 두지 말고 지금 고친다. 방법은 fix-violation 스킬에 있다."),
+            Self::Edited(outcome) => (outcome, "이 위반을 예외로 두지 말고 지금 고친다. 방법은 mode 스킬에 있다."),
             Self::AfterShell(outcome) => (
                 outcome,
-                "셸 명령으로 바뀐 파일에서 구조 위반이 나왔다. 예외로 두지 말고 지금 고친다. 방법은 fix-violation 스킬에 있다.",
+                "셸 명령으로 바뀐 파일에서 구조 위반이 나왔다. 예외로 두지 말고 지금 고친다. 방법은 mode 스킬에 있다.",
             ),
         };
         let report = match outcome {
