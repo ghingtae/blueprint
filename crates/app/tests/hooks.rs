@@ -631,13 +631,14 @@ fn a_structure_hook_reports_an_event_it_cannot_read() -> Check {
 fn asks(output: &Output) -> Check {
     assert_eq!(Some(0), output.status.code(), "{}", stderr(output));
     let answer: serde_json::Value = serde_json::from_slice(&output.stdout)?;
-    let decision = &answer["hookSpecificOutput"];
-    assert_eq!("ask", decision["permissionDecision"]);
-    assert!(
-        decision["permissionDecisionReason"]
-            .as_str()
-            .is_some_and(|reason| reason.contains("[A13]"))
-    );
+    let said = |key: &str| {
+        answer
+            .pointer(&format!("/hookSpecificOutput/{key}"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+    };
+    assert_eq!("ask", said("permissionDecision"));
+    assert!(said("permissionDecisionReason").contains("[A13]"));
     Ok(())
 }
 
