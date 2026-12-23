@@ -68,49 +68,66 @@ WRITERS = {"tee", "rm", "mv", "truncate", "set-content", "add-content", "out-fil
 COPIERS = {"cp", "ln", "copy-item"}
 EDITORS = {"sed", "perl", "ruby"}
 SCRIPT_WRITES = ("write", '"w"', "'w'")
-INTERPRETERS = ("python", "node", "ruby", "perl", "php", "deno", "bun", "pwsh", "powershell")
-# 뒤에 오는 낱말이 명령인 것.
-PREFIXES = {"git", "sudo", "xargs", "command", "env", "then", "do", "else", "exec", "time", "nohup", "sh", "bash", "zsh", "pwsh", "powershell"}
+# 읽기만 한다고 아는 명령. 이 조각의 낱말은 리다이렉트만 본다. 모르는 명령은 쓴다고 의심한다.
+READERS = {"cat", "head", "tail", "less", "grep", "egrep", "rg", "wc", "diff", "ls", "stat", "file", "jq", "echo", "printf", "gh"}
+GIT_READERS = {"add", "commit", "log", "diff", "show", "status", "grep", "blame", "push"}
 SPACE = re.compile(r"[ \t\n\r\f\v]+")
 
 
-def commands_of(words: list) -> set:
-    """이 조각이 부르는 명령들. `sudo rm` 은 둘 다다. 인자와 커밋 메시지에 적힌 이름은 넣지 않는다."""
-    out = set()
-    for w in words:
-        if w.startswith("-") or "=" in w:
-            continue
-        name = w.rsplit("/", 1)[-1].lower()
-        out.add(name)
-        if name not in PREFIXES:
-            break
-    return out
+def only_reads(words: list) -> bool:
+    called = [w for w in words if "=" not in w][:2]
+    name = called[0].rsplit("/", 1)[-1] if called else ""
+    return name in READERS or (name == "git" and called[1:] != [] and called[1] in GIT_READERS)
+
+
+def heredoc_end(words: list) -> str | None:
+    """`<<'EOF'` 의 EOF. 읽기만 하는 명령에 딸린 글(커밋 메시지 같은 것)은 명령이 아니다."""
+    for i in range(2, len(words)):
+        if words[i - 2 : i] == ["<", "<"]:
+            return words[i].lstrip("-").strip("\"'")
+    return None
 
 
 def locked_words(command: str, rules: dict) -> list:
-    found = []
-    runs_script = False
+    found, suspects = [], []
+    until = None
     spaced = command.replace(">|", ">").replace(">&", ">").replace(">", " > ").replace("<", " < ")
-    for part in re.split(r"[;&|\n]", spaced):
-        words = [w for w in (w.strip("\"'()`{}") for w in SPACE.split(part)) if w]
-        names = commands_of(words)
-        runs_script = runs_script or any(n.startswith(INTERPRETERS) for n in names)
-        in_place = any(w.startswith("--in-place") or (w.startswith("-") and not w.startswith("--") and "i" in w) for w in words)
-        writes_all = bool(names & WRITERS) or (bool(names & EDITORS) and in_place)
-        writes_last = bool(names & COPIERS)
-        for i, w in enumerate(words):
-            before = words[i - 1] if i else ""
-            written = before == ">" or (before != "<" and (writes_all or (writes_last and i + 1 == len(words))))
-            if written and locked(w, rules):
-                found.append(w)
-    if runs_script and any(mark in command for mark in SCRIPT_WRITES):
-        found += [w for w in re.split(r"[ \t\n\r\f\v\"'()`,;>]", command) if locked(w, rules)]
+    for line in spaced.split("\n"):
+        if until is not None:
+            if line.strip() == until:
+                until = None
+            continue
+        for part in re.split(r"[;&|]", line):
+            words = [w for w in (w.strip("\"'()`{}") for w in SPACE.split(part)) if w]
+            reads = only_reads(words)
+            if reads:
+                until = until or heredoc_end(words)
+            else:
+                suspects.append(part)
+            names = set() if reads else {w.rsplit("/", 1)[-1].lower() for w in words}
+            in_place = any(w.startswith("--in-place") or (w.startswith("-") and not w.startswith("--") and "i" in w) for w in words)
+            writes_all = bool(names & WRITERS) or (bool(names & EDITORS) and in_place)
+            writes_last = bool(names & COPIERS)
+            for i, w in enumerate(words):
+                before = words[i - 1] if i else ""
+                written = before == ">" or (before != "<" and (writes_all or (writes_last and i + 1 == len(words))))
+                if written and locked(w, rules):
+                    found.append(w)
+    if any(mark in part for part in suspects for mark in SCRIPT_WRITES):
+        found += [w for part in suspects for w in re.split(r"[ \t\n\r\f\v\"'()`,>]", part) if locked(w, rules)]
     return [ac.Violation("A13", w, 0, "셸 명령이 구조를 지키는 설정 파일을 고친다") for w in dict.fromkeys(found)]
 
 
 def governed(cwd: Path, name: str) -> bool:
-    """명령을 부른 폴더나 명령이 가리키는 파일이 archcheck.toml 이 있는 레포에 드는가."""
-    return any(ac.find_config(ac.on_disk(d)) is not None for d in (cwd, (cwd / name).parent))
+    """명령을 부른 폴더나 명령이 가리키는 파일이 archcheck.toml 이 있는 레포에 드는가. 볼 수 없는 자리는 들지 않는다고 본다."""
+
+    def inside(folder: Path) -> bool:
+        try:
+            return ac.find_config(ac.on_disk(folder)) is not None
+        except (OSError, RuntimeError, ValueError):
+            return False
+
+    return inside(cwd) or inside((cwd / name).parent)
 
 
 def ask(hits: list, rules: dict) -> None:

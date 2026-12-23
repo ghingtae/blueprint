@@ -15,6 +15,7 @@ import fnmatch
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tomllib
@@ -510,7 +511,18 @@ def without_query(spec: str) -> str:
 
 def hides_code(imp: Import, cfg: Config) -> bool:
     """`rate.json` 이라고 적어도 `rate.json.ts` 나 `rate.json/index.ts` 가 있으면 TypeScript 는 그 코드를 읽는다."""
-    return any((cfg.dir / f"{at}{tail}").is_file() for at in imp.outside for tail in CODE_BEHIND)
+    for at in imp.outside:
+        for tail in CODE_BEHIND:
+            path = cfg.dir / f"{at}{tail}"
+            try:
+                if stat.S_ISREG(os.stat(path).st_mode):
+                    return True
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except (OSError, ValueError) as e:
+                cfg.tool_error = f"{at} 를 확인하지 못했다: {getattr(e, 'strerror', None) or e}"
+                break
+    return False
 
 
 def names_code(spec: str) -> bool:

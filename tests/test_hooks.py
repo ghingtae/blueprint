@@ -93,6 +93,15 @@ class LockedConfigTest(unittest.TestCase):
             shutil.copytree(FX / "clean", Path(d) / "clean")
             self.assert_asks(self.shell("rm clean/package.json", cwd=d))
 
+    def test_a_path_that_cannot_be_looked_at_does_not_break_the_guard(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("a" * 300, "\0"):
+                r = self.shell(f"rm {name}/package.json", cwd=d)
+                self.assertEqual((0, "", ""), (r.returncode, r.stdout, r.stderr))
+                r = self.shell(f"cat .env > {name}/package.json", cwd=d)
+                self.assertEqual(2, r.returncode)
+                self.assertIn("[A10]", r.stderr)
+
     def test_reading_and_other_repos_do_not_ask(self):
         with tempfile.TemporaryDirectory() as d:
             for r in (

@@ -448,6 +448,17 @@ fn common_shell_writes_to_a_locked_file_are_recognised() {
         "echo x >& archcheck.toml",
         "sudo rm -f archcheck.toml",
         "find . | xargs -r rm archcheck.toml",
+        "find . -name archcheck.toml -exec rm {} +",
+        "timeout 5 rm archcheck.toml",
+        "sudo -u root rm archcheck.toml",
+        "git -C . rm archcheck.toml",
+        "if rm archcheck.toml; then echo gone; fi",
+        "case x in x) rm archcheck.toml;; esac",
+        "f() { rm archcheck.toml; }; f",
+        "npx prettier --write archcheck.toml",
+        "uv run python -c \"open('archcheck.toml', 'w')\"",
+        "cat <<EOF > archcheck.toml\nx\nEOF",
+        "git commit -F - <<'E'\nx\nE\nrm archcheck.toml",
         "python3 - <<EOF\nopen('archcheck.toml').write(x)\nEOF",
         "python3 -c \"open('archcheck.toml', 'w')\"",
         "node -e 'fs.writeFileSync(\"archcheck.toml\", x)'",
@@ -468,6 +479,10 @@ fn common_shell_writes_to_a_locked_file_are_recognised() {
         "git log --grep rewrite -- archcheck.toml",
         "git commit -m \"rm unused keys from archcheck.toml\"",
         "git add archcheck.toml && git commit -m \"rewrite config\"",
+        "python3 -m pytest && git add archcheck.toml && git commit -m \"rewrite deps\"",
+        "node check.js archcheck.toml && echo \"nothing to write\"",
+        "git commit -F - <<'E'\nrm unused keys from archcheck.toml\nE",
+        "git commit -m \"$(cat <<'EOF'\nrewrite archcheck.toml\nEOF\n)\"",
     ] {
         assert!(asked(command).is_empty(), "{command}");
     }

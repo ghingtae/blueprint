@@ -355,7 +355,12 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     add("guard", "locked-read", file_event("Read", FX / "clean/archcheck.toml"))
     inside = str(FX / "clean/archcheck.toml")
     add("guard", "locked-bash-from-outside", {"tool_name": "Bash", "cwd": str(sandbox), "tool_input": {"command": f"rm {inside}"}})
+    for name, folder in {"long": "a" * 300, "nul": "\0"}.items():
+        add("guard", f"locked-bash-unknowable-{name}", {"tool_name": "Bash", "cwd": str(sandbox), "tool_input": {"command": f"rm {folder}/package.json"}})
     locked_commands = {
+        "find-exec": "find . -name package.json -exec rm {} +", "if": "if rm package.json; then echo gone; fi", "npx-write": "npx prettier --write package.json",
+        "git-folder": "git -C . rm package.json", "message-heredoc": "git commit -F - <<'E'\nrm package.json\nE\nrm archcheck.toml",
+        "test-then-commit": 'python3 -m pytest && git add package.json && git commit -m "rewrite deps"', "cat-heredoc": "cat <<EOF > archcheck.toml\nx\nEOF",
         "folder": "rm -rf .github/", "other-case": "echo x > ARCHCHECK.TOML", "clobber": "echo x >| archcheck.toml", "sudo": "sudo rm -f archcheck.toml",
         "word-in-a-search": "grep -n rm package.json", "read-into-tee": "tee /tmp/x < package.json", "commit": 'git add package.json && git commit -m "rewrite config"',
         "heredoc": "python3 - <<EOF\nopen('archcheck.toml').write(x)\nEOF", "control-character": "rm\u001fpackage.json",
