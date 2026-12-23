@@ -1,0 +1,33 @@
+name: _deploy
+
+# 배포 순서는 여기에만 적는다. cd 와 deploy-dev, deploy-stg, deploy-prod 가 환경 이름만 바꿔 부른다.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: dev, stg, prod 가운데 하나
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    # 같은 환경에는 한 번에 하나만 배포한다. 도는 배포는 끊지 않는다.
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v7
+      # <언어 준비>
+      # <배포할 곳에 로그인>
+      - name: 배포
+        run: <배포 명령>
+      - name: 배포된 곳이 새 버전으로 응답하는가
+        run: <확인 명령>

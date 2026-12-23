@@ -507,52 +507,56 @@ Kotlin은 Konsist의 `assertArchitecture`에서 domain은 아무것에도 의존
 
 검사 규칙은 매번 실행되는 곳이 있어야 지켜진다. 팀은 CI/CD 도구로 GitHub Actions를 쓴다. 워크플로 정의는 `.github/workflows/` 아래의 YAML 파일로 만들어 소스 저장소에 함께 커밋한다 [19]. 정의가 저장소에 있으면 모든 브랜치와 풀 리퀘스트에 같은 검사가 돌고, 워크플로도 다른 코드처럼 리뷰된다. 저장소 호스팅에 붙어 있는 관리형 서비스이므로 CI 서버를 따로 설치하고 운영할 필요가 없다.
 
-모든 저장소의 워크플로는 같은 단계 순서를 따른다. 정적 검사(린트와 타입 검사), 9.1절의 의존 방향 검사, 8.4절의 계약 생성 비교, 테스트, 빌드, 배포 순이다. 풀 리퀘스트에서는 빌드까지만 실행해 병합 여부를 판단하고, 개발 브랜치(`develop`)에 병합되면 개발 환경에 자동으로 배포한다. 운영 배포는 저장소의 버전 태그(`v1.4.0`)를 기준으로 하고, 사람의 승인을 거친다. 승인은 GitHub의 환경(environment) 기능으로 건다. `prod` 환경에 승인자를 지정해 두면 그 환경을 쓰는 작업은 승인이 날 때까지 멈춘다 [19]. 비공개 저장소에서 승인자 지정이 되는지는 조직의 요금제에 따라 다르므로 처음 설정할 때 확인한다.
+모든 저장소의 워크플로는 같은 단계 순서를 따른다. 정적 검사(린트와 타입 검사), 9.1절의 의존 방향 검사, 8.4절의 계약 생성 비교, 테스트, 빌드, 배포 순이다. 풀 리퀘스트에서는 빌드까지만 실행해 병합 여부를 판단하고, 개발 브랜치(`develop`)에 병합되면 개발 환경에 자동으로 배포한다. 운영 전 확인 환경(`stg`)과 운영 환경(`prod`)에는 사람이 워크플로를 직접 실행해 배포한다. 운영에는 저장소의 버전 태그(`v1.4.0`)만 나간다. GitHub의 환경(environment) 기능으로 `prod`에 승인자를 지정하면 실행한 뒤에도 승인이 날 때까지 멈추게 할 수 있다 [19]. 다만 비공개 저장소의 승인자 지정은 GitHub Enterprise에서만 되므로, 그 밖의 비공개 저장소에서는 직접 실행하는 것이 곧 승인이다. 파일 이름과 레포 이름의 규칙은 [레포 이름과 워크플로](../harness/conventions.md)에 있다.
 
 의존 방향 검사, 실패 삼킴 검사(TypeScript 의 빈 `catch` 와 Python 의 Ruff `BLE001`·`S110`), 계약 생성 비교는 팀 공통 저장소의 재사용 워크플로가 맡는다. 각 저장소는 이 워크플로를 한 줄로 부르므로, 검사 규칙을 고치면 공통 저장소의 버전 하나만 올리면 된다(5편 6절).
 
 ```yaml
-# .github/workflows/server.yml (Rust 백엔드 저장소)
-name: server
+# .github/workflows/arch.yml (구조 검사)
+name: arch
 on:
   pull_request:
   push:
-    branches: [develop, main]
-    tags: ['v*']
+    branches: [main]
 jobs:
   arch:
-    uses: ghingtae/blueprint/.github/workflows/arch.yml@v0.2.5
+    uses: ghingtae/blueprint/.github/workflows/arch.yml@v0.2.6
     with:
       harness_repo: ghingtae/blueprint
-      harness_ref: v0.2.5
+      harness_ref: v0.2.6
       contract_generate: ./scripts/generate-contracts.sh
+```
+
+```yaml
+# .github/workflows/ci.yml (Rust 백엔드 저장소)
+name: ci
+on:
+  pull_request:
+jobs:
   check:
-    needs: arch
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Lint & Type
+      - uses: actions/checkout@v7
+      - name: 린트와 타입 검사
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Test
+      - name: 테스트
         run: cargo test --workspace
-      - name: Build
+      - name: 빌드
         run: cargo build --workspace --release
-  deploy-dev:
-    if: github.ref == 'refs/heads/develop'
-    needs: check
-    runs-on: ubuntu-latest
-    environment: dev
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./scripts/deploy.sh dev
-  deploy-prod:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: check
-    runs-on: ubuntu-latest
-    environment: prod
-    steps:
-      - uses: actions/checkout@v4
-      - run: ./scripts/deploy.sh prod
+```
+
+```yaml
+# .github/workflows/cd.yml (저절로 배포하는 것은 이것뿐이다. deploy-stg.yml 과 deploy-prod.yml 은 손으로 실행한다)
+name: cd
+on:
+  push:
+    branches: [develop]
+jobs:
+  deploy:
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      environment: dev
+    secrets: inherit
 ```
 
 단계 이름과 순서를 모든 저장소에서 맞추면 어느 저장소의 결과를 보더라도 어느 단계에서 실패했는지 바로 읽힌다. 언어마다 달라지는 것은 각 단계 안의 명령뿐이다.
