@@ -349,6 +349,19 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     for name, command in commands.items():
         add("guard", f"bash-{name}", {"tool_name": "Bash", "cwd": str(FX), "tool_input": {"command": command}})
 
+    # 구조를 지키는 설정은 막지 않고 사람에게 묻는다(A13). 답은 stdout 의 JSON 이다.
+    for name in ("archcheck.toml", "package.json", "web/vite.config.ts", ".github/workflows/arch.yml", ".github/CODEOWNERS"):
+        add("guard", f"locked-edit-{Path(name).name}", file_event("Edit", FX / "clean" / name))
+    add("guard", "locked-read", file_event("Read", FX / "clean/archcheck.toml"))
+    locked_commands = {
+        "redirect": "echo x > archcheck.toml", "append-glued": "echo x>>'archcheck.toml'", "tee": "cat a 2>&1 | tee -a archcheck.toml",
+        "sed-in-place": "sed -i '' s/a/b/ archcheck.toml", "sed-print": "sed -n 1,5p archcheck.toml", "remove-two": "rm archcheck.toml package.json",
+        "copy-over": "cp /tmp/a archcheck.toml", "copy-away": "cp archcheck.toml /tmp/a", "read": "cat archcheck.toml 2>/dev/null",
+        "script": "python3 -c \"open('archcheck.toml', 'w')\"", "with-a-secret": "cat .env > archcheck.toml",
+    }
+    for name, command in locked_commands.items():
+        add("guard", f"locked-bash-{name}", {"tool_name": "Bash", "cwd": str(FX / "clean"), "tool_input": {"command": command}})
+
     svc = copy(sandbox, "python", "guard-link-secret")
     (svc / ".env").write_text("X=1\n")
     (svc / "notes.txt").symlink_to(".env")

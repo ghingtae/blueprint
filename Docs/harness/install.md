@@ -103,6 +103,7 @@ claude plugin install bcode@blueprint --scope project
 - **세션 시작.** `archcheck.toml` 이 있는 레포에서 세션이 시작되면 팀 공통 구조를 쓴다는 안내와 규칙 원천이 나옵니다.
 - **저장 직후 검사.** AI가 파일을 쓰거나 고친 직후, 그리고 셸 명령이 끝난 뒤 구조 검사기가 돌고 위반을 바로 알려 줍니다. 위반은 예외로 두지 않고 고칩니다.
 - **보호 파일 차단.** `.env`, 키 파일, 생성 코드처럼 AI가 읽거나 고치면 안 되는 파일을 막습니다.
+- **설정 변경은 사람에게 묻기.** `archcheck.toml` 이 있는 레포에서 AI가 `archcheck.toml`, `package.json`, `vite.config.*`, `.github/workflows/`, `CODEOWNERS` 를 고치려 하면 확인 창이 뜹니다. 규칙을 느슨하게 하는 변경인지 보고 승인합니다.
 - **스킬.** 판단이 필요한 절차를 스킬로 안내합니다. 진입점은 `arch` 입니다.
 
 | 스킬 | 쓰는 때 |

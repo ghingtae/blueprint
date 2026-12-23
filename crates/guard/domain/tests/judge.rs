@@ -1,7 +1,7 @@
 //! 보호 판정. 값만 넣는다.
 
-use core_types::{PROTECTED_PATHS, RuleId};
-use guard_domain::{Access, Dialect, Generated, Spelling, Target, ToolCall, judge};
+use core_types::{LOCKED_PATHS, PROTECTED_PATHS, RuleId};
+use guard_domain::{Access, Dialect, Generated, Spelling, Target, ToolCall, judge, locked_files, locked_words};
 
 fn file(access: Access, rel: &str, generated: Generated) -> ToolCall {
     ToolCall::File {
@@ -395,4 +395,69 @@ fn a_powershell_named_argument_is_reported_once() {
         vec!["cert.pem", ".env"],
         shell(Dialect::PowerShell, "Get-Content -Path:cert.pem -Other:.env")
     );
+}
+
+#[test]
+fn a_locked_file_is_asked_about_only_when_edited_in_a_governed_repo() {
+    let ask = |access, rel: &str, generated| {
+        let targets = [Target {
+            spellings: vec![spelled(rel, generated)],
+        }];
+        !locked_files(access, &targets, LOCKED_PATHS).is_empty()
+    };
+    let governed = || Generated::Known(Vec::new());
+    for rel in [
+        "archcheck.toml",
+        "package.json",
+        "web/vite.config.ts",
+        ".github/workflows/arch.yml",
+        ".github/CODEOWNERS",
+    ] {
+        assert!(ask(Access::Edit, rel, governed()), "{rel}");
+        assert!(!ask(Access::Read, rel, governed()), "{rel}");
+        assert!(!ask(Access::Edit, rel, Generated::NoConfig), "{rel}");
+    }
+    assert!(ask(
+        Access::Edit,
+        "archcheck.toml",
+        Generated::Unreadable {
+            target_is_the_config: true
+        }
+    ));
+    assert!(!ask(Access::Edit, "src/package.ts", governed()));
+}
+
+#[test]
+fn common_shell_writes_to_a_locked_file_are_recognised() {
+    let asked = |command: &str| {
+        locked_words(command, LOCKED_PATHS)
+            .into_iter()
+            .map(|v| v.file.to_string())
+            .collect::<Vec<_>>()
+    };
+    for command in [
+        "echo x > archcheck.toml",
+        "echo x>>'archcheck.toml'",
+        "cat a 2>&1 | tee -a archcheck.toml",
+        "sed -i '' s/a/b/ archcheck.toml",
+        "/usr/bin/sed -Ei s/a/b/ archcheck.toml",
+        "cd x && rm archcheck.toml",
+        "git mv archcheck.toml old.toml",
+        "cp /tmp/a archcheck.toml",
+        "python3 -c \"open('archcheck.toml', 'w')\"",
+        "node -e 'fs.writeFileSync(\"archcheck.toml\", x)'",
+        "Set-Content -Path archcheck.toml -Value x",
+    ] {
+        assert_eq!(["archcheck.toml"], asked(command).as_slice(), "{command}");
+    }
+    for command in [
+        "cat archcheck.toml 2>/dev/null",
+        "sed -n 1,5p archcheck.toml",
+        "cp archcheck.toml /tmp/x",
+        "python3 archcheck.py --config archcheck.toml",
+        "git diff archcheck.toml > /tmp/d",
+        "npm install",
+    ] {
+        assert!(asked(command).is_empty(), "{command}");
+    }
 }

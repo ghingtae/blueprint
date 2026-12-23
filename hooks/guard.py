@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+import re
 import shlex
 import sys
+from pathlib import Path
 
 from _load import archcheck as ac, read_event, target_paths
 
@@ -45,20 +48,70 @@ def check_path(path, tool, rules) -> list:
     return []
 
 
+def locked(rel: str, rules: dict) -> bool:
+    return any(ac.glob_match(rel, p) for p in rules["locked"]["paths"])
+
+
+def locked_file(path, tool, rules) -> list:
+    """사람에게 물어야 하는 수정(A13). archcheck.toml 이 없는 레포는 묻지 않는다."""
+    cfg_path = ac.find_config(path.parent)
+    if cfg_path is None or tool not in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+        return []
+    rel = path.relative_to(cfg_path.parent).as_posix()
+    return [ac.Violation("A13", rel, 0, "구조를 지키는 설정 파일을 고친다")] if locked(rel, rules) else []
+
+
+# 셸 명령은 흔한 쓰기만 알아본다. Rust 판(crates/guard/domain/src/locked.rs)과 같은 규칙이다.
+WRITERS = {"tee", "rm", "mv", "truncate", "set-content", "add-content", "out-file", "remove-item", "move-item"}
+COPIERS = {"cp", "ln", "copy-item"}
+EDITORS = {"sed", "perl", "ruby"}
+SCRIPT_WRITES = ("write", '"w"', "'w'")
+
+
+def locked_words(command: str, rules: dict) -> list:
+    found = []
+    for part in re.split(r"[;&|\n]", command.replace(">", " > ")):
+        words = [w for w in (w.strip("\"'()`{}") for w in part.split()) if w]
+        names = {w.rsplit("/", 1)[-1].lower() for w in words}
+        in_place = any(w.startswith("--in-place") or (w.startswith("-") and not w.startswith("--") and "i" in w) for w in words)
+        writes_all = bool(names & WRITERS) or (bool(names & EDITORS) and in_place)
+        writes_last = bool(names & COPIERS)
+        for i, w in enumerate(words):
+            if (writes_all or (i and words[i - 1] == ">") or (writes_last and i + 1 == len(words))) and locked(w, rules):
+                found.append(w)
+    if any(mark in command for mark in SCRIPT_WRITES):
+        found += [w for w in re.split(r"[\s\"'()`,;>]", command) if locked(w, rules)]
+    return [ac.Violation("A13", w, 0, "셸 명령이 구조를 지키는 설정 파일을 고친다") for w in dict.fromkeys(found)]
+
+
+def ask(hits: list, rules: dict) -> None:
+    """Claude Code 가 사람에게 확인 창을 띄운다. 종료 코드가 0 일 때만 읽는다."""
+    reason = "\n".join(ac.format_violation(v, rules) for v in hits)
+    answer = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": reason}}
+    sys.stdout.buffer.write((json.dumps(answer, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
+
+
 def main() -> int:
     event = read_event()
     rules = ac.load_rules()
     hits = []
+    asks = []
     if event.get("tool_name") == "Bash":
         command = (event.get("tool_input") or {}).get("command", "")
         for token in command_tokens(command):
             if protected(token, rules):
                 hits.append(ac.Violation("A10", token, 0, "셸 명령이 보호된 파일을 다룬다"))
+        asks = locked_words(command, rules)
+        if asks and ac.find_config(ac.on_disk(Path(event.get("cwd") or "."))) is None:
+            asks = []
     else:
         for path in target_paths(event):
             hits += check_path(path, event.get("tool_name"), rules)
+            asks += locked_file(path, event.get("tool_name"), rules)
     for v in hits:
         print(ac.format_violation(v, rules), file=sys.stderr)
+    if asks and not hits:
+        ask(asks, rules)
     return 2 if hits else 0
 
 

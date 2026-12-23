@@ -1,12 +1,12 @@
-//! 도구 호출 전 보호 판정(A09, A10)의 adapter/inbound. 바깥이 먼저 부르는 쪽. PreToolUse 훅 이벤트 JSON 을 유스케이스 입력으로 옮기고, 결과를 stderr 와 종료 코드로 옮긴다.
+//! 도구 호출 전 보호 판정(A09, A10, A13)의 adapter/inbound. 바깥이 먼저 부르는 쪽. PreToolUse 훅 이벤트 JSON 을 유스케이스 입력으로 옮기고, 결과를 stdout, stderr, 종료 코드로 옮긴다.
 
 use std::io::{self, Write};
 use std::path::PathBuf;
 
 use core_platform::RawPath;
-use guard_application::{Guard, Request};
+use guard_application::{Guard, Request, Verdict};
 use guard_domain::{Access, Dialect};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 /// `bcode hook guard` 의 종료 코드. Claude Code 는 2 를 "이 도구 호출을 막는다"로 읽는다.
 pub const ALLOWED: u8 = 0;
@@ -15,8 +15,8 @@ pub const BLOCKED: u8 = 2;
 /// 판정하지 못한 호출은 막는다. 통과시키면 보호가 조용히 사라진다.
 const CANNOT_JUDGE: &str = "보호 파일을 판정할 수 없어 이 도구 호출을 막는다.";
 
-/// stdin 으로 받은 PreToolUse 이벤트를 판정한다.
-pub fn guard(event: &[u8], guard: &Guard<'_>, err: &mut dyn Write) -> io::Result<u8> {
+/// stdin 으로 받은 PreToolUse 이벤트를 판정한다. 사람에게 물을 일은 stdout 의 JSON 으로 알린다. Claude Code 는 종료 코드가 0 일 때만 그것을 읽는다.
+pub fn guard(event: &[u8], guard: &Guard<'_>, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<u8> {
     let request = match request_of(event) {
         Ok(Some(request)) => request,
         Ok(None) => return Ok(ALLOWED),
@@ -25,17 +25,32 @@ pub fn guard(event: &[u8], guard: &Guard<'_>, err: &mut dyn Write) -> io::Result
             return Ok(BLOCKED);
         }
     };
-    let hits = match guard.judge(&request) {
-        Ok(hits) => hits,
+    let verdict = match guard.judge(&request) {
+        Ok(verdict) => verdict,
         Err(e) => {
             writeln!(err, "bcode: {e}. {CANNOT_JUDGE}")?;
             return Ok(BLOCKED);
         }
     };
-    for hit in &hits {
-        writeln!(err, "{hit}")?;
+    match verdict {
+        Verdict::Allow => Ok(ALLOWED),
+        Verdict::Ask(hits) => {
+            let reason = hits.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+            let answer = json!({ "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "ask",
+                "permissionDecisionReason": reason,
+            }});
+            writeln!(out, "{answer}")?;
+            Ok(ALLOWED)
+        }
+        Verdict::Block(hits) => {
+            for hit in &hits {
+                writeln!(err, "{hit}")?;
+            }
+            Ok(BLOCKED)
+        }
     }
-    Ok(if hits.is_empty() { ALLOWED } else { BLOCKED })
 }
 
 /// 판정할 것이 없는 호출(경로도 명령도 없는 도구)은 `None` 이다.
@@ -57,18 +72,22 @@ fn request_of(event: &[u8]) -> Result<Option<Request>, String> {
     };
     if let Some(dialect) = dialect {
         let command = text_of(input, "command")?.unwrap_or_default();
-        return Ok(Some(Request::Shell { dialect, command }));
+        let cwd = cwd_of(event)?;
+        return Ok(Some(Request::Shell { dialect, command, cwd }));
     }
     for key in ["file_path", "notebook_path", "path"] {
         if let Some(path) = text_of(input, key)? {
-            let cwd = text_of(event, "cwd")?.unwrap_or_else(|| ".".to_owned());
             return Ok(Some(Request::File {
                 access: Access::of_tool(&tool),
-                path: RawPath::new(PathBuf::from(cwd).join(path)),
+                path: RawPath::new(cwd_of(event)?.join(path)),
             }));
         }
     }
     Ok(None)
+}
+
+fn cwd_of(event: &Map<String, Value>) -> Result<PathBuf, String> {
+    Ok(PathBuf::from(text_of(event, "cwd")?.unwrap_or_else(|| ".".to_owned())))
 }
 
 /// 없거나 빈 값은 `None`. 글이 아닌 값은 오류다(무엇을 가리키는지 알 수 없다).

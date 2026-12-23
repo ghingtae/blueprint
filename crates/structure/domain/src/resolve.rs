@@ -33,12 +33,14 @@ impl RootShape {
 pub struct Scope<'a> {
     pub declared: &'a Declared,
     pub root: &'a RootLang,
+    /// 이 루트를 archcheck.toml 에 적은 경로. 설정 폴더 기준이다.
+    pub root_path: &'a str,
     pub shape: RootShape,
     /// 모든 Kotlin 루트에서 모은 package 접두사. 긴 것부터다.
     pub kotlin_prefixes: &'a [Vec<String>],
 }
 
-/// 뜻을 붙인 import. 내부이거나 외부이거나 둘 중 하나다.
+/// 뜻을 붙인 import. 내부, 외부 라이브러리, 소스 루트 밖의 파일 가운데 하나다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Import {
     Internal {
@@ -52,6 +54,11 @@ pub enum Import {
         line: u32,
         raw: String,
         package: String,
+    },
+    /// 경로로 가리켰는데 어느 TypeScript 루트에도 들지 않는다.
+    Outside {
+        line: u32,
+        raw: String,
     },
 }
 
@@ -72,7 +79,7 @@ fn external(line: u32, raw: impl Into<String>, package: impl Into<String>) -> Op
     })
 }
 
-/// `from` 은 import 를 적은 파일의 루트 기준 조각이다. 루트 밖으로 나가는 import 는 `None` 이다(검사하지 않는다).
+/// `from` 은 import 를 적은 파일의 루트 기준 조각이다. 판정할 것이 없는 import 는 `None` 이다.
 pub fn resolve(raw: RawImport, from: &Segments, scope: &Scope<'_>) -> Option<Import> {
     match raw {
         RawImport::PythonAbsolute { line, dotted } => python_absolute(line, dotted, scope),
@@ -163,26 +170,43 @@ fn python_absolute(line: u32, dotted: Vec<String>, scope: &Scope<'_>) -> Option<
     external(line, raw, head)
 }
 
-/// 경로 조각을 이어 붙이며 `.` 과 `..` 을 정리한다. 루트 밖으로 나가면 `None`.
-fn normalize(base: &[String], parts: &[&str]) -> Option<Vec<String>> {
-    let mut out = base.to_vec();
+/// 경로 조각의 `.` 과 `..` 을 정리한다. 처음보다 위로 올라간 만큼은 `..` 로 남긴다.
+fn tidy<'p>(parts: impl IntoIterator<Item = &'p str>) -> Vec<&'p str> {
+    let mut out: Vec<&str> = Vec::new();
     for part in parts {
-        match *part {
-            ".." => {
-                out.pop()?;
+        match part {
+            ".." if out.last().is_some_and(|last| *last != "..") => {
+                out.pop();
             }
             "." | "" => {}
-            name => out.push(name.to_owned()),
+            name => out.push(name),
         }
     }
-    Some(out)
+    out
+}
+
+/// `parts` 는 설정 폴더 기준 경로다. 어느 TypeScript 루트의 안이면 그 루트의 자리이고, 아니면 소스 루트 밖이다.
+fn script_path<'p>(line: u32, text: &str, parts: impl IntoIterator<Item = &'p str>, declared: &Declared) -> Option<Import> {
+    let target = tidy(parts);
+    for root in &declared.roots {
+        if matches!(root.lang, RootLang::TypeScript { .. })
+            && let Some(inside) = target.strip_prefix(tidy(root.path.split('/')).as_slice())
+        {
+            return internal(line, text, inside.iter().copied(), true);
+        }
+    }
+    Some(Import::Outside {
+        line,
+        raw: text.to_owned(),
+    })
 }
 
 fn specifier(line: u32, text: String, from: &Segments, scope: &Scope<'_>) -> Option<Import> {
     let parts: Vec<&str> = text.split('/').collect();
+    let root_parts = scope.root_path.split('/');
     if text.starts_with('.') {
-        let target = normalize(from.dirs(), &parts)?;
-        return internal(line, text.clone(), target, true);
+        let dirs = from.dirs().iter().map(String::as_str);
+        return script_path(line, &text, root_parts.chain(dirs).chain(parts), scope.declared);
     }
     let aliases: &[(String, String)] = match scope.root {
         RootLang::TypeScript { alias } => alias,
@@ -190,8 +214,11 @@ fn specifier(line: u32, text: String, from: &Segments, scope: &Scope<'_>) -> Opt
     };
     if let Some((prefix, replacement)) = aliases.iter().find(|(prefix, _)| text.starts_with(prefix.as_str())) {
         let rest = format!("{}/{}", replacement.trim_matches('/'), text.get(prefix.len()..).unwrap_or_default());
-        let target = normalize(&[], &rest.split('/').collect::<Vec<_>>())?;
-        return internal(line, text.clone(), target, true);
+        return script_path(line, &text, root_parts.chain(rest.split('/')), scope.declared);
+    }
+    if text.starts_with('/') {
+        // 번들러는 `/` 를 프로젝트 폴더로 읽는다.
+        return script_path(line, &text, parts, scope.declared);
     }
     let package = if text.starts_with('@') {
         parts.iter().take(2).copied().collect::<Vec<_>>().join("/")

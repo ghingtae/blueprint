@@ -2,8 +2,8 @@
 
 use core_types::{ContextName, Lang, ReportPath, RuleId, Segments};
 use structure_domain::{
-    Declared, Import, Place, PythonMinor, RawConfig, RawImport, RawPython, RawRoot, RootLang, RootPresence, RootShape, Scope, declare_head,
-    declare_root, judge, kotlin_prefix, locate_file, resolve,
+    Declared, Import, Place, PythonMinor, RawConfig, RawImport, RawPython, RawRoot, RootDecl, RootLang, RootPresence, RootShape, Scope,
+    declare_head, declare_root, judge, kotlin_prefix, locate_file, resolve,
 };
 
 fn declared(contexts: &[&str]) -> Declared {
@@ -27,6 +27,7 @@ fn rules(declared: &Declared, root: &RootLang, shape: RootShape, from: &str, raw
     let scope = Scope {
         declared,
         root,
+        root_path: "src",
         shape,
         kotlin_prefixes: &[strings(&["com", "team", "shop"])],
     };
@@ -193,13 +194,19 @@ fn a_relative_import_is_resolved_from_the_file() {
 
 #[test]
 fn a_typescript_specifier_is_relative_aliased_or_a_package() {
-    let d = declared(&["ordering", "payment"]);
     let root = RootLang::TypeScript {
         alias: vec![
             ("@/payment/".to_owned(), "ordering/domain/".to_owned()),
             ("@/".to_owned(), String::new()),
         ],
     };
+    let mut d = declared(&["ordering", "payment"]);
+    for path in ["src", "./packages/kit/"] {
+        d.roots.push(RootDecl {
+            path: path.to_owned(),
+            lang: root.clone(),
+        });
+    }
     let check = |from: &str, text: &str| rules(&d, &root, RootShape::default(), from, spec(text));
     assert_eq!([RuleId::A03], check("ordering/domain/a.ts", "../application/place").as_slice());
     assert_eq!(
@@ -210,11 +217,29 @@ fn a_typescript_specifier_is_relative_aliased_or_a_package() {
         check("ordering/application/a.ts", "@/payment/money").is_empty(),
         "긴 접두사가 먼저다"
     );
-    assert!(
-        check("ordering/domain/a.ts", "../../../outside").is_empty(),
-        "루트 밖은 검사하지 않는다"
-    );
-    assert!(check("ordering/domain/a.ts", "@/../outside").is_empty());
+    for outside in [
+        "../../../lib/rate",
+        "../../../lib/rate.TS",
+        "@/../lib/rate",
+        "/lib/rate.ts?worker",
+        "../../../..",
+    ] {
+        assert_eq!([RuleId::A01], check("ordering/domain/a.ts", outside).as_slice(), "{outside}");
+    }
+    for data in ["../../../data/rate.json", "/content/rules.TOML?raw", "@/../styles/base.css#x"] {
+        assert!(check("ordering/domain/a.ts", data).is_empty(), "{data}");
+    }
+    for back_inside in [
+        "/src/ordering/application/place",
+        "../../../src/ordering/application/place",
+        "../../../packages/kit/ordering/application/x",
+    ] {
+        assert_eq!(
+            [RuleId::A03],
+            check("ordering/domain/a.ts", back_inside).as_slice(),
+            "{back_inside}"
+        );
+    }
     assert_eq!([RuleId::A08], check("ordering/domain/a.ts", "@team/pkg/deep").as_slice());
     assert_eq!([RuleId::A08], check("ordering/domain/a.ts", "zod/v4").as_slice());
 }
@@ -233,6 +258,7 @@ fn a_cargo_dependency_is_placed_by_path_first_and_by_name_second() {
         let scope = Scope {
             declared: &d,
             root: &RootLang::Rust,
+            root_path: "src",
             shape: RootShape::default(),
             kotlin_prefixes: &[],
         };

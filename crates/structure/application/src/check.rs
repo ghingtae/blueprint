@@ -248,9 +248,11 @@ impl<'c, 'p> Run<'c, 'p> {
         self.checked.insert(file.clone());
         let shown = workspace.config_dir.report_path(file.as_path());
         let declared = &workspace.declared;
+        let root_path = declared.roots.get(index).map_or("", |decl| decl.path.as_str());
         let scope = Scope {
             declared,
             root: lang,
+            root_path,
             shape: workspace.shapes.get(index).copied().unwrap_or_default(),
             kotlin_prefixes: &[],
         };
