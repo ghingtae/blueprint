@@ -33,7 +33,7 @@ claude plugin install bcode@blueprint
 
 `stable` 은 리뷰와 검사를 통과한 버전만 올라가는 브랜치입니다. **설치한 뒤 자동 업데이트를 한 번 켭니다.** `/plugin` 을 입력하고 **Marketplaces** 탭에서 `blueprint` 를 골라 자동 업데이트를 켜면, 그 뒤로는 새 버전을 저절로 받습니다.
 
-그 화면에 자동 업데이트 항목이 없으면 Claude Code 자체의 자동 업데이트가 꺼진 컴퓨터입니다. 플러그인만 저절로 받게 하려면 셸 설정에 환경 변수를 더합니다. macOS 의 zsh 라면 다음을 한 번 실행하고, **새 터미널 창에서** Claude Code 를 다시 켭니다. 이미 열려 있던 창에는 적용되지 않습니다.
+그 화면에 자동 업데이트 항목이 없으면 Claude Code 자체의 자동 업데이트가 꺼진 컴퓨터입니다. 플러그인만 저절로 받게 하려면 셸 설정에 환경 변수를 더합니다. macOS 의 zsh 라면 다음을 한 번 실행하고, **새 터미널 창에서** Claude Code 를 다시 켭니다. 이미 열려 있던 창에는 적용되지 않습니다. 그다음 같은 화면에서 `blueprint` 의 자동 업데이트를 켭니다. 환경 변수만으로는 켜지지 않습니다.
 
 ```bash
 echo 'export FORCE_AUTOUPDATE_PLUGINS=1' >> ~/.zshrc
