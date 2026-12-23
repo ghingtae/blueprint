@@ -43,78 +43,150 @@ const SCRIPT_WRITES: [&str; 3] = ["write", "\"w\"", "'w'"];
 const READERS: [&str; 16] = [
     "cat", "head", "tail", "less", "grep", "egrep", "rg", "wc", "diff", "ls", "stat", "file", "jq", "echo", "printf", "gh",
 ];
-const GIT_READERS: [&str; 9] = ["add", "commit", "log", "diff", "show", "status", "grep", "blame", "push"];
+const GIT_READERS: [&str; 10] = ["add", "commit", "log", "diff", "show", "status", "grep", "blame", "push", "tag"];
 const SPACES: [char; 6] = [' ', '\t', '\n', '\r', '\u{b}', '\u{c}'];
 const WRAPPERS: [char; 7] = ['"', '\'', '(', ')', '`', '{', '}'];
 
+fn words_of(part: &str) -> Vec<&str> {
+    part.split(SPACES)
+        .map(|word| word.trim_matches(WRAPPERS))
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
 fn only_reads(words: &[&str]) -> bool {
-    let mut called = words.iter().filter(|word| !word.contains('='));
+    let mut called = words.iter().filter(|word| !word.contains('=') && !word.starts_with('-'));
     let name = called.next().and_then(|word| word.rsplit('/').next()).unwrap_or_default();
     READERS.contains(&name) || (name == "git" && called.next().is_some_and(|sub| GIT_READERS.contains(sub)))
 }
 
-/// `<<'EOF'` 의 EOF. 읽기만 하는 명령에 딸린 글(커밋 메시지 같은 것)은 명령이 아니다.
-fn heredoc_end<'w>(words: &[&'w str]) -> Option<&'w str> {
-    words.windows(3).find_map(|three| match three {
-        ["<", "<", end] => Some(end.trim_start_matches('-').trim_matches(['"', '\''])),
-        _ => None,
-    })
+/// `<<'EOF'` 의 EOF. `<<<` 는 heredoc 이 아니다.
+fn heredoc_end(words: &[&str]) -> Option<String> {
+    let mut before = "";
+    for three in words.windows(3) {
+        if let ["<", "<", end] = three
+            && *end != "<"
+            && before != "<"
+        {
+            return Some(end.trim_start_matches('-').replace(['"', '\'', '\\'], "")).filter(|end| !end.is_empty());
+        }
+        before = three.first().copied().unwrap_or_default();
+    }
+    None
+}
+
+struct Piece<'c> {
+    text: &'c str,
+    /// 따옴표 안에서 시작했는가.
+    began_quoted: bool,
+}
+
+/// 줄을 `;`, `&`, `|` 에서 자르고 줄 끝의 따옴표 상태를 함께 낸다. 끝내 닫히지 않는 따옴표는 글자로 본다.
+fn split_line<'c>(line: &'c str, later: &[&str], mut quote: Option<char>) -> (Vec<Piece<'c>>, Option<char>) {
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    let mut began_quoted = quote.is_some();
+    let mut escaped = false;
+    let mut before = ' ';
+    for (i, c) in line.char_indices() {
+        let after = line.get(i + c.len_utf8()..).unwrap_or_default();
+        if escaped {
+            escaped = false;
+        } else if c == '\\' && quote != Some('\'') {
+            escaped = true;
+        } else if quote == Some(c) {
+            quote = None;
+        } else if quote.is_none() && c == '#' && SPACES.contains(&before) {
+            break;
+        } else if quote.is_none() && matches!(c, '"' | '\'') && (after.contains(c) || later.iter().any(|other| other.contains(c))) {
+            quote = Some(c);
+        }
+        if matches!(c, ';' | '&' | '|') {
+            pieces.push(Piece {
+                text: line.get(start..i).unwrap_or_default(),
+                began_quoted,
+            });
+            start = i + 1;
+            began_quoted = quote.is_some();
+        }
+        before = c;
+    }
+    pieces.push(Piece {
+        text: line.get(start..).unwrap_or_default(),
+        began_quoted,
+    });
+    (pieces, quote)
+}
+
+/// 명령의 조각과, 그 조각이 읽기만 하는지. 따옴표와 heredoc 안의 글은 그것을 연 명령을 따른다.
+fn parts_of(text: &str) -> Vec<(&str, bool)> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut rest = lines.as_slice();
+    let mut out = Vec::new();
+    let mut quote = None;
+    let mut reads = false;
+    while let Some((line, later)) = rest.split_first() {
+        rest = later;
+        let (pieces, open) = split_line(line, later, quote);
+        quote = open;
+        let mut end = None;
+        let mut body_reads = true;
+        for piece in pieces {
+            let words = words_of(piece.text);
+            if !piece.began_quoted {
+                reads = only_reads(&words);
+            }
+            out.push((piece.text, reads));
+            end = end.or_else(|| heredoc_end(&words));
+            body_reads = body_reads && (reads || end.is_none());
+        }
+        let closing = end.and_then(|end| later.iter().position(|line| line.trim_matches(SPACES) == end));
+        if let Some(closing) = closing {
+            if !body_reads {
+                let body = later.iter().take(closing);
+                out.extend(body.flat_map(|line| line.split([';', '&', '|'])).map(|part| (part, false)));
+            }
+            rest = later.get(closing + 1..).unwrap_or_default();
+        }
+    }
+    out
 }
 
 /// 셸 명령이 고치는 잠근 파일. 적힌 순서대로이고 같은 글은 한 번만 낸다.
 pub fn locked_words(command: &str, locked: &[&str]) -> Vec<Violation> {
     let is_locked = |word: &str| any_matches(locked, word.trim_end_matches('/'));
     let mut found: Vec<&str> = Vec::new();
-    let mut suspects: Vec<&str> = Vec::new();
-    let mut until: Option<&str> = None;
-    let spaced = command
+    let text = command
+        .replace("\\\n", " ")
         .replace(">|", ">")
         .replace(">&", ">")
         .replace('>', " > ")
         .replace('<', " < ");
-    for line in spaced.split('\n') {
-        if let Some(end) = until {
-            if line.trim() == end {
-                until = None;
+    let parts = parts_of(&text);
+    for (part, reads) in &parts {
+        let words = words_of(part);
+        let runs = |known: &[&str]| {
+            !reads
+                && words
+                    .iter()
+                    .any(|word| known.contains(&word.rsplit('/').next().unwrap_or_default().to_lowercase().as_str()))
+        };
+        let in_place =
+            |word: &&str| word.starts_with("--in-place") || (word.starts_with('-') && !word.starts_with("--") && word.contains('i'));
+        let writes_all = runs(&WRITERS) || (runs(&EDITORS) && words.iter().any(in_place));
+        let writes_last = runs(&COPIERS);
+        let mut before = "";
+        for (i, word) in words.iter().copied().enumerate() {
+            let written = before == ">" || (before != "<" && (writes_all || (writes_last && i + 1 == words.len())));
+            if written && is_locked(word) {
+                found.push(word);
             }
-            continue;
-        }
-        for part in line.split([';', '&', '|']) {
-            let words: Vec<&str> = part
-                .split(SPACES)
-                .map(|word| word.trim_matches(WRAPPERS))
-                .filter(|word| !word.is_empty())
-                .collect();
-            let reads = only_reads(&words);
-            if reads {
-                until = until.or_else(|| heredoc_end(&words));
-            } else {
-                suspects.push(part);
-            }
-            let runs = |known: &[&str]| {
-                !reads
-                    && words
-                        .iter()
-                        .any(|word| known.contains(&word.rsplit('/').next().unwrap_or_default().to_lowercase().as_str()))
-            };
-            let in_place =
-                |word: &&str| word.starts_with("--in-place") || (word.starts_with('-') && !word.starts_with("--") && word.contains('i'));
-            let writes_all = runs(&WRITERS) || (runs(&EDITORS) && words.iter().any(in_place));
-            let writes_last = runs(&COPIERS);
-            let mut before = "";
-            for (i, word) in words.iter().copied().enumerate() {
-                let written = before == ">" || (before != "<" && (writes_all || (writes_last && i + 1 == words.len())));
-                if written && is_locked(word) {
-                    found.push(word);
-                }
-                before = word;
-            }
+            before = word;
         }
     }
-    if suspects.iter().any(|part| SCRIPT_WRITES.iter().any(|mark| part.contains(mark))) {
-        let names = suspects
-            .iter()
-            .flat_map(|part| part.split(|c: char| SPACES.contains(&c) || "\"'()`,>".contains(c)));
+    let suspects = || parts.iter().filter(|(_, reads)| !reads).map(|(part, _)| *part);
+    if suspects().any(|part| SCRIPT_WRITES.iter().any(|mark| part.contains(mark))) {
+        let names = suspects().flat_map(|part| part.split(|c: char| SPACES.contains(&c) || "\"'()`,>".contains(c)));
         found.extend(names.filter(|name| is_locked(name)));
     }
     let mut hits: Vec<Violation> = Vec::new();

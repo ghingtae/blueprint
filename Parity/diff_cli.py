@@ -358,6 +358,22 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     for name, folder in {"long": "a" * 300, "nul": "\0"}.items():
         add("guard", f"locked-bash-unknowable-{name}", {"tool_name": "Bash", "cwd": str(sandbox), "tool_input": {"command": f"rm {folder}/package.json"}})
     locked_commands = {
+        "boundary-0": "cat <<< \"$x\"\nrm archcheck.toml",
+        "boundary-1": "grep -n \"<<<<<<<\" src/a.ts\nrm archcheck.toml",
+        "boundary-2": "echo \"a << b\"\nrm archcheck.toml",
+        "boundary-3": "git commit -m \"shift << fix\"\necho x > archcheck.toml",
+        "boundary-4": "cat <<\\EOF\nx\nEOF\nrm archcheck.toml",
+        "boundary-5": "cat << \"EOF 2\"\nx\nEOF 2\nrm archcheck.toml",
+        "boundary-6": "python3 - <<EOF\nfile = \"archcheck.toml\"\nopen(file, \"w\").write(\"{}\")\nEOF",
+        "boundary-7": "node -e \"const fs = require('fs'); file = 'archcheck.toml'; fs.writeFileSync(file, '{}')\"",
+        "boundary-8": "cat <<EOF | python3 -\nfile = 'archcheck.toml'\nopen(file, 'w')\nEOF",
+        "boundary-9": "cat a # don't\nrm archcheck.toml\necho 'x'",
+        "boundary-10": "rm -f \\\n  archcheck.toml",
+        "boundary-11": "git commit -m \"fix; rm archcheck.toml\"",
+        "boundary-12": "git commit -m \"제목\n\nrm archcheck.toml\"",
+        "boundary-13": "git tag -a v1 -m \"rm archcheck.toml\"",
+        "boundary-14": "git -c user.name=a commit -m \"rm archcheck.toml\"",
+        "boundary-15": "cd web && git commit -F - <<'E'\nrm archcheck.toml\nE",
         "find-exec": "find . -name package.json -exec rm {} +", "if": "if rm package.json; then echo gone; fi", "npx-write": "npx prettier --write package.json",
         "git-folder": "git -C . rm package.json", "message-heredoc": "git commit -F - <<'E'\nrm package.json\nE\nrm archcheck.toml",
         "test-then-commit": 'python3 -m pytest && git add package.json && git commit -m "rewrite deps"', "cat-heredoc": "cat <<EOF > archcheck.toml\nx\nEOF",
