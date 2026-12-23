@@ -1,5 +1,6 @@
 """커밋·푸시 전 검사를 실제 git 으로 확인한다."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -17,7 +18,7 @@ class GitHooks(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         # 사용자의 git 설정과, 이 시험을 부른 훅의 GIT_DIR 이 섞이지 않게 한다.
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "CLAUDE_CONFIG_DIR"}
         self.env |= {"HOME": str(self.home), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "BCODE_HOME": str(HARNESS)}
         self.env |= {f"GIT_{who}_{what}": "t@example.com" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}
         self.repo = self.home / "내 레포"
@@ -41,7 +42,11 @@ class GitHooks(unittest.TestCase):
         self.assertEqual(0, r.returncode, r.stderr)
         return r
 
+    def package(self, folder, **scripts):
+        (folder / "package.json").write_text(json.dumps({"scripts": scripts}))
+
     def commit(self, name="a.txt", text="x"):
+        (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
         (self.repo / name).write_text(text)
         self.git("add", "-A")
         return self.git("commit", "-q", "-m", name)
@@ -93,8 +98,30 @@ class GitHooks(unittest.TestCase):
         self.install()
         r = self.commit()
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertIn("package.json 이 아직 없어", r.stderr)
-        (self.repo / "package.json").write_text('{"scripts":{"lint":"exit 3"}}')
+        self.assertIn("src 에 코드가 아직 없어", r.stderr)
+        r = self.commit("src/ordering/domain/a.ts", "export const a = 1;\n")
+        self.assertNotEqual(0, r.returncode, "코드가 있는데 돌릴 것을 못 찾으면 통과가 아니다")
+        self.assertIn("package.json 을 찾지 못해", r.stderr)
+        self.package(self.repo, lint="exit 3")
+        self.assertNotEqual(0, self.commit("b.txt").returncode)
+        self.package(self.repo, lint="true", test="true")
+        self.assertEqual(0, self.commit("b.txt").returncode)
+
+    def test_a_project_in_a_subfolder_is_found_and_run_once_there(self):
+        (self.repo / "archcheck.toml").write_text(
+            'contexts = ["ordering"]\n' + "".join(f'[[root]]\nlang = "typescript"\npath = "{p}"\n' for p in ("web/src", "web/lib/", "admin/src"))
+        )
+        for root in ("web/src", "web/lib", "admin/src"):
+            (self.repo / root / "ordering/domain").mkdir(parents=True)
+            (self.repo / root / "ordering/domain/a.ts").write_text("export const a = 1;\n")
+        log = self.home / "log"
+        for name in ("web", "admin"):
+            self.package(self.repo / name, lint=f"echo {name} >> '{log}'", test="true")
+        self.install()
+        r = self.commit()
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("web\nadmin\n", log.read_text())
+        self.package(self.repo / "admin", lint="exit 3", test="true")
         self.assertNotEqual(0, self.commit("b.txt").returncode)
 
     def test_every_language_gets_commands_the_shell_can_read(self):
@@ -109,7 +136,8 @@ class GitHooks(unittest.TestCase):
 
     def test_reinstall_keeps_the_commands_and_a_fresh_clone_only_needs_turning_on(self):
         self.install("--lint", "echo mine", "--test", "true", "--build", "true")
-        self.install("--lint", "echo other")
+        self.assertEqual(1, self.script("install", str(self.repo), "--lint", "echo other").returncode, "옵션을 조용히 버리지 않는다")
+        self.install()
         self.assertIn("echo mine", (self.repo / ".githooks/commands.sh").read_text())
         self.commit()
         clone = self.home / "clone"
@@ -120,6 +148,48 @@ class GitHooks(unittest.TestCase):
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual("", self.script("notice", CLAUDE_PROJECT_DIR=str(clone)).stdout)
         self.assertIn("mine", self.git("commit", "--allow-empty", "-m", "x", cwd=clone).stderr)
+
+    def test_hooks_the_repo_made_itself_in_the_same_folder_are_kept(self):
+        own = self.repo / ".githooks/pre-commit"
+        own.parent.mkdir()
+        own.write_text("#!/bin/sh\necho 내 훅\n")
+        own.chmod(0o755)
+        for turned_on in (False, True):
+            with self.subTest(turned_on=turned_on):
+                if turned_on:
+                    self.git("config", "core.hooksPath", ".githooks")
+                self.assertEqual("", self.script("notice", CLAUDE_PROJECT_DIR=str(self.repo)).stdout)
+                self.assertEqual(1, self.script("install", str(self.repo)).returncode)
+                self.assertIn("내 훅", own.read_text())
+        self.install("--replace", "--lint", "true", "--test", "true", "--build", "true")
+        self.assertIn("내 훅", (self.repo / ".githooks/pre-commit.old").read_text())
+        self.assertEqual(0, self.commit().returncode)
+
+    def test_other_hook_tools_are_noticed_before_they_are_installed(self):
+        for name, text in {"lefthook.toml": "", ".lefthook.yaml": "", ".overcommit.yml": "", "package.json": '{"simple-git-hooks": {}}'}.items():
+            with self.subTest(name=name):
+                (self.repo / name).write_text(text)
+                r = self.script("install", str(self.repo))
+                self.assertEqual(1, r.returncode)
+                self.assertIn(name, r.stderr)
+                (self.repo / name).unlink()
+
+    def test_an_ignored_folder_is_told_and_nothing_is_left_behind(self):
+        (self.repo / ".gitignore").write_text(".githooks\n")
+        r = self.script("install", str(self.repo))
+        self.assertEqual(1, r.returncode)
+        self.assertIn(".gitignore", r.stderr)
+        self.assertFalse((self.repo / ".githooks").exists())
+
+    def test_a_merge_commit_is_checked_too(self):
+        self.install("--lint", "test ! -e bad", "--test", "true", "--build", "true")
+        self.commit("a.txt")
+        self.git("switch", "-q", "-c", "other")
+        self.commit("b.txt")
+        self.git("switch", "-q", "main")
+        self.commit("c.txt")
+        (self.repo / "bad").write_text("")
+        self.assertNotEqual(0, self.git("merge", "--no-edit", "other").returncode)
 
     def test_another_hook_tool_is_not_replaced_without_being_told(self):
         (self.repo / ".husky").mkdir()
@@ -135,7 +205,9 @@ class GitHooks(unittest.TestCase):
         own.parent.mkdir(exist_ok=True)
         own.write_text("#!/bin/sh\n")
         own.chmod(0o755)
+        shutil.copy(own, own.with_name("commit-msg"))
         self.assertEqual(1, self.script("on", str(self.repo)).returncode)
+        self.assertIn("commit-msg", self.install("--replace").stdout, "꺼지는 훅을 모두 알린다")
 
     def test_notice_speaks_only_in_a_service_without_hooks(self):
         self.assertIn("git-hooks 스킬", self.script("notice", CLAUDE_PROJECT_DIR=str(self.repo)).stdout)
@@ -150,9 +222,9 @@ class GitHooks(unittest.TestCase):
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("구조 검사를 하지 못했다", r.stderr)
         plugin = self.home / ".claude/plugins/cache/blueprint/bcode"
-        for version in ("0.2.9", "0.2.10"):
-            (plugin / version / "scripts").mkdir(parents=True)
-            (plugin / version / "scripts/git_hooks.sh").write_text(f"echo plugin {version}\n")
+        for folder in (plugin / "0.2.9", plugin / "0.2.10", self.home / ".claude/plugins/cache/zfork/bcode/0.2.9"):
+            (folder / "scripts").mkdir(parents=True)
+            (folder / "scripts/git_hooks.sh").write_text(f"echo plugin {folder.name}\n")
         self.assertIn("plugin 0.2.10", self.commit("b.txt").stderr)
 
 

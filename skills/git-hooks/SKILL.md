@@ -21,7 +21,7 @@ GitHub 의 장비 사정과 상관없이 올리기 전에 틀린 것을 안다.
    ```bash
    sh "${CLAUDE_PLUGIN_ROOT}/scripts/git_hooks.sh" install <레포> [--lint "<명령>"] [--test "<명령>"] [--build "<명령>"]
    ```
-   다른 훅(husky, lefthook 등)을 이미 쓰면 멈춘다. 그 훅이 하던 일을 옵션으로 옮기고, 바꿔도 되는지 사용자에게 확인받은 뒤 `--replace` 를 붙인다.
+   다른 훅(husky, lefthook, 직접 만든 `.githooks/` 등)을 이미 쓰면 멈춘다. 그 훅이 하던 일을 옵션으로 옮기고, 바꿔도 되는지 사용자에게 확인받은 뒤 `--replace` 를 붙인다. 스크립트가 "이제 돌지 않는 옛 훅"으로 알린 것 가운데 `commit-msg` 나 Git LFS 의 훅처럼 옵션으로 옮길 수 없는 것은 `.githooks/` 에 같은 이름으로 옮긴다. LFS 의 `pre-push` 를 빠뜨리면 큰 파일이 올라가지 않는다.
 3. **실제로 돌려 본다.** `sh .githooks/run.sh pre-push` 가 끝까지 통과해야 한다. 전부터 실패하던 것이 있으면 고친 뒤에 끝낸다. 고칠 수 없으면 무엇이 막히는지 알린다. 통과하지 않는 훅을 두고 끝내면 다음 사람은 커밋하지 못한다.
 4. `.githooks/` 를 커밋한다.
 

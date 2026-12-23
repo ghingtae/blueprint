@@ -16,6 +16,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$FAKE_ERROR" ] && { echo "$FAKE_ERROR"; exit 1; }
 echo 깨뜨림 > a.txt
+echo 새로 > node_modules/new
 printf '{"at":"%s","head":"%s","box":"%s","dep":"%s"}' "$PWD" "$(git rev-parse HEAD)" "$box" "$(cat node_modules/dep)" > "$out"
 """
 
@@ -59,11 +60,21 @@ class IndependentReview(unittest.TestCase):
         self.assertNotEqual(self.repo.resolve(), Path(seen["at"]).resolve())
         self.assertFalse(Path(seen["at"]).exists(), "사본을 지운다")
         self.assertEqual("둘", (self.repo / "a.txt").read_text())
-        self.assertTrue((self.repo / "node_modules/dep").is_file(), "링크만 지운다")
+        self.assertTrue((self.repo / "node_modules/dep").is_file(), "원본의 패키지는 그대로다")
+        self.assertFalse((self.repo / "node_modules/new").exists())
 
     def test_a_usage_limit_is_told_apart_from_other_failures(self):
         self.assertEqual(5, self.review(FAKE_ERROR="You've hit your usage limit.")[0].returncode)
         self.assertEqual(4, self.review(FAKE_ERROR="boom")[0].returncode)
+        about_quota = "quota 를 다루는 코드\n" + "리뷰\n" * 10 + "stream disconnected"
+        self.assertEqual(4, self.review(FAKE_ERROR=about_quota)[0].returncode, "읽은 코드에 든 낱말은 한도가 아니다")
+
+    def test_nothing_to_review_is_not_a_pass(self):
+        (self.dir / "goal").unlink()
+        self.assertEqual(2, self.review()[0].returncode)
+        (self.dir / "goal").write_text("목표")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "빈 것")
+        self.assertEqual(2, self.review()[0].returncode)
 
 
 if __name__ == "__main__":

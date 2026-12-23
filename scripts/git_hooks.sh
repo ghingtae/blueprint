@@ -18,28 +18,57 @@ die() {
   exit 1
 }
 
+# .githooks/ 가 bcode 의 것인가.
+ours() {
+  grep -q '^# bcode 가 만든 파일이다' "$1/.githooks/run.sh" 2>/dev/null
+}
+
+# git 이 지금 부르는 훅의 이름들.
+active_hooks() {
+  dir="$(cd "$1" && cd "$(git rev-parse --git-path hooks)" 2>/dev/null && pwd)" || return 0
+  for file in "$dir"/*; do
+    case "$file" in *.sample) continue ;; esac
+    [ -f "$file" ] && [ -x "$file" ] && basename "$file"
+  done
+  return 0
+}
+
 # 이 레포가 이미 쓰는 다른 훅. 없으면 빈 글.
 other_hooks() {
+  if ! ours "$1"; then
+    for name in pre-commit pre-push pre-merge-commit run.sh commands.sh; do
+      [ -e "$1/.githooks/$name" ] && { echo ".githooks/$name"; return; }
+    done
+  fi
   path="$(git -C "$1" config core.hooksPath)"
   case "$path" in
     .githooks) return ;;
     ?*) echo "core.hooksPath=$path"; return ;;
   esac
-  for name in .husky lefthook.yml .lefthook.yml .pre-commit-config.yaml; do
+  for name in .husky lefthook.yml lefthook.yaml lefthook.toml lefthook.json .lefthook.yml .lefthook.yaml .lefthook.toml .lefthook.json \
+    .pre-commit-config.yaml .pre-commit-config.yml .overcommit.yml; do
     [ -e "$1/$name" ] && { echo "$name"; return; }
   done
-  dir="$(cd "$1" && cd "$(git rev-parse --git-path hooks)" 2>/dev/null && pwd)" || return
-  for file in "$dir"/*; do
-    case "$file" in *.sample) continue ;; esac
-    [ -f "$file" ] && [ -x "$file" ] && { echo "$file"; return; }
-  done
+  tool="$(grep -oE '"(husky|simple-git-hooks|lint-staged|yorkie)"[[:space:]]*:' "$1/package.json" 2>/dev/null | head -n 1)"
+  [ -n "$tool" ] && { echo "package.json 의 ${tool%:}"; return; }
+  active_hooks "$1" | head -n 1
 }
 
-languages() {
-  sed -n 's/^[[:space:]]*lang[[:space:]]*=[[:space:]]*["'\'']\([a-z]*\)["'\''].*/\1/p' "$1/archcheck.toml" | sort -u
+# archcheck.toml 의 [[root]] 마다 "언어 경로" 한 줄.
+roots() {
+  awk '
+    function flush() { if (lang != "" && path != "") print lang, path; lang = ""; path = "" }
+    /^[ \t]*\[/ { flush(); inside = ($0 ~ /^[ \t]*\[\[[ \t]*root[ \t]*\]\]/); next }
+    inside && /^[ \t]*(lang|path)[ \t]*=/ {
+      key = $0; sub(/^[ \t]*/, "", key); sub(/[ \t]*=.*/, "", key)
+      value = $0; sub(/^[^=]*=[ \t]*["\047]/, "", value); sub(/["\047].*/, "", value)
+      if (key == "lang") lang = value; else path = value
+    }
+    END { flush() }
+  ' "$1/archcheck.toml"
 }
 
-# 언어 하나의 단계 하나. 첫 줄은 그 언어의 코드가 생겼는지 보는 파일, 나머지는 명령이다.
+# 언어 하나의 단계 하나. 첫 줄은 그 언어의 프로젝트 폴더에 있는 파일, 나머지는 그 폴더에서 돌릴 명령이다.
 defaults() {
   case "$1:$2" in
     rust:lint) printf '%s\n' Cargo.toml "cargo fmt --all --check" "cargo clippy --workspace --all-targets -- -D warnings" ;;
@@ -60,25 +89,32 @@ defaults() {
   esac
 }
 
-# 함수 하나를 적는다. $1 함수 이름, $2 단계, $3 직접 준 명령, $4 언어들
+# 함수 하나를 적는다. $1 함수 이름, $2 단계, $3 직접 준 명령, $4 roots 의 출력
 render() {
   echo ""
   echo "$1() {"
   if [ -n "$3" ]; then
     printf '%s\n' "$3" | sed 's/^/  /'
   else
-    for lang in $4; do
+    printf '%s\n' "$4" | while read -r lang path; do
       defaults "$lang" "$2" | {
         read -r marker
-        echo "  if [ -f $marker ]; then"
-        sed 's/^/    /'
-        echo "  else"
-        echo "    echo \"bcode: $marker 이 아직 없어 건너뛴다.\""
-        echo "  fi"
+        printf '  in_project "%s" %s' "$path" "$marker"
+        while read -r line; do printf ' "%s"' "$line"; done
+        echo ""
       }
     done
   fi
   echo "}"
+}
+
+# --replace 로 꺼지는 훅을 알린다.
+turned_off() {
+  [ "$(git -C "$1" config core.hooksPath)" = .githooks ] && return
+  names="$(active_hooks "$1" | tr '\n' ' ')"
+  [ -z "$names" ] && return
+  echo "이제 돌지 않는 옛 훅: $names"
+  echo "더 필요한 것은 .githooks/ 로 옮긴다. commit-msg 나 Git LFS 의 훅은 --lint, --test, --build 로 옮길 수 없다."
 }
 
 switch_on() {
@@ -112,30 +148,45 @@ setup() {
     die "이 레포는 이미 다른 훅을 쓴다($other). 그 훅이 하던 일을 --lint, --test, --build 로 옮기고 --replace 를 붙인다. 옛 훅은 지우지 않고 끄기만 한다"
   fi
   if [ "$mode" = on ]; then
-    [ -f "$top/.githooks/run.sh" ] || die "$top 에 .githooks/run.sh 가 없다. install 을 쓴다"
+    ours "$top" || die "$top 에 bcode 의 .githooks/ 가 없다. install 을 쓴다"
+    turned_off "$top"
     switch_on "$top"
     return
   fi
   [ -f "$top/archcheck.toml" ] || die "$top 에 archcheck.toml 이 없다. new-service 스킬로 먼저 만든다"
-  langs="$(languages "$top")"
-  [ -n "$langs" ] || die "archcheck.toml 에서 lang 을 찾지 못했다"
+  found="$(roots "$top")"
+  [ -n "$found" ] || die "archcheck.toml 에서 [[root]] 의 path 와 lang 을 찾지 못했다"
+  if ours "$top" && [ -f "$top/.githooks/commands.sh" ] && [ -n "$lint$test$build" ]; then
+    die ".githooks/commands.sh 가 이미 있다. 명령은 그 파일에서 고친다"
+  fi
+  git -C "$top" check-ignore -q .githooks/run.sh && die ".gitignore 가 .githooks/ 를 무시하게 되어 있다. 그 줄을 지우고 다시 한다"
+  turned_off "$top"
   mkdir -p "$top/.githooks" || die ".githooks 를 만들지 못했다"
-  for name in pre-commit pre-push run.sh .gitattributes; do
+  if ! ours "$top"; then
+    for name in pre-commit pre-push pre-merge-commit run.sh commands.sh; do
+      [ -e "$top/.githooks/$name" ] || continue
+      [ ! -e "$top/.githooks/$name.old" ] || die ".githooks/$name.old 가 이미 있어 옛 훅을 옮겨 두지 못했다"
+      mv "$top/.githooks/$name" "$top/.githooks/$name.old" || die "옛 $name 을 옮기지 못했다"
+      echo "옛 훅을 .githooks/$name.old 로 옮겨 두었다."
+    done
+  fi
+  for name in pre-commit pre-push pre-merge-commit run.sh .gitattributes; do
     cp "$home/templates/githooks/$name" "$top/.githooks/$name" || die "$name 을 만들지 못했다"
   done
-  chmod +x "$top/.githooks/pre-commit" "$top/.githooks/pre-push" || die "실행 권한을 주지 못했다"
+  chmod +x "$top/.githooks/pre-commit" "$top/.githooks/pre-push" "$top/.githooks/pre-merge-commit" || die "실행 권한을 주지 못했다"
   if [ -f "$top/.githooks/commands.sh" ]; then
     echo "commands.sh 는 이미 있어 그대로 두었다."
   else
     {
       echo "# 커밋과 푸시 전에 돌릴 명령. 레포에 맞게 고친다. 한 줄이라도 실패하면 멈춘다."
-      render lint lint "$lint" "$langs"
-      render run_tests test "$test" "$langs"
-      render build build "$build" "$langs"
+      echo "# in_project <소스 루트> <파일> <명령>...: 소스 루트에서 위로 올라가며 <파일>이 있는 폴더를 찾아 거기서 명령을 돌린다."
+      render lint lint "$lint" "$found"
+      render run_tests test "$test" "$found"
+      render build build "$build" "$found"
     } >"$top/.githooks/commands.sh" || die "commands.sh 를 만들지 못했다"
   fi
   # Windows 에서 만들어도 다른 컴퓨터에서 실행할 수 있게 실행 권한을 함께 올린다.
-  git -C "$top" add --chmod=+x .githooks/pre-commit .githooks/pre-push && git -C "$top" add .githooks || die "git add 를 하지 못했다"
+  git -C "$top" add --chmod=+x .githooks/pre-commit .githooks/pre-push .githooks/pre-merge-commit && git -C "$top" add .githooks || die "git add 를 하지 못했다"
   echo "만듦 $top/.githooks/"
   switch_on "$top"
   echo "남은 일: sh .githooks/run.sh pre-push 를 돌려 모두 통과하는지 본다."
@@ -144,9 +195,9 @@ setup() {
 notice() {
   top="$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --show-toplevel 2>/dev/null)" || return 0
   [ -f "$top/archcheck.toml" ] || return 0
-  [ "$(git -C "$top" config core.hooksPath)" = .githooks ] && [ -f "$top/.githooks/run.sh" ] && return 0
+  [ "$(git -C "$top" config core.hooksPath)" = .githooks ] && ours "$top" && return 0
   [ -z "$(other_hooks "$top")" ] || return 0
-  if [ -f "$top/.githooks/run.sh" ]; then
+  if ours "$top"; then
     echo "이 레포의 커밋·푸시 전 검사가 이 컴퓨터에서는 꺼져 있다. 사용자에게 알리고, 켜도 된다고 하면 다음을 실행한다: sh \"$home/scripts/git_hooks.sh\" on \"$top\""
   else
     echo "이 레포에는 커밋·푸시 전 검사가 없다. 사용자에게 한 번 알리고, 원하면 git-hooks 스킬로 만든다."

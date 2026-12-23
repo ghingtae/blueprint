@@ -4,6 +4,38 @@
 #   pre-push:   위의 것과 빌드
 # 손으로 돌려 볼 때: sh .githooks/run.sh pre-push
 stage="$1"
+
+# 소스 루트에서 위로 올라가며 $2 가 있는 폴더를 찾아 나머지 명령을 거기서 돌린다. commands.sh 가 부른다.
+in_project() {
+  dir="${1%/}" root="$1" marker="$2"
+  shift 2
+  while [ ! -f "$dir/$marker" ]; do
+    if [ "$dir" = . ]; then
+      if git ls-files -- "$root" | grep -qv '/\.gitkeep$'; then
+        echo "bcode: $root 에 코드가 있는데 $marker 을 찾지 못해 무엇을 돌릴지 모른다. .githooks/commands.sh 에 이 레포의 명령을 적는다."
+        return 1
+      fi
+      echo "bcode: $root 에 코드가 아직 없어 건너뛴다."
+      return 0
+    fi
+    dir="$(dirname "$dir")"
+  done
+  # 소스 루트가 여럿이어도 같은 폴더에서는 한 번만 돌린다.
+  case "$visited" in *"|$dir/$marker|"*) return 0 ;; esac
+  visited="$visited|$dir/$marker|"
+  for command in "$@"; do
+    (cd "$dir" && sh -ec "$command")
+  done
+}
+
+# 명령 하나라도 실패하면 멈추도록 -e 를 켠 새 셸에서 돌린다. 아래의 step 이 부른다.
+if [ "$stage" = step ]; then
+  visited=""
+  . ./.githooks/commands.sh
+  "$2"
+  exit
+fi
+
 zero=0000000000000000000000000000000000000000
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
@@ -33,17 +65,18 @@ failed() {
   exit 1
 }
 
-# 명령 하나라도 실패하면 멈추도록 -e 를 켠 새 셸에서 돌린다.
 step() {
   echo "bcode: $1" >&2
-  sh -ec '. ./.githooks/commands.sh; "$1"' sh "$2" </dev/null >&2 || failed "$1"
+  sh -e .githooks/run.sh step "$2" </dev/null >&2 || failed "$1"
 }
 
 structure() {
   echo "bcode: 구조 검사" >&2
   plugin="${BCODE_HOME:-}"
   if [ -z "$plugin" ]; then
-    plugin="$(ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/bcode/*/scripts/git_hooks.sh 2>/dev/null | sort -V | tail -n 1)"
+    # 마켓플레이스가 여럿일 수 있어 경로가 아니라 버전으로 가장 높은 것을 고른다.
+    plugin="$(ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/bcode/*/scripts/git_hooks.sh 2>/dev/null |
+      sed 's|.*/bcode/\([^/]*\)/scripts/git_hooks\.sh$|\1 &|' | sort -V | tail -n 1 | cut -d ' ' -f 2-)"
     plugin="${plugin%/scripts/git_hooks.sh}"
   fi
   if [ -z "$plugin" ]; then

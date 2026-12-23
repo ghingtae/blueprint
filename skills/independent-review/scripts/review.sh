@@ -26,7 +26,10 @@ git -C "$repo" rev-parse --verify -q "$head^{commit}" >/dev/null || { echo "inde
 out="${out:-$(mktemp -t independent-review).json}"
 base="$(git -C "$repo" rev-parse "$base^{commit}")"
 head="$(git -C "$repo" rev-parse "$head^{commit}")"
+[ -f "$goal_file" ] || { echo "independent-review: 목표 파일 $goal_file 없음" >&2; exit 2; }
 range="$base...$head"
+git -C "$repo" diff --quiet "$range" && { echo "independent-review: $range 에 바뀐 것이 없다. 먼저 커밋한다" >&2; exit 2; }
+[ -z "$(git -C "$repo" status --porcelain --untracked-files=no)" ] || echo "independent-review: 커밋하지 않은 변경은 리뷰하지 않는다" >&2
 stat="$(git -C "$repo" diff --stat "$range" | tail -1)"
 top="$(git -C "$repo" rev-parse --show-toplevel)"
 
@@ -34,8 +37,10 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 git clone -q --shared --no-checkout "$top" "$work/repo"
 git -C "$work/repo" checkout -q --detach "$head"
-# 샌드박스에는 네트워크가 없어 패키지를 새로 받지 못한다. 이미 깔린 것을 읽기만 하게 잇는다.
-[ -d "$top/node_modules" ] && [ ! -e "$work/repo/node_modules" ] && ln -s "$top/node_modules" "$work/repo/node_modules"
+# 샌드박스에는 네트워크가 없어 패키지를 새로 받지 못한다. 이미 깔린 것을 복사한다. 링크하면 리뷰어가 원본을 고칠 수 있다.
+[ -d "$top/node_modules" ] && [ ! -e "$work/repo/node_modules" ] && {
+  cp -cR "$top/node_modules" "$work/repo/node_modules" 2>/dev/null || cp -R "$top/node_modules" "$work/repo/"
+}
 
 prompt="$(cat <<EOF
 너는 독립 코드 리뷰어다. 이 변경을 만든 쪽은 다른 회사의 모델이다. 너는 그 모델과 맹점을 공유하지 않는다는 점 때문에 불렸다.
@@ -60,6 +65,7 @@ $(cat "$goal_file")
 EOF
 )"
 
+: >"$out"
 codex exec \
   --cd "$work/repo" \
   --sandbox workspace-write \
@@ -69,7 +75,8 @@ codex exec \
   --output-schema "$here/findings.schema.json" \
   -o "$out" \
   "$prompt" </dev/null >"$out.log" 2>&1 || {
-  if grep -qiE 'usage limit|rate limit|quota' "$out.log"; then
+  # 로그에는 프롬프트와 리뷰어가 읽은 코드도 든다. 끝의 오류만 본다.
+  if tail -n 5 "$out.log" | grep -qiE 'usage limit|rate limit|quota'; then
     echo "independent-review: Codex 사용 한도에 걸렸다. 로그 $out.log" >&2
     exit 5
   fi
@@ -77,4 +84,5 @@ codex exec \
   exit 4
 }
 
+[ -s "$out" ] || { echo "independent-review: codex 가 결과를 쓰지 않았다. 로그 $out.log" >&2; exit 4; }
 echo "$out"
