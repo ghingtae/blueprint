@@ -1,0 +1,160 @@
+"""커밋·푸시 전 검사를 실제 git 으로 확인한다."""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+HARNESS = Path(__file__).resolve().parents[1]
+SCRIPT = HARNESS / "scripts" / "git_hooks.sh"
+
+
+class GitHooks(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        # 사용자의 git 설정과, 이 시험을 부른 훅의 GIT_DIR 이 섞이지 않게 한다.
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env |= {"HOME": str(self.home), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "BCODE_HOME": str(HARNESS)}
+        self.env |= {f"GIT_{who}_{what}": "t@example.com" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}
+        self.repo = self.home / "내 레포"
+        self.repo.mkdir()
+        self.git("init", "-q", "-b", "main")
+        (self.repo / "archcheck.toml").write_text('contexts = ["ordering"]\n[[root]]\npath = "src"\nlang = "typescript"\n')
+        (self.repo / "src").mkdir()
+        (self.repo / "src/.gitkeep").write_text("")
+
+    def run_in(self, *args, cwd=None, **env):
+        return subprocess.run(args, cwd=cwd or self.repo, env=self.env | env, capture_output=True, text=True)
+
+    def git(self, *args, **kw):
+        return self.run_in("git", *args, **kw)
+
+    def script(self, *args, **kw):
+        return self.run_in("sh", str(SCRIPT), *args, **kw)
+
+    def install(self, *args):
+        r = self.script("install", str(self.repo), *args)
+        self.assertEqual(0, r.returncode, r.stderr)
+        return r
+
+    def commit(self, name="a.txt", text="x"):
+        (self.repo / name).write_text(text)
+        self.git("add", "-A")
+        return self.git("commit", "-q", "-m", name)
+
+    def test_commit_runs_lint_and_tests_and_push_also_builds(self):
+        self.install("--lint", "echo L >> ../log", "--test", "echo T >> ../log", "--build", "echo B >> ../log")
+        log = self.home / "log"
+        r = self.commit()
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("L\nT\n", log.read_text())
+        log.unlink()
+        self.git("init", "-q", "--bare", str(self.home / "remote.git"))
+        r = self.git("push", "-q", str(self.home / "remote.git"), "main")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("L\nT\nB\n", log.read_text())
+        log.unlink()
+        r = self.git("push", "-q", str(self.home / "remote.git"), "main:other")
+        self.assertEqual(0, r.returncode, r.stderr)
+        log.unlink()
+        r = self.git("push", "-q", str(self.home / "remote.git"), ":other")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertFalse(log.exists(), "지우기만 하는 푸시는 검사하지 않는다")
+
+    def test_a_failure_in_any_line_stops_the_commit_and_says_which_step(self):
+        self.install("--lint", "true", "--test", "false", "--test", "true", "--build", "true")
+        r = self.commit()
+        self.assertNotEqual(0, r.returncode)
+        self.assertIn("'테스트' 에서 멈췄다", r.stderr)
+        self.assertNotEqual(0, self.git("rev-parse", "-q", "--verify", "HEAD").returncode)
+
+    def test_a_structure_violation_stops_the_commit(self):
+        self.install("--lint", "true", "--test", "true", "--build", "true")
+        for layer, code in {"domain": 'import { b } from "../application/b";\nexport const a = b;\n', "application": "export const b = 1;\n"}.items():
+            folder = self.repo / "src/ordering" / layer
+            folder.mkdir(parents=True)
+            (folder / ("a.ts" if layer == "domain" else "b.ts")).write_text(code)
+        r = self.commit()
+        self.assertNotEqual(0, r.returncode)
+        self.assertIn("[A03]", r.stderr)
+        self.assertIn("'구조 검사' 에서 멈췄다", r.stderr)
+
+    def test_tests_that_use_git_do_not_touch_this_repo(self):
+        self.install("--lint", "true", "--test", "git init -q ../inner && git -C ../inner commit -q --allow-empty -m inner", "--build", "true")
+        r = self.commit()
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("a.txt", self.git("log", "--format=%s").stdout.strip())
+
+    def test_an_empty_new_repo_can_commit_and_starts_checking_when_code_appears(self):
+        self.install()
+        r = self.commit()
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("package.json 이 아직 없어", r.stderr)
+        (self.repo / "package.json").write_text('{"scripts":{"lint":"exit 3"}}')
+        self.assertNotEqual(0, self.commit("b.txt").returncode)
+
+    def test_every_language_gets_commands_the_shell_can_read(self):
+        langs = ["rust", "python", "typescript", "kotlin", "swift"]
+        roots = "".join(f'[[root]]\npath = "{lang}"\nlang = "{lang}"\n' for lang in langs)
+        (self.repo / "archcheck.toml").write_text('contexts = ["ordering"]\n' + roots)
+        self.install()
+        commands = (self.repo / ".githooks/commands.sh").read_text()
+        for word in ("cargo clippy", "ruff check", "npm test", "./gradlew assemble", "swift build"):
+            self.assertIn(word, commands)
+        self.assertEqual(0, self.run_in("sh", "-n", ".githooks/commands.sh").returncode)
+
+    def test_reinstall_keeps_the_commands_and_a_fresh_clone_only_needs_turning_on(self):
+        self.install("--lint", "echo mine", "--test", "true", "--build", "true")
+        self.install("--lint", "echo other")
+        self.assertIn("echo mine", (self.repo / ".githooks/commands.sh").read_text())
+        self.commit()
+        clone = self.home / "clone"
+        self.git("clone", "-q", str(self.repo), str(clone))
+        self.assertIn(" on ", self.script("notice", CLAUDE_PROJECT_DIR=str(clone)).stdout)
+        self.assertTrue(os.access(clone / ".githooks/pre-commit", os.X_OK))
+        r = self.script("on", str(clone))
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("", self.script("notice", CLAUDE_PROJECT_DIR=str(clone)).stdout)
+        self.assertIn("mine", self.git("commit", "--allow-empty", "-m", "x", cwd=clone).stderr)
+
+    def test_another_hook_tool_is_not_replaced_without_being_told(self):
+        (self.repo / ".husky").mkdir()
+        r = self.script("install", str(self.repo))
+        self.assertEqual(1, r.returncode)
+        self.assertIn(".husky", r.stderr)
+        self.assertFalse((self.repo / ".githooks").exists())
+        self.assertEqual("", self.script("notice", CLAUDE_PROJECT_DIR=str(self.repo)).stdout)
+        self.install("--replace")
+        shutil.rmtree(self.repo / ".husky")
+        self.git("config", "--unset", "core.hooksPath")
+        own = self.repo / ".git/hooks/pre-commit"
+        own.parent.mkdir(exist_ok=True)
+        own.write_text("#!/bin/sh\n")
+        own.chmod(0o755)
+        self.assertEqual(1, self.script("on", str(self.repo)).returncode)
+
+    def test_notice_speaks_only_in_a_service_without_hooks(self):
+        self.assertIn("git-hooks 스킬", self.script("notice", CLAUDE_PROJECT_DIR=str(self.repo)).stdout)
+        (self.repo / "archcheck.toml").unlink()
+        self.assertEqual("", self.script("notice", CLAUDE_PROJECT_DIR=str(self.repo)).stdout)
+        self.assertEqual("", self.script("notice", CLAUDE_PROJECT_DIR=str(self.home)).stdout)
+
+    def test_a_computer_without_the_plugin_says_the_structure_was_not_checked(self):
+        self.install("--lint", "true", "--test", "true", "--build", "true")
+        del self.env["BCODE_HOME"]
+        r = self.commit()
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("구조 검사를 하지 못했다", r.stderr)
+        plugin = self.home / ".claude/plugins/cache/blueprint/bcode"
+        for version in ("0.2.9", "0.2.10"):
+            (plugin / version / "scripts").mkdir(parents=True)
+            (plugin / version / "scripts/git_hooks.sh").write_text(f"echo plugin {version}\n")
+        self.assertIn("plugin 0.2.10", self.commit("b.txt").stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

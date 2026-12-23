@@ -83,7 +83,7 @@ class LockedConfigTest(unittest.TestCase):
                 self.assert_asks(hook("PreToolUse", "Edit", FX / "clean" / name))
 
     def test_shell_writes_ask(self):
-        for command in ("echo x > archcheck.toml", "sed -i '' s/a/b/ archcheck.toml", "rm archcheck.toml", "rm -rf .github", "echo x > ARCHCHECK.TOML", "echo x >| archcheck.toml", "python3 -c \"open('archcheck.toml', 'w')\""):
+        for command in ("echo x > archcheck.toml", "sed -i '' s/a/b/ archcheck.toml", "rm archcheck.toml", "echo x > .githooks/commands.sh", "rm -rf .github", "echo x > ARCHCHECK.TOML", "echo x >| archcheck.toml", "python3 -c \"open('archcheck.toml', 'w')\""):
             with self.subTest(command=command):
                 self.assert_asks(self.shell(command))
 
