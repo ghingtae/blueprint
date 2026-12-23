@@ -167,9 +167,16 @@ fn long_commands_are_judged_within_a_second() -> Check {
     for command in commands {
         // `gh` 가 없으면 읽지 않고 끝난다. 병합으로 읽히게 끝에 붙여 전부 읽게 한다.
         let command = format!("{command}\ngh pr merge");
-        let started = Instant::now();
-        asked(&command, &folders.used)?;
-        let took = started.elapsed();
+        // 다른 빌드가 함께 돌면 한 번은 몇 초씩 밀린다. 느린 코드는 몇 번을 돌려도 느리므로 가장 빠른 것으로 판정한다.
+        let mut took = Duration::MAX;
+        for _ in 0..3 {
+            let started = Instant::now();
+            asked(&command, &folders.used)?;
+            took = took.min(started.elapsed());
+            if took < Duration::from_secs(1) {
+                break;
+            }
+        }
         println!("{took:?} {}", command.chars().take(30).collect::<String>().escape_debug());
         assert!(
             took < Duration::from_secs(1),

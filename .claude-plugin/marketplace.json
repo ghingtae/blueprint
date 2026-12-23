@@ -9,7 +9,11 @@
   "plugins": [
     {
       "name": "bcode",
-      "source": "./",
+      "source": {
+        "source": "github",
+        "repo": "ghingtae/tool-rust-blueprint-bcode",
+        "ref": "stable"
+      },
       "description": "blueprint 구조를 지키게 하는 검사기, 훅, 스킬"
     }
   ],
