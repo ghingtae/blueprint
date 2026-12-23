@@ -7,4 +7,4 @@ mod workspace;
 
 pub use check::{CheckError, CheckRequest, Checker, Report};
 pub use hook::{Outcome, in_service};
-pub use workspace::{Gap, GapKind, Workspace, load, validate_config_text};
+pub use workspace::{Gap, GapKind, Workspace, is_source, load, validate_config_text};

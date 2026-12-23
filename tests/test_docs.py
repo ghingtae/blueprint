@@ -115,6 +115,31 @@ class DocsTest(unittest.TestCase):
         self.assertIn("덮어쓰지 않았다", r.stderr)
         self.assertEqual("# 사람이 쓴 구조\n", self.read("structure.md"))
 
+    def test_a_page_in_another_encoding_was_not_made_by_bcode(self):
+        old = "# 구조\n".encode("cp949")
+        for name in ("structure.md", "api/errors.md"):
+            with self.subTest(name=name):
+                page = self.put(f"Docs/{name}", "")
+                page.write_bytes(old)
+                r = self.docs("check")
+                self.assertEqual((0, "", ""), (r.returncode, r.stdout, r.stderr))
+        self.put("Docs/api/openapi.json", json.dumps(SPEC))
+        r = self.docs("write")
+        self.assertEqual(1, r.returncode)
+        self.assertIn("Docs/structure.md, Docs/api/errors.md 은 사람이 쓴 문서라 덮어쓰지 않았다", r.stderr)
+        self.assertEqual([old, old], [(self.top / "Docs" / n).read_bytes() for n in ("structure.md", "api/errors.md")])
+        self.assertFalse((self.top / "Docs/api/dtos.md").exists())
+
+    def test_a_made_page_that_broke_later_does_not_turn_it_off(self):
+        self.ready()
+        page = self.top / "Docs/structure.md"
+        page.write_bytes(page.read_bytes() + b"\xff")
+        r = self.docs("check")
+        self.assertEqual(1, r.returncode)
+        self.assertIn("Docs/structure.md 이 UTF-8 이 아니다", r.stderr)
+        self.assertEqual(0, self.docs("write").returncode)
+        self.assertEqual(0, self.docs("check").returncode)
+
     def test_structure_follows_the_folders_and_ignores_local_files(self):
         self.ready()
         text = self.read("structure.md")
@@ -218,6 +243,27 @@ class DocsTest(unittest.TestCase):
         self.add()
         self.assertEqual(0, run("check", env=env).returncode)
 
+    def test_a_file_whose_name_alone_was_added_is_not_in_the_commit(self):
+        self.ready()
+        script = [sys.executable, str(HARNESS / "scripts" / "docs.py")]
+        git = lambda *args: subprocess.run(["git", "-C", str(self.top), *args], check=True)
+        run = lambda action, env=None: subprocess.run([*script, action], cwd=self.top, capture_output=True, text=True, encoding="utf-8", env=env)
+        self.add()
+        self.put("src/payment/domain/card.py", "x = 1\n")
+        self.put("src/ordering/domain/empty/__init__.py", "")
+        git("add", "src/ordering")
+        git("add", "-N", "src/payment")
+        r = run("write")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("git add 하지 않은 payment/domain/card.py 은 문서에 넣지 않았다", r.stderr)
+        self.assertNotIn("payment", self.read("structure.md"))
+        self.assertIn("empty/", self.read("structure.md"), "빈 파일은 커밋에 들어간다")
+        git("add", "Docs")
+        for env in (None, os.environ | {"BCODE_INDEX": str(self.top / ".git/index")}):
+            self.assertEqual(0, run("check", env).returncode)
+        self.put("Docs/domains/ordering.md", "`src/payment/domain/card.py`\n")
+        self.assertIn("card.py 가 git 에 없다", run("check").stderr)
+
     def test_folder_names_do_not_depend_on_the_computer(self):
         self.put(unicodedata.normalize("NFD", "src/ordering/domain/쿠폰/c.py"), "x = 1\n")
         self.ready()
@@ -250,6 +296,33 @@ class DocsTest(unittest.TestCase):
             "| `pair` | [integer, string] 순서 |",
         ):
             self.assertIn(line, text)
+
+    def test_a_true_schema_means_any_value(self):
+        """3.1 은 스키마 자리에 true 를 허용한다."""
+        props = {
+            "any": {"anyOf": [True, {"type": "string", "maxLength": 3}]},
+            "all": {"allOf": [True]},
+            "one": {"oneOf": [{"type": "object", "properties": {"x": True}}, True]},
+            "list": {"type": "array", "items": True},
+        }
+        body = {"content": {"application/json": {"schema": {"anyOf": [True, {"type": "null"}]}}}}
+        self.ready({
+            "openapi": "3.1.0",
+            "paths": {"/a": {"post": {"requestBody": body, "responses": {}}}},
+            "components": {"schemas": {"Loose": {"type": "object", "properties": props}, "Any": True}},
+        })
+        text = self.read("api/dtos.md")
+        for line in (
+            "| `any` | 아무 값 또는 string |  | 3자 이하 |  |",
+            "| `all` | 아무 값 |  |  |  |",
+            "| `one` | 객체 또는 아무 값 |  |  |  |",
+            "| `one(1).x` | 아무 값 |",
+            "| `one(2)` | 아무 값 |  |  | 가운데 하나. |",
+            "| `list` | 아무 값 목록 |  |  |  |",
+            "## Any\n\n아무 값\n",
+        ):
+            self.assertIn(line, text)
+        self.assertIn("- 요청 본문: 아무 값 또는 null (`application/json`)", self.read("api/endpoints.md"))
 
     def test_breaking_the_mark_or_removing_the_page_does_not_turn_it_off(self):
         self.ready(SPEC)

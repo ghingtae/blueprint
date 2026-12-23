@@ -56,6 +56,7 @@ blueprint/
 │   │   └── infrastructure/    crate structure-infrastructure
 │   ├── guard/                 컨텍스트. 도구 호출 전 보호 판정(A09, A10). 같은 다섯 crate
 │   ├── scaffold/              컨텍스트. 새 서비스 레포 만들기. 같은 다섯 crate
+│   ├── docs/                  컨텍스트. 코드에서 문서를 만들고 커밋된 문서와 견준다. 같은 다섯 crate
 │   └── app/                   crate bcode. 실행 파일. 여러 컨텍스트를 잇는 조립
 │       ├── Cargo.toml
 │       ├── src/main.rs
@@ -98,6 +99,7 @@ blueprint/
 | `structure` | 파일 자리와 의존 방향 검사. 명령 `check`, 훅 `post-edit`, `post-bash`, `session-start`, `prompt` | `archcheck.py`, `post_edit.py`, `post_bash.py`, `session_start.py`, `prompt.py` |
 | `guard` | 도구 호출 전에 보호 파일(A10)과 생성 파일(A09)을 판정. 훅 `guard` | `guard.py` |
 | `scaffold` | 새 서비스 레포의 설정, 안내 문서, CI 파일을 만든다. 명령 `new-service` | `scripts/new_service.py` |
+| `docs` | 구조 문서와 API 문서를 만들고, 커밋된 문서가 코드와 같은지 본다. 명령 `docs` | `scripts/docs.py` |
 | `core` | 규칙 번호와 문구, 위반, 언어, 컨텍스트 이름, 경로 조각, 패턴 일치. I/O 없음 | `Violation`, `load_rules`, `glob_match`, `format_violation` |
 | `core/platform` | 디스크 표기 경로, 심볼릭 링크 양 끝, `archcheck.toml` 찾기, 글 읽기 | `on_disk`, `on_disk_file`, `file_ends`, `disk_name`, `find_config` |
 | `app` | 실행 파일. 명령을 컨텍스트에 잇고, scaffold 의 포트를 structure 의 유스케이스에 잇는다 | `main()` 들 |
@@ -107,13 +109,14 @@ blueprint/
 - **`session-start` 훅을 structure 에 둔다.** 초안에는 자리가 없었다. 이 훅이 하는 일은 "이 레포는 구조 검사 대상이다"를 알리는 것이고 판단 기준이 `archcheck.toml` 의 존재다. 보호 판정(guard)의 일이 아니다. 훅이라는 전달 방식으로 컨텍스트를 나누지 않는다.
 - **`archcheck.toml` 을 읽는 코드가 두 군데다.** structure 는 설정 전체를 검증해 읽는다. guard 는 `generated` 키 하나만, 나머지가 틀려도 읽는다(깨진 설정에서도 생성 파일을 막아야 하고, 깨진 설정 파일 자신은 고칠 수 있어야 한다). 요구가 다르므로 guard 의 outbound 에 `generated` 만 읽는 작은 읽기를 따로 둔다. 지금 `guard.py` 가 `tomllib` 을 직접 부르는 것과 같다. 컨텍스트끼리 import 하지 않는다(A04).
 - **scaffold 는 structure 를 포트로만 안다.** `new_service.py` 는 `archcheck` 를 import 해 "만들 설정이 규칙에 맞는가"와 "만든 뒤 검사가 통과하는가"를 확인한다. Rust 판에서는 scaffold 의 application 에 포트 둘을 두고, `app` 이 structure 의 유스케이스로 구현해 꽂는다. A04 의 고치는 법이 정한 방식이다.
+- **docs 도 structure 를 포트로만 안다(2026-12-24).** 설정 읽기와 "이 파일이 소스인가"의 판정은 structure 에 있다. docs 의 application 에 `LayoutPort` 를 두고 `app` 이 잇는다.
 - **Kotlin, Swift 읽기도 outbound 에 둔다.** 초안은 outbound 의 예로 파서 crate 를 쓰는 언어만 들었다. 줄 기반 판정은 정규식 crate 가 필요하고 domain 은 외부 crate 를 쓸 수 없다(A08). 다섯 언어의 "글에서 import 를 뽑는 일"을 모두 outbound 에 두고, "그 import 가 어느 자리를 가리키는가"는 domain 에 둔다. 파서가 문법을 알고 domain 이 뜻을 안다.
 - **경로 타입을 둘로 가른다.** 디스크를 만져야 만들 수 있는 타입(`DiskDir` 등)은 `core/platform` 에, 글자만으로 되는 타입(`Segments`, `ReportPath`)은 `core` 에 둔다. domain 은 `core/platform` 을 쓸 수 없으므로(A03) domain 의 함수는 디스크 표기 경로 타입을 받거나 돌려줄 수 없다. 이것이 강제되는 범위는 거기까지다. 3.2절에 강제되는 것과 되지 않는 것을 갈라 적었다.
 - **규칙 표를 core 에 둔다.** 세 컨텍스트가 모두 위반 문구를 낸다. `rules/rules.toml` 을 `core-types` 의 `build.rs` 가 읽어 `RuleId` 마다 문구를 돌려주는 `match` 를 생성한다. 규칙에 문구가 빠지면 컴파일이 안 된다. `domain_allowed` 와 `protected.paths` 도 같은 파일에 있으므로 같은 생성 결과의 상수로 내놓는다(`Lang::domain_allowed()`, `PROTECTED_PATHS`). 다섯 언어 가운데 하나라도 허용 목록이 빠지면 빌드가 실패한다.
 
 ### 3.2 crate 목록과 의존
 
-내부 의존은 뼈대에 이미 적었고 Python 검사기가 통과시킨다(3.4절). 외부 의존은 구현하며 실제로 쓰는 것만 적었다. 18개 crate 가 전부 구현됐다.
+내부 의존은 뼈대에 이미 적었고 Python 검사기가 통과시킨다(3.4절). 외부 의존은 구현하며 실제로 쓰는 것만 적었다. 23개 crate 가 전부 구현됐다.
 
 | crate | 자리 | 내부 의존 | 외부 의존 |
 |---|---|---|---|
@@ -134,7 +137,12 @@ blueprint/
 | `scaffold-inbound` | `crates/scaffold/adapter/inbound` | core-types, core-platform, scaffold-domain, scaffold-application | `lexopt` |
 | `scaffold-outbound` | `crates/scaffold/adapter/outbound` | 같음 | `serde_json`(`preserve_order`. 템플릿의 키 순서를 지킨다). 25차 리뷰 뒤 `libc`, `same-file`, `winapi-util` 은 쓰지 않는다(부록 Y 1번) |
 | `scaffold-infrastructure` | `crates/scaffold/infrastructure` | 위 넷과 inbound, outbound | 없음 |
-| `bcode` | `crates/app` | core-types, core-platform, structure-application, structure-infrastructure, guard-infrastructure, scaffold-application, scaffold-infrastructure | 없음 |
+| `docs-domain` | `crates/docs/domain` | core-types | 없음 |
+| `docs-application` | `crates/docs/application` | core-types, core-platform, docs-domain | `thiserror` |
+| `docs-inbound` | `crates/docs/adapter/inbound` | core-platform, docs-application | 없음 |
+| `docs-outbound` | `crates/docs/adapter/outbound` | core-platform, docs-domain, docs-application | `serde_json`(`preserve_order`, `arbitrary_precision`. 명세의 키 순서와 큰 정수를 지킨다), `regex`(유니코드 분류) |
+| `docs-infrastructure` | `crates/docs/infrastructure` | core-platform, docs-application, docs-inbound, docs-outbound | 없음 |
+| `bcode` | `crates/app` | core-types, core-platform, structure-application, structure-infrastructure, guard-infrastructure, scaffold-application, scaffold-infrastructure, docs-application, docs-infrastructure | 없음 |
 
 crate 이름은 방법론 9.1절의 `<컨텍스트>-<계층>` 을 따른다. core 의 crate 이름은 Rust 표준 라이브러리 `core` 와 겹치지 않게 `core-types` 로 했다(Swift 의 `CoreTypes`, `CorePlatform` 과 같은 이름이다).
 
@@ -151,7 +159,7 @@ crate 이름은 방법론 9.1절의 `<컨텍스트>-<계층>` 을 따른다. cor
 
 bcode 의 세 domain crate 는 지금 `core-types` 에만 의존하고 표준 라이브러리의 I/O 를 부르지 않는다(실측. `grep -rn "std::fs\|std::env\|std::net\|std::process" crates/structure/domain` 이 0건이다). 이것은 지금의 상태이지 도구가 지키는 불변식이 아니다. 도구로 지키려면 domain crate 폴더에 `clippy.toml` 을 따로 두어 `disallowed-methods`, `disallowed-types` 로 I/O 모듈을 막는 방법이 있다. 열린 결정이다(12절).
 
-crate 는 18개다. 866줄짜리 검사기에 비해 많다. 초판은 이 이유로 crate 하나를 권했다. 사용자가 "플러그인도 같은 구조로 맞춘다"로 정했으므로 그 비용을 받아들인다. 얻는 것은 bcode 가 자기 규칙의 첫 사용자가 되어, Rust 서비스가 겪을 불편을 먼저 겪는다는 점이다.
+crate 는 23개다. 866줄짜리 검사기에 비해 많다. 초판은 이 이유로 crate 하나를 권했다. 사용자가 "플러그인도 같은 구조로 맞춘다"로 정했으므로 그 비용을 받아들인다. 얻는 것은 bcode 가 자기 규칙의 첫 사용자가 되어, Rust 서비스가 겪을 불편을 먼저 겪는다는 점이다.
 
 ### 3.3 명령
 
@@ -159,17 +167,18 @@ crate 는 18개다. 866줄짜리 검사기에 비해 많다. 초판은 이 이�
 bcode check [--config PATH] [FILE...]         종료 코드 0, 1, 3. 지금의 archcheck.py 와 같다
 bcode hook session-start|prompt|guard|post-edit|post-bash     stdin 으로 훅 이벤트 JSON. 종료 코드 0, 2(prompt 는 0, 1)
 bcode new-service DIR --name ... --lang ...   지금의 new_service.py 와 같은 인자
+bcode docs write|check                        종료 코드 0, 1, 2, 3. 지금의 docs.py 와 같다. 켜지 않은 레포의 check 는 0
 bcode version [--json]                        버전, 빌드한 커밋, rules.toml 의 sha256, 대상
 ```
 
-`app` 은 첫 낱말로 컨텍스트를 고르고 stdin 과 나머지 인자를 그 컨텍스트의 조립(infrastructure)에 넘긴다. 네 명령이 다 있다. 모르는 낱말에는 쓰는 법을 쓰고 2 로 끝난다. 훅의 종료 코드는 0 과 2 뿐이다. 읽지 못한 훅 이벤트, 풀지 못한 경로, 만들지 못한 스레드도 문장을 쓰고 2 로 끝난다(Python 판은 추적 출력과 1 이었다). guard 는 그때 막고, 나머지 훅은 "검사하지 못했다"를 Claude 에게 보인다. `new-service` 는 `--org` 를 주지 않으면 `ghingtae`, `--harness-ref` 를 주지 않으면 `templates/arch.yml` 에 적힌 값을 쓴다(Python 판은 `--org` 가 필수였다). inbound 는 글자를 유스케이스 입력으로 옮기고, 결과를 stdout, stderr, 종료 코드로 옮긴다. 환경 변수로 동작을 바꾸는 길은 두지 않는다(8.5절).
+`app` 은 첫 낱말로 컨텍스트를 고르고 stdin 과 나머지 인자를 그 컨텍스트의 조립(infrastructure)에 넘긴다. 다섯 명령이 다 있다. 모르는 낱말에는 쓰는 법을 쓰고 2 로 끝난다. 훅의 종료 코드는 0 과 2 뿐이다. 읽지 못한 훅 이벤트, 풀지 못한 경로, 만들지 못한 스레드도 문장을 쓰고 2 로 끝난다(Python 판은 추적 출력과 1 이었다). guard 는 그때 막고, 나머지 훅은 "검사하지 못했다"를 Claude 에게 보인다. `new-service` 는 `--org` 를 주지 않으면 `ghingtae`, `--harness-ref` 를 주지 않으면 `templates/arch.yml` 에 적힌 값을 쓴다(Python 판은 `--org` 가 필수였다). inbound 는 글자를 유스케이스 입력으로 옮기고, 결과를 stdout, stderr, 종료 코드로 옮긴다. 환경 변수로 동작을 바꾸는 길은 두지 않는다(8.5절). `docs` 의 `BCODE_INDEX` 만 예외다.
 
 ### 3.4 bcode 가 bcode 를 검사한다
 
 레포 최상위에 `archcheck.toml` 을 두었다.
 
 ```toml
-contexts = ["structure", "guard", "scaffold"]
+contexts = ["structure", "guard", "scaffold", "docs"]
 
 [[root]]
 path = "crates"
@@ -932,7 +941,7 @@ Windows 에서 더 할 일이다.
 초판의 `BCODE_BIN`(환경 변수로 다른 실행 파일을 쓰는 길)을 없앤다(지적 2). 프로젝트 설정의 `env` 로 이 변수를 저장소 안의 파일로 돌리면 해시 검증과 guard 가 함께 사라진다.
 
 - 훅 명령의 경로는 `${CLAUDE_PLUGIN_ROOT}` 치환으로만 정해진다. 환경 변수로 실행 파일을 바꾸는 길, PATH 에서 찾는 길을 두지 않는다. 지금의 훅은 PATH 의 `python3` 을 실행하므로 이 점은 지금보다 좁아진다.
-- `bcode` 는 동작을 바꾸는 환경 변수를 읽지 않는다. 읽는 것은 인자, stdin, 파일뿐이다.
+- `bcode` 는 동작을 바꾸는 환경 변수를 읽지 않는다. 읽는 것은 인자, stdin, 파일뿐이다. 예외는 `bcode docs` 의 `BCODE_INDEX` 하나다. 커밋 전 훅이 만들고 있는 커밋의 인덱스를 준다. 조립(`docs-infrastructure`)이 읽어 값으로 넘기고, 보호 판정과 구조 검사는 읽지 않는다.
 - 검사기를 개발할 때는 `cargo run -p bcode -- check` 를 쓴다. 훅까지 시험할 때는 `scripts/dev_plugin.sh` 가 로컬에서 빌드한 바이너리로 플러그인 트리를 임시 폴더에 만들고, 그 폴더를 `claude --plugin-dir` 로 연다.
 - 대상 목록에 없는 장비에서는 선택 스크립트와 Windows 선택기가 이유를 쓰고 2 로 끝난다. 우회 변수를 알려 주지 않는다. 대상을 더하는 것이 고치는 법이다.
 - 선택 스크립트는 `uname` 을 절대 경로로 부른다(8.3절). `bcode` 가 PATH 를 쓰는 곳은 post-bash 훅이 `git` 을 실행할 때 하나뿐이다(Python 판도 같다). `git` 이 없거나 실패하면 레포 전체를 검사한다. PATH 의 `git` 이 다른 프로그램이어서 "바뀐 파일 없음"을 거짓으로 답하면 그 훅은 아무것도 검사하지 않는다. post-bash 는 이미 실행된 명령 뒤의 알림이고 막는 것은 guard 와 CI 다. guard 는 PATH 를 쓰지 않는다.
@@ -1032,6 +1041,9 @@ rust = [
 | `guard-path-spelling` | guard 가 셸 낱말의 경로 표기를 정리한 꼴로도 판정한다(`.claude/./settings.json`) | Rust 만 A10 | 4.5절 |
 | `guard-case-fold` | guard 의 패턴 일치가 어느 운영체제에서나 대소문자를 접은 것과 구분자를 한쪽으로 모은 것(`\` 를 `/` 로, `/` 를 `\` 로)도 본다 | Rust 만 A10, A09 | 4.5절, 열린 결정 11 |
 | `git-names-exact` | post-bash 가 git 의 변경 목록을 `-z` 로 읽고 설정 폴더 기준으로 붙인다 | Rust 만 위반 | 5절 |
+| `json-wording` | `docs` 가 읽는 `openapi.json` 이 JSON 이 아닐 때 "JSONDecodeError: " 뒤 문장을 라이브러리가 짓는다 | 문구만 바뀜 | 아래 |
+
+`docs` 에서 두 판이 다른 자리는 이 밖에 넷이고, 시나리오를 두지 않았다. (1) serde_json 은 `NaN`, `Infinity`, 128겹이 넘는 중첩을 거절한다. (2) 권한 때문에 읽지 못한 폴더를 Python 판은 빈 폴더로 보고 Rust 판은 실패로 끝낸다. (3) 타입이 틀린 명세의 이유(`TypeError` 의 글)가 다를 수 있다. 그 글은 Python 버전마다 다르다. 실패한다는 사실은 같다(`Parity/fuzz_docs.py` 가 본다). (4) 스키마 이름에 유니코드 17 에서 새로 생긴 글자가 있으면 링크의 이름이 다르다. 표가 라이브러리의 버전을 따른다.
 
 "Python 만 A12" 인 분류(`toml-newer`, 그리고 7.2절의 CPython 전용 거절)는 Rust 판이 느슨해지는 쪽이다. 승인할 때 그 파일의 import 를 Rust 판이 읽었는지 기록으로 함께 확인한다.
 
