@@ -10,7 +10,13 @@ MODE_FIRST = "이 메시지가 코드, 설정, 문서를 만들거나 고치는 
 
 
 def main() -> int:
-    if ac.find_config(ac.on_disk(Path(read_event().get("cwd") or "."))) is not None:
+    cwd = Path(read_event().get("cwd") or ".")
+    try:
+        config = ac.find_config(ac.on_disk(cwd))
+    except (OSError, RuntimeError, ValueError):
+        # 폴더를 읽지 못하는 문제는 세션을 열 때의 훅이 알린다. Python 3.13 까지는 순환 링크나 너무 긴 경로에서 예외가 난다.
+        return 0
+    if config is not None:
         context = {"hookEventName": "UserPromptSubmit", "additionalContext": MODE_FIRST}
         print(json.dumps({"hookSpecificOutput": context}, ensure_ascii=False, separators=(",", ":")))
     return 0

@@ -304,6 +304,14 @@ class PromptTest(unittest.TestCase):
         self.assertIn("bcode:mode", said["additionalContext"])
         self.assertEqual((0, "", 0), (inside.returncode, outside.stdout, outside.returncode))
 
+    def test_a_folder_that_cannot_be_read_says_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            loop = Path(tmp) / "loop"
+            loop.symlink_to(loop)
+            for cwd in (loop, "/a" * 3000, "a\0b"):
+                r = hook("UserPromptSubmit", "", "", cwd=cwd)
+                self.assertEqual((0, "", ""), (r.returncode, r.stdout, r.stderr), str(cwd)[:40])
+
     def test_a_failure_never_blocks_the_message(self):
         """이 이벤트에서 2 로 끝나면 사용자의 메시지가 지워진다."""
         for broken in ("", "{", "[]"):
