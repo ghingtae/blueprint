@@ -69,7 +69,8 @@ class BuildLibraries(unittest.TestCase):
 
     def test_a_new_folder_next_to_the_build_folder_is_checked(self):
         """검사하는 폴더 안에 빌드 폴더가 있으면 cargo 는 그 옆에 새로 생긴 폴더를 알지 못한다."""
-        for path in ('"backend"', "'./backend'"):
+        absolute = json.dumps(str(self.repo / "backend"), ensure_ascii=False)
+        for path in ('"backend"', "'./backend' # 서버", '"backend/../backend"', absolute, r'"back\u0065nd"', '"""\nbackend"""'):
             with self.subTest(path=path):
                 shutil.rmtree(self.repo, ignore_errors=True)
                 self.write("archcheck.toml", (CONFIG % "rust").replace('"src"', path))
