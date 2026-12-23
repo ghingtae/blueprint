@@ -18,6 +18,7 @@ structure-infrastructure.workspace = true
 guard-infrastructure.workspace = true
 scaffold-application.workspace = true
 scaffold-infrastructure.workspace = true
+update-infrastructure.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

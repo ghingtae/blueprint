@@ -105,6 +105,29 @@ Python 판에 없고 Rust 판에만 있는 `new-service` 테스트다.
 | `a_missing_required_option_is_a_usage_error_and_writes_nothing` | 꼭 필요한 옵션이 빠지면 쓰는 법을 쓰고 2 로 끝난다 |
 | `a_python_version_the_checker_does_not_support_is_rejected` | `--python 3.99` 는 설정 규칙에 맞지 않아 아무것도 만들지 않는다 |
 
+## tests/test_update_notice.py
+
+Rust 테스트는 `crates/app/tests/update.rs` 에 있다. 가짜 curl 이 셸 스크립트라 Windows 에서는 돌지 않는다.
+
+| Python 테스트 | Rust 테스트 | diff_cli 시나리오 |
+|---|---|---|
+| `test_a_newer_version_is_announced_to_the_user` | `a_newer_version_is_announced_to_the_user` | `update:newer-then-older-then-offline` |
+| `test_the_same_or_an_older_version_says_nothing` | `the_same_or_an_older_version_says_nothing` | `update:same-and-older` |
+| `test_versions_are_compared_as_numbers` | `versions_are_compared_as_numbers` |  |
+| `test_an_unreadable_own_version_says_nothing` | `an_unreadable_own_version_says_nothing` | `update:own-version-unreadable` |
+| `test_failures_and_broken_answers_say_nothing` | `failures_and_broken_answers_say_nothing` | `update:broken-answers` |
+| `test_the_session_never_waits_for_the_network` | `the_session_never_waits_for_the_network` | `update:notice-without-a-record` |
+| `test_asks_once_a_day_even_when_offline` | `asks_once_a_day_even_when_offline` | `update:once-a-day` |
+| `test_a_later_failure_keeps_the_earlier_answer` | `a_later_failure_keeps_the_earlier_answer` | `update:newer-then-older-then-offline` |
+| `test_other_files_in_the_record_are_ignored` | `other_files_in_the_record_are_ignored` |  |
+| `test_a_late_older_answer_does_not_replace_a_newer_one` | `a_late_older_answer_does_not_replace_a_newer_one` | `update:newer-then-older-then-offline` |
+| `test_a_missing_manifest_says_nothing` | `a_missing_manifest_says_nothing` | `update:manifest-is-missing` |
+| `test_a_fork_asks_its_own_repository_even_right_after_the_original_failed` | `a_fork_asks_its_own_repository_even_right_after_the_original_failed` |  |
+| `test_windows_runs_only_the_system_curl` | `windows_runs_only_the_system_curl` (`crates/update/adapter/outbound/tests/curl.rs`) |  |
+| `test_ignores_the_users_curl_settings` | `asks_with_fixed_arguments_and_without_the_users_curl_settings` |  |
+| `test_respects_the_setting_that_turns_off_extra_traffic` | `respects_the_setting_that_turns_off_extra_traffic` | `update:traffic-turned-off` |
+| `test_the_plugin_refreshes_in_the_background` | 없다. `hooks.json` 은 아직 Python 판을 부른다 |  |
+
 ## 계층별 테스트
 
 실행 파일 수준 말고, 방법론 9.6절의 계층별 테스트가 본 것이다.

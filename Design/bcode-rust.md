@@ -98,6 +98,7 @@ blueprint/
 | `structure` | 파일 자리와 의존 방향 검사. 명령 `check`, 훅 `post-edit`, `post-bash`, `session-start` | `archcheck.py`, `post_edit.py`, `post_bash.py`, `session_start.py` |
 | `guard` | 도구 호출 전에 보호 파일(A10)과 생성 파일(A09)을 판정. 훅 `guard` | `guard.py` |
 | `scaffold` | 새 서비스 레포의 설정, 안내 문서, CI 파일을 만든다. 명령 `new-service` | `scripts/new_service.py` |
+| `update` | 새 버전 알림. 훅 `update-notice`(받아 둔 답만 읽는다), `update-refresh`(하루에 한 번 curl 로 묻는다). 플러그인 폴더는 실행 파일이 놓인 `bin/` 의 위다 | `update_notice.py` |
 | `core` | 규칙 번호와 문구, 위반, 언어, 컨텍스트 이름, 경로 조각, 패턴 일치. I/O 없음 | `Violation`, `load_rules`, `glob_match`, `format_violation` |
 | `core/platform` | 디스크 표기 경로, 심볼릭 링크 양 끝, `archcheck.toml` 찾기, 글 읽기 | `on_disk`, `on_disk_file`, `file_ends`, `disk_name`, `find_config` |
 | `app` | 실행 파일. 명령을 컨텍스트에 잇고, scaffold 의 포트를 structure 의 유스케이스에 잇는다 | `main()` 들 |

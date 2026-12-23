@@ -31,6 +31,7 @@ dependencies = [
  "structure-application",
  "structure-infrastructure",
  "tempfile",
+ "update-infrastructure",
 ]
 
 [[package]]
@@ -963,6 +964,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
 dependencies = [
  "tinyvec",
+]
+
+[[package]]
+name = "update-application"
+version = "0.3.0-dev"
+dependencies = [
+ "update-domain",
+]
+
+[[package]]
+name = "update-domain"
+version = "0.3.0-dev"
+
+[[package]]
+name = "update-inbound"
+version = "0.3.0-dev"
+dependencies = [
+ "update-application",
+ "update-domain",
+]
+
+[[package]]
+name = "update-infrastructure"
+version = "0.3.0-dev"
+dependencies = [
+ "update-application",
+ "update-inbound",
+ "update-outbound",
+]
+
+[[package]]
+name = "update-outbound"
+version = "0.3.0-dev"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "update-application",
+ "update-domain",
 ]
 
 [[package]]

@@ -21,6 +21,7 @@ const BAD_USAGE: u8 = 2;
 const USAGE: &str = "쓰는 법:
   bcode check [--config PATH] [FILE...]
   bcode hook session-start|guard|post-edit|post-bash    (stdin 으로 훅 이벤트 JSON)
+  bcode hook update-notice|update-refresh
   bcode new-service DIR --name ... --summary ... --lang ... --root ... --context ...
   bcode version [--json]";
 
@@ -58,6 +59,12 @@ fn hook(name: Option<OsString>) -> u8 {
     let Some(name) = name.as_deref().and_then(|n| n.to_str()) else {
         return usage();
     };
+    // 새 버전 알림의 두 훅은 이벤트를 쓰지 않는다. Python 판처럼 stdin 을 읽지 않는다.
+    match name {
+        "update-notice" => return update_infrastructure::notice_command(),
+        "update-refresh" => return update_infrastructure::refresh_command(),
+        _ => {}
+    }
     let mut event = Vec::new();
     if let Err(e) = std::io::stdin().lock().read_to_end(&mut event) {
         tell(format_args!("bcode: 훅 이벤트를 stdin 에서 읽지 못했다: {e}"));
