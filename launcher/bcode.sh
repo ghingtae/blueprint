@@ -3,6 +3,11 @@
 for uname in /usr/bin/uname /bin/uname; do
   [ -x "$uname" ] && break
 done
-bin="$0-$("$uname" -s)-$("$uname" -m)"
+# `sh bcode` 로 부르면 $0 에 폴더가 없고, 그대로 실행하면 셸이 PATH 에서 찾는다.
+case "$0" in
+  */*) here="$0" ;;
+  *) here="./$0" ;;
+esac
+bin="$here-$("$uname" -s)-$("$uname" -m)"
 [ -x "$bin" ] || { echo "bcode: 이 장비용 실행 파일이 없다: ${bin##*/}" >&2; exit 2; }
 exec "$bin" "$@"

@@ -48,22 +48,22 @@ git show "$source:launcher/bcode.sh" | cmp - "$work/bin/bcode" || fail "bin/bcod
 git diff --no-renames --name-only "$source" "$released" -- . ':(exclude)bin' > "$work/changed"
 if [ -s "$work/changed" ]; then
   [ "$(cat "$work/changed")" = ".claude-plugin/marketplace.json" ] || fail "소스와 다른 파일이 있다: $(tr '\n' ' ' < "$work/changed")"
-  git show "$source:.claude-plugin/marketplace.json" | jq '.plugins[].source = "./"' > "$work/wanted.json"
-  git show "$released:.claude-plugin/marketplace.json" | cmp - "$work/wanted.json" || fail "marketplace.json 이 source 말고 다른 곳도 다르다"
 fi
+git show "$source:.claude-plugin/marketplace.json" | jq '.plugins[].source = "./"' > "$work/wanted.json"
+git show "$released:.claude-plugin/marketplace.json" | cmp - "$work/wanted.json" || fail "marketplace.json 이 배포 트리 자신을 가리키지 않거나 다른 곳도 다르다"
 
-# 4. 이 장비에서 도는 실행 파일이 그 소스 커밋과 규칙을 말한다.
+# 4. 모든 파일의 출처 증명이 이 레포의 배포 워크플로와 소스 커밋을 가리킨다. 확인하기 전에는 받은 파일을 실행하지 않는다.
+for file in "$work"/bin/*; do
+  gh attestation verify "$file" --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" \
+    --source-ref "refs/tags/src-$version" --source-digest "$source" > /dev/null || fail "${file##*/} 의 출처 증명이 맞지 않는다"
+done
+
+# 5. 이 장비에서 도는 실행 파일이 그 소스 커밋과 규칙을 말한다.
 said="$("$work/bin/bcode" version --json)"
 [ "$(jq -r .commit <<< "$said")" = "$source" ] || fail "실행 파일이 다른 커밋을 말한다: $said"
 rules="$(git show "$source:rules/rules.toml" | openssl dgst -sha256 -r | cut -d' ' -f1)"
 [ "$(jq -r .rules_sha256 <<< "$said")" = "$rules" ] || fail "실행 파일의 규칙이 소스의 rules.toml 과 다르다"
 [ "v$(jq -r .version <<< "$said")" = "$version" ] || fail "실행 파일이 다른 버전을 말한다: $said"
-
-# 5. 모든 파일의 출처 증명이 이 레포의 배포 워크플로와 소스 커밋을 가리킨다.
-for file in "$work"/bin/*; do
-  gh attestation verify "$file" --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" \
-    --source-ref "refs/tags/src-$version" --source-digest "$source" > /dev/null || fail "${file##*/} 의 출처 증명이 맞지 않는다"
-done
 
 # 6. Release 에 올린 파일도 태그의 파일과 같다.
 if ! $local; then

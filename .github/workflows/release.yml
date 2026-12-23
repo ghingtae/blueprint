@@ -266,8 +266,20 @@ jobs:
           when="$(git show --no-patch --format=%cI "$GITHUB_SHA")"
           export GIT_AUTHOR_DATE="$when" GIT_COMMITTER_DATE="$when"
           # 부모는 지금의 stable 이다. 그래야 사람이 stable 을 이 커밋으로 앞으로만 옮길 수 있다.
-          git fetch --quiet --depth=1 origin refs/heads/stable
-          parent="$(git rev-parse FETCH_HEAD)"
+          # 앞 실행이 태그를 이미 밀었으면 그 커밋의 부모를 쓴다. 그 사이 stable 이 움직였어도 같은 커밋이 나와 이어 갈 수 있다.
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null || status=$?
+          case "$status" in
+            0)
+              git fetch --quiet --no-tags --depth=2 origin "refs/tags/$version"
+              parent="$(git rev-parse "FETCH_HEAD^{commit}^")" ;;
+            2)
+              git fetch --quiet --no-tags --depth=1 origin refs/heads/stable
+              parent="$(git rev-parse FETCH_HEAD)" ;;
+            *)
+              echo "원격의 배포 태그를 조회하지 못했다(git ls-remote 종료 코드 $status)" >&2
+              exit 1 ;;
+          esac
           git add --force bin
           git add .claude-plugin/marketplace.json
           tree="$(git write-tree)"

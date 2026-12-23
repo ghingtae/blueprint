@@ -221,6 +221,37 @@ class Retry(unittest.TestCase):
                 self.assertEqual(git("rev-parse", "stable").stdout, git("rev-parse", "v9.9.9^").stdout, "stable 을 이 커밋으로 앞으로만 옮길 수 있어야 한다")
             self.assertEqual(hashes[0], hashes[1])
 
+    def test_the_commit_stays_the_same_when_stable_moved_after_the_tag_was_pushed(self):
+        script = script_of(next(body for _, body in publish_steps() if "git commit-tree" in body))
+        with tempfile.TemporaryDirectory() as tmp:
+            origin, repo, env = Path(tmp) / "origin.git", Path(tmp) / "repo", {**os.environ, "RUNNER_TEMP": tmp, "GITHUB_REF_NAME": "src-v9.9.9"}
+
+            def git(*args):
+                return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+            subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+            (repo / ".claude-plugin").mkdir(parents=True)
+            (repo / ".claude-plugin/marketplace.json").write_text('{"plugins": [{"source": "x"}]}', encoding="utf-8")
+            git("init", "-q")
+            git("add", "-A")
+            git("commit", "-qm", "src")
+            git("remote", "add", "origin", origin.as_uri())
+            git("push", "-q", "origin", "HEAD:refs/heads/stable")
+            env["GITHUB_SHA"] = git("rev-parse", "HEAD")
+            made = []
+            for _ in range(2):
+                (repo / "bin").mkdir(exist_ok=True)
+                (repo / "bin/bcode").write_bytes(b"built")
+                r = run_step(script, env, str(repo))
+                self.assertEqual(0, r.returncode, r.stderr)
+                made.append(git("rev-parse", "refs/tags/v9.9.9"))
+                git("push", "-q", "origin", "refs/tags/v9.9.9")
+                git("tag", "-d", "v9.9.9")
+                git("reset", "-q", "--hard", env["GITHUB_SHA"])
+                moved = git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "stable 이 움직였다")
+                git("push", "-q", "-f", "origin", f"{moved}:refs/heads/stable")
+            self.assertEqual(made[0], made[1])
+
     def test_the_release_is_made_as_a_draft_filled_and_only_then_published(self):
         steps = [body for _, body in publish_steps() if "gh api --method PATCH" in body]
         self.assertEqual(1, len(steps))
@@ -568,7 +599,7 @@ class VerifyRelease(unittest.TestCase):
 
     FILES = ("bcode-Darwin-arm64", "bcode-Darwin-x86_64", "bcode-Linux-aarch64", "bcode-Linux-x86_64", "bcode-Windows-arm64.exe", "bcode-Windows-x64.exe", "bcode.exe")
 
-    def verify(self, tamper=lambda repo: None, gh_exit=0):
+    def verify(self, tamper=lambda repo: None, gh_exit=0, source=lambda repo: None):
         root = WORKFLOW.parents[2]
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
@@ -581,6 +612,7 @@ class VerifyRelease(unittest.TestCase):
             for name in ("launcher/bcode.sh", "scripts/verify_release.sh", "rules/rules.toml", ".claude-plugin/marketplace.json"):
                 (repo / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(root / name, repo / name)
+            source(repo)
             git("init", "-q")
             git("add", "-A")
             git("commit", "-qm", "src")
@@ -638,8 +670,45 @@ class VerifyRelease(unittest.TestCase):
             with self.subTest(why):
                 self.assertEqual(1, self.verify(tamper).returncode)
 
-    def test_a_missing_attestation_fails(self):
-        self.assertEqual(1, self.verify(gh_exit=1).returncode)
+    def test_a_file_without_an_attestation_fails_before_it_is_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ran = Path(tmp) / "ran"
+
+            def leaves_a_mark(repo):
+                for name in self.FILES:
+                    path = repo / "bin" / name
+                    path.write_text(path.read_text(encoding="utf-8") + f"touch '{ran}'\n", encoding="utf-8")
+
+            self.assertEqual(0, self.verify(leaves_a_mark).returncode)
+            self.assertTrue(ran.exists(), "통과할 때는 실행해 버전을 묻는다")
+            ran.unlink()
+            self.assertEqual(1, self.verify(leaves_a_mark, gh_exit=1).returncode)
+            self.assertFalse(ran.exists())
+
+    def test_a_tree_that_still_points_at_another_version_fails(self):
+        def old_ref(repo):
+            path = repo / ".claude-plugin/marketplace.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for plugin in data["plugins"]:
+                plugin["source"] = {"source": "github", "repo": "x/y", "ref": "v0.0.1"}
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+        self.assertEqual(1, self.verify(old_ref, source=old_ref).returncode)
+
+
+class Launcher(unittest.TestCase):
+    def test_nothing_is_looked_up_on_the_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            uname = os.uname()
+            for folder, says in (("bin", "mine"), ("planted", "planted")):
+                (Path(tmp) / folder).mkdir()
+                file = Path(tmp) / folder / f"bcode-{uname.sysname}-{uname.machine}"
+                file.write_text(f"#!/bin/sh\necho {says}\n", encoding="utf-8")
+                file.chmod(0o755)
+            shutil.copy(WORKFLOW.parents[2] / "launcher/bcode.sh", Path(tmp) / "bin/bcode")
+            env = {**os.environ, "PATH": f"{tmp}/planted{os.pathsep}{os.environ['PATH']}"}
+            r = subprocess.run(["sh", "bcode"], cwd=Path(tmp) / "bin", env=env, capture_output=True, text=True)
+            self.assertEqual("mine\n", r.stdout, r.stderr)
 
 
 
