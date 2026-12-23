@@ -305,21 +305,22 @@ class PromptTest(unittest.TestCase):
         self.assertEqual((0, "", 0), (inside.returncode, outside.stdout, outside.returncode))
 
     @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "권한으로 막는 폴더를 만들 수 없다")
-    def test_a_folder_that_cannot_be_read_says_nothing(self):
-        """Python 버전마다 예외가 나기도 하고 없는 것으로 치기도 한다. 서비스 안에서 봐야 그 차이가 드러난다."""
+    def test_a_folder_that_cannot_be_read_never_shows_an_error(self):
+        """읽지 못하는 자리에서 안내가 나오는지는 Python 버전마다 다르다. 어느 쪽이든 오류를 보이지 않고 0 으로 끝나야 한다."""
         with tempfile.TemporaryDirectory() as tmp:
             service = Path(tmp)
             shutil.copy(FX / "clean/archcheck.toml", service)
             (service / "loop").symlink_to(service / "loop")
             locked = service / "locked"
             (locked / "inner").mkdir(parents=True)
+            for name, target in (("above-locked", locked / "x"), ("above-long", service / ("a" * 300))):
+                (service / name / "sub").mkdir(parents=True)
+                (service / name / "archcheck.toml").symlink_to(target)
             locked.chmod(0)
             try:
-                for cwd in ("loop", "loop/x", "locked", "locked/inner", "a" * 300, "a/" * 3000, "a\0b"):
+                for cwd in ("loop", "loop/x", "locked", "locked/inner", "locked/..", "no/../loop", "no/../locked/inner", "above-locked/sub", "above-long/sub", "a" * 300, "a/" * 3000, "a\0b"):
                     r = hook("UserPromptSubmit", "", "", cwd=f"{service}/{cwd}")
-                    self.assertEqual((0, "", ""), (r.returncode, r.stdout, r.stderr), cwd[:40])
-                for cwd in ("", "no-such-folder/x", "archcheck.toml"):
-                    self.assertIn("bcode:mode", hook("UserPromptSubmit", "", "", cwd=f"{service}/{cwd}").stdout, cwd)
+                    self.assertEqual((0, ""), (r.returncode, r.stderr), cwd[:40])
             finally:
                 locked.chmod(0o700)
 

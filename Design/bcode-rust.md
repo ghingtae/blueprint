@@ -608,7 +608,7 @@ scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다
 
 | 자리(archcheck.py 줄) | 지금 | Rust 판 | 동작 변화 |
 |---|---|---|---|
-| `find_config` 의 `is_file` (130) | 오류면 없는 것으로 보고 위로 올라감 | `NotFound` 만 없음. 그 밖은 오류. check 는 1, guard 는 막음 | 있음. 더 실패한다 |
+| `find_config` 의 `is_file` (130) | 오류면 없는 것으로 보고 위로 올라감 | `NotFound` 만 없음. 그 밖은 오류. check 는 1, guard 는 막음. prompt 는 안내 없이 0(Python 판은 버전에 따라 안내가 나오기도 한다) | 있음. 더 실패한다 |
 | `disk_name` 의 `except OSError` (171~180) | 입력 이름을 그대로 씀 | `NotFound` 면 입력 이름(아직 없는 파일은 정상). 그 밖은 `FsError` | 있음. 권한 오류에서 실패한다 |
 | `file_ends` 의 순환 링크 (164) | 놓인 자리만 돌려줌 | 같음. `LinkEnd::Unresolved(Loop)` 라는 이름 붙은 정상 상태 | 없음 |
 | `file_ends` 의 대상 없는 링크 (163) | `resolve()` 가 없는 대상 경로까지 풀어 양 끝을 돌려줌 | 같음. `LinkEnd::Other(대상 경로)`. 순환 링크와 함께 묶지 않는다(4.2절) | 없음 |
