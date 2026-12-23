@@ -38,8 +38,9 @@ mkdocs serve
 3. 병합 커밋에 태그를 붙이고, 태그와 `stable` 을 한 번에 올립니다.
 
     ```bash
+    git fetch origin --tags && \
     git tag -a v0.2.3 <병합 커밋> -m "bcode 0.2.3: <바뀐 것>" && \
-    git push --atomic origin v0.2.3 'v0.2.3^{}:refs/heads/stable'
+    git push --atomic --no-follow-tags origin v0.2.3 'v0.2.3^{}:refs/heads/stable'
     ```
 
     태그가 이미 있다고 나오면 그 태그가 병합 커밋을 가리키는지 확인합니다. 다른 커밋이면 올리지 않습니다.
