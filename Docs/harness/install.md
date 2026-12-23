@@ -33,6 +33,12 @@ claude plugin install bcode@blueprint
 
 `stable` 은 리뷰와 검사를 통과한 버전만 올라가는 브랜치입니다. **설치한 뒤 자동 업데이트를 한 번 켭니다.** `/plugin` 을 입력하고 **Marketplaces** 탭에서 `blueprint` 를 골라 자동 업데이트를 켜면, 그 뒤로는 새 버전을 저절로 받습니다.
 
+그 화면에 자동 업데이트 항목이 없으면 Claude Code 자체의 자동 업데이트가 꺼진 컴퓨터입니다. 플러그인만 저절로 받게 하려면 셸 설정에 환경 변수를 더합니다. macOS 의 zsh 라면 다음을 한 번 실행하고, **새 터미널 창에서** Claude Code 를 다시 켭니다. 이미 열려 있던 창에는 적용되지 않습니다. 그다음 같은 화면에서 `blueprint` 의 자동 업데이트를 켭니다. 환경 변수만으로는 켜지지 않습니다.
+
+```bash
+echo 'export FORCE_AUTOUPDATE_PLUGINS=1' >> ~/.zshrc
+```
+
 ## 처음 쓴다면
 
 Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 말하는 예가 한 화면에 나옵니다.
@@ -109,6 +115,7 @@ claude plugin install bcode@blueprint --scope project
 | `new-service` | 새 서비스나 새 레포를 팀 공통 구조로 시작할 때 |
 | `rebuild-service` | 기존 서비스를 팀 공통 구조로 다시 만들 때 |
 | `independent-review` | 머지 전에 다른 회사 모델로 독립 리뷰를 돌릴 때 |
+| `git-flow` | 브랜치를 따고, PR 을 올리고, 배포할 때. `feature` → `develop` → `main` 순서를 지킵니다 |
 
 읽기 전용 에이전트 `explorer` 와 `arch-reviewer` 도 함께 들어 있습니다. 로컬 훅은 끌 수 있으므로 최종 관문은 CI 입니다. CI 설정은 [도구 안내](index.md)와 `new-service` 스킬에 있습니다.
 

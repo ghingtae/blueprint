@@ -30,6 +30,7 @@ bcode 는 AI 가 우리 팀의 폴더 구조를 지키며 코드를 쓰게 합�
 | `/bcode:change-contract` | API 나 메시지의 모양을 바꿉니다 | "주문 응답에 배송일을 넣어 줘" |
 | `/bcode:rebuild-service` | 있던 서비스를 우리 구조로 옮깁니다 | "이 서비스를 우리 구조로 다시 만들어 줘" |
 | `/bcode:independent-review` | 병합 전에 Codex 에게 리뷰를 받습니다 | "독립 리뷰 돌려 줘" |
+| `/bcode:git-flow` | 브랜치를 나누고 PR 을 거쳐 배포합니다 | "PR 올려 줘", "배포해 줘" |
 
 **저절로 되는 일**
 
