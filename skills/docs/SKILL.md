@@ -21,7 +21,7 @@ description: 코드에 대한 문서를 만들고, 코드와 다른 곳을 찾�
 1. `archcheck.toml` 이 있는지 본다. 없으면 켤 수 없다고 알리고, 새 레포면 new, 있던 레포면 rebuild 스킬을 권한다.
 2. HTTP API 서버면 `references/backend.md` 대로 명세를 내보내고, 명세와 코드를 비교하는 시험을 만들고, Swagger UI 와 Redoc 을 붙인다.
 3. 컨텍스트마다 도메인 문서를 쓴다. 아래 "도메인 문서"를 따른다.
-4. 문서를 만든다. `Docs/structure.md` 가 생기면 그때부터 커밋 전 검사와 PR 검사가 문서를 함께 본다.
+4. 여기까지를 `git add` 하고 문서를 만든다. `Docs/structure.md` 가 생기면 그때부터 커밋 전 검사와 PR 검사가 문서를 함께 본다.
    ```bash
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/docs.py" write
    ```
@@ -31,9 +31,9 @@ description: 코드에 대한 문서를 만들고, 코드와 다른 곳을 찾�
 ## 코드를 고친 뒤
 
 1. API 를 바꿨으면 명세를 다시 내보낸다. 이 레포의 명령은 `Docs/run.md` 나 README 에 있다.
-2. `docs.py write` 를 돌린다.
+2. 바꾼 코드를 `git add` 하고 `docs.py write` 를 돌린다. 문서는 커밋에 들어갈 파일로만 만든다.
 3. 업무 규칙이나 용어가 바뀌었으면 그 도메인 문서를 고친다. 바뀐 코드를 읽고 고치며, 기억으로 쓰지 않는다.
-4. 코드와 같은 커밋에 넣는다.
+4. 문서도 `git add` 해서 코드와 같은 커밋에 넣는다. 커밋 전 검사는 폴더가 아니라 커밋에 들어갈 내용을 본다.
 
 만들어진 문서를 손으로 고치지 않는다. 틀린 글이 있으면 원천인 코드를 고친다. 설명이 비었으면 코드의 설명(FastAPI 의 `description`, Rust 의 문서 주석)을 채운다.
 

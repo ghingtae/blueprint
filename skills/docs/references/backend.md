@@ -11,7 +11,7 @@
 ## 지킬 것
 
 - **운영에서는 끈다.** 세 주소 모두다. 화면만 끄고 `/openapi.json` 을 남기면 전체 API 가 그대로 보인다. 켜는 설정을 따로 두고, 설정이 없으면 꺼지게 한다. 운영에서도 보여야 하면 로그인 뒤에 두고, 사람에게 확인받는다.
-- **오류도 적는다.** 엔드포인트마다 나올 수 있는 오류의 상태와 모양을 코드에 적는다. 빠진 것은 `errors.md` 의 "오류를 적지 않은 엔드포인트"에 나온다.
+- **오류도 적는다.** 엔드포인트마다 나올 수 있는 오류의 상태와 모양을 코드에 적는다. 하나도 적지 않은 것은 `errors.md` 의 "오류를 적지 않은 엔드포인트"에 나온다. FastAPI 가 스스로 넣는 422 만 있는 것도 거기에 나온다.
 - 화면을 붙이는 코드는 조립하는 곳(`infrastructure/` 나 `app/`)에 둔다. 요청과 응답의 타입은 `adapter/inbound/` 에 둔다. domain 의 타입에 명세용 표시를 붙이지 않는다.
 - 패키지를 더하기 전에 지금 버전의 문서를 보고 아래 예제와 다른 곳을 맞춘다.
 
@@ -80,6 +80,7 @@ fn 커밋한_명세가_코드와_같다() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/<레포 최상위까지의 ..>/Docs/api/openapi.json");
     let now = ApiDoc::openapi().to_pretty_json().unwrap() + "\n";
     if std::env::var_os("UPDATE_OPENAPI").is_some() {
+        std::fs::create_dir_all(std::path::Path::new(path).parent().unwrap()).unwrap();
         std::fs::write(path, &now).unwrap();
     }
     assert_eq!(std::fs::read_to_string(path).unwrap(), now, "UPDATE_OPENAPI=1 로 다시 내보낸다");

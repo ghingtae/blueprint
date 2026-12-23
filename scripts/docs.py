@@ -4,7 +4,7 @@
     docs.py write    Docs/structure.md 와 Docs/api/ 의 문서를 다시 만든다
     docs.py check    다시 만든 것과 다르거나 도메인 문서가 빠졌으면 실패한다
 
-Docs/structure.md 가 없는 레포는 이 기능을 켜지 않은 것으로 보고 check 가 지나간다.
+이 스크립트가 만든 문서가 하나도 없는 레포는 이 기능을 켜지 않은 것으로 보고 check 가 지나간다.
 도메인 문서(Docs/domains/<컨텍스트>.md)는 글이라 있는지와 가리키는 코드가 남아 있는지만 본다.
 맞는 말인지는 리뷰가 본다.
 """
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -21,16 +22,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "archcheck"))
 import archcheck  # noqa: E402
 
 MARK = "<!-- bcode 가 만든 문서다. 손으로 고치지 않는다. -->"
+SPEC_FILE = "openapi.json"
 API_FILES = ("endpoints.md", "dtos.md", "errors.md")
 METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
-FOLDERS = {
+LAYERS = {
     "domain": "업무 규칙",
     "application": "유스케이스와 포트",
     "adapter": "바깥과 만나는 코드",
-    "inbound": "바깥이 먼저 부르는 코드",
-    "outbound": "바깥을 부르는 코드",
     "infrastructure": "설정과 조립",
 }
+SIDES = {"inbound": "바깥이 먼저 부르는 코드", "outbound": "바깥을 부르는 코드"}
 TOP_FOLDERS = {"app": "여러 컨텍스트를 모으는 시작점", "core": "공통 기본 타입", "shared": "함께 쓰는 화면 부품"}
 LIMITS = {
     "minLength": "{}자 이상",
@@ -52,50 +53,74 @@ def docs_folder(top: Path) -> Path:
     return found[0] if found else top / "Docs"
 
 
-def ours(path: Path) -> bool:
-    try:
-        return path.read_text(encoding="utf-8").startswith(MARK)
-    except (OSError, ValueError):
-        return False
+class Files:
+    """커밋되는 것만 본다. 이 컴퓨터에만 있는 파일로 통과하면 CI 에서 실패한다.
 
+    커밋 전 훅(.githooks/run.sh)은 만들고 있는 커밋의 인덱스를 BCODE_INDEX 로 준다. 그때는 글도 폴더가 아니라 거기서 읽는다.
+    """
 
-def sources(cfg: archcheck.Config, root: archcheck.Root) -> list[Path]:
-    """git 이 무시하는 파일은 뺀다. 이 컴퓨터에만 있는 것이 문서에 섞이면 CI 와 달라진다."""
-    files = list(archcheck.iter_sources(root, cfg.contexts))
-    listed = subprocess.run(
-        ["git", "-C", str(root.path), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-        capture_output=True,
-    )
-    if listed.returncode:
-        return files
-    known = {(root.path / name).resolve() for name in listed.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
-    return [f for f in files if f.resolve() in known]
+    def __init__(self, top: Path):
+        self.top = top
+        self.index = os.environ.get("BCODE_INDEX")
 
+    def git(self, *args: str, at: Path | None = None) -> bytes | None:
+        env = os.environ | ({"GIT_INDEX_FILE": self.index} if self.index else {})
+        r = subprocess.run(["git", "-C", str(at or self.top), *args], capture_output=True, env=env)
+        return None if r.returncode else r.stdout
 
-def code_contexts(cfg: archcheck.Config) -> set[str]:
-    heads = {f.relative_to(r.path).parts[0] for r in cfg.roots for f in sources(cfg, r)}
-    return heads & cfg.contexts
+    def tracked(self, folder: Path, *kinds: str) -> list[str]:
+        """folder 아래의 경로. git 이 준 이름을 그대로 쓴다. macOS 는 디스크의 한글 이름을 풀어 적기도 한다."""
+        if not folder.is_dir():
+            return []
+        out = self.git("ls-files", "-z", *(kinds or ("--cached",)), at=folder)
+        if out is None:
+            return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+        return sorted(set(out.decode("utf-8", "surrogateescape").split("\0")) - {""})
 
+    def under(self, folder: Path) -> list[Path]:
+        if self.index:
+            return [folder / name for name in self.tracked(folder)]
+        return sorted(p for p in folder.rglob("*") if p.is_file())
 
-def structure(cfg: archcheck.Config) -> str:
-    out = [MARK, "", "# 구조", "", "소스 폴더에서 만든다. 폴더가 바뀌면 함께 바뀐다.", "", "## 업무 단위", ""]
-    out += [f"- [{c}](domains/{c}.md)" for c in sorted(code_contexts(cfg))] or ["아직 코드가 없다."]
-    for root in sorted(cfg.roots, key=lambda r: r.declared):
-        folders = {
-            parts[:n]
-            for f in sources(cfg, root)
-            for parts in [f.relative_to(root.path).parts[:-1]]
-            for n in range(1, len(parts) + 1)
-        }
-        rows = []
-        for folder in sorted(folders):
-            name = folder[-1]
-            if len(folder) == 1:
-                about = "업무 단위" if name in cfg.contexts else TOP_FOLDERS.get(name, "")
+    def text(self, path: Path) -> str | None:
+        try:
+            if self.index:
+                raw = self.git("show", f":./{path.relative_to(self.top).as_posix()}")
             else:
-                about = FOLDERS.get(name, "") if folder[0] in cfg.contexts and len(folder) < 4 else ""
-            line = "  " * len(folder) + name + "/"
-            rows.append(f"{line:<34}{about}".rstrip())
+                raw = path.read_bytes() if path.is_file() else None
+            return None if raw is None else raw.decode("utf-8").replace("\r\n", "\n")
+        except UnicodeDecodeError:
+            raise DocsError(f"{path.relative_to(self.top)} 이 UTF-8 이 아니다")
+
+    def ours(self, path: Path) -> bool:
+        return (self.text(path) or "").lstrip("\ufeff \n").startswith(MARK)
+
+
+def sources(cfg: archcheck.Config, root: archcheck.Root, files: Files, *kinds: str) -> list[tuple[str, ...]]:
+    found = [root.path / name for name in files.tracked(root.path, *kinds)]
+    return [p.relative_to(root.path).parts for p in found if archcheck.is_source(p, root) and not archcheck.skipped(p, root, cfg.contexts)]
+
+
+def code_contexts(cfg: archcheck.Config, files: Files) -> set[str]:
+    return {parts[0] for r in cfg.roots for parts in sources(cfg, r, files)} & cfg.contexts
+
+
+def about_folder(folder: tuple[str, ...], contexts: frozenset[str]) -> str:
+    if len(folder) == 1:
+        return "업무 단위" if folder[0] in contexts else TOP_FOLDERS.get(folder[0], "")
+    if folder == ("core", "platform"):
+        return "공통 절차"
+    if folder[0] in contexts and (len(folder) == 2 or (len(folder) == 3 and folder[1] == "adapter")):
+        return (LAYERS if len(folder) == 2 else SIDES).get(folder[-1], "")
+    return ""
+
+
+def structure(cfg: archcheck.Config, files: Files) -> str:
+    out = [MARK, "", "# 구조", "", "소스 폴더에서 만든다. 폴더가 바뀌면 함께 바뀐다.", "", "## 업무 단위", ""]
+    out += [f"- [{c}](domains/{c}.md)" for c in sorted(code_contexts(cfg, files))] or ["아직 코드가 없다."]
+    for root in sorted(cfg.roots, key=lambda r: r.declared):
+        folders = {parts[:n] for parts in sources(cfg, root, files) for n in range(1, len(parts))}
+        rows = [f"{'  ' * len(p) + p[-1] + '/':<34}{about_folder(p, cfg.contexts)}".rstrip() for p in sorted(folders)]
         out += ["", f"## `{root.declared}` ({root.lang})", "", "```text", f"{root.declared.rstrip('/')}/", *rows, "```"]
     return "\n".join(out) + "\n"
 
@@ -167,6 +192,8 @@ class Api:
         return " 또는 ".join(self.kind(schema, k) for k in kinds)
 
     def kind(self, schema: dict, kind: str | None) -> str:
+        if kind == "array" and schema.get("prefixItems"):
+            return f"[{', '.join(self.type_of(s) for s in schema['prefixItems'])}] 순서"
         if kind == "array":
             item = self.type_of(schema.get("items", True))
             return f"({item}) 목록" if " 또는 " in item or " 그리고 " in item or ", " in item else f"{item} 목록"
@@ -175,7 +202,7 @@ class Api:
             return f"객체(값은 {self.type_of(extra)})" if isinstance(extra, dict) and extra else "객체"
         if kind is None:
             return "아무 값"
-        return f"{kind}({cell(schema['format'])})" if schema.get("format") else kind
+        return f"{kind}({cell(schema['format'])})" if schema.get("format") and kind != "null" else kind
 
     def limits(self, schema: dict | bool) -> str:
         if not isinstance(schema, dict):
@@ -197,26 +224,42 @@ class Api:
             out.append(f"꼴 {code(schema['pattern'])}")
         if schema.get("default") is not None:
             out.append(f"기본값 {code(schema['default'])}")
+        if "$ref" not in (schema.get("items") or {}) and (item := self.limits(schema.get("items"))):
+            out.append(f"항목은 {item}")
         for key in ("anyOf", "oneOf", "allOf"):
             out += [found for s in schema.get(key) or [] if "$ref" not in s and (found := self.limits(s))]
         return ", ".join(out)
 
     def fields(self, schema: dict | bool, prefix: str = "") -> list[tuple[str, ...]]:
-        """이름 없는 객체는 안쪽 필드까지 펼친다. 이름 있는 것은 링크로 잇고 들어가지 않는다."""
+        """이름 없는 객체는 안쪽 필드까지 펼친다. 이름 있는 것은 링크로 잇고 들어가지 않는다.
+
+        여러 모양 가운데 하나면 (1), (2) 로 나눠 적는다. 합치면 모두 있어야 하는 것처럼 읽힌다.
+        """
         if not isinstance(schema, dict) or "$ref" in schema:
             return []
         rows = []
         required = schema.get("required") or []
         for name, value in (schema.get("properties") or {}).items():
             about = value if isinstance(value, dict) else {}
-            note = ("쓰지 않는다. " if about.get("deprecated") else "") + (about.get("description") or "")
+            marks = [text for key, text in (("deprecated", "쓰지 않는다."), ("readOnly", "응답에만 있다."), ("writeOnly", "요청에만 있다.")) if about.get(key)]
+            note = " ".join([*marks, about.get("description") or ""])
             rows.append((code(prefix + name), self.type_of(value), "예" if name in required else "", self.limits(value), cell(note)))
             rows += self.fields(value, f"{prefix}{name}.")
-        if isinstance(schema.get("items"), dict):
-            rows += self.fields(schema["items"], f"{prefix.rstrip('.')}[].")
-        for key in ("allOf", "anyOf", "oneOf"):
-            for part in schema.get(key) or []:
-                rows += self.fields(part, prefix)
+        outer = prefix.rstrip(".")
+        rows += self.fields(schema.get("items"), f"{outer}[].")
+        rows += self.fields(schema.get("additionalProperties"), f"{outer}{{이름}}.")
+        for part in schema.get("allOf") or []:
+            rows += self.fields(part, prefix)
+        for key in ("anyOf", "oneOf"):
+            shapes = [p for p in schema.get(key) or [] if p != {"type": "null"}]
+            inner = [self.fields(p, f"{outer}({n})." if len(shapes) > 1 else prefix) for n, p in enumerate(shapes, 1)]
+            if len(shapes) == 1:
+                rows += inner[0]
+            elif any(inner):
+                for n, (shape, found) in enumerate(zip(shapes, inner), 1):
+                    about = shape.get("description") if isinstance(shape, dict) else ""
+                    rows.append((code(f"{outer}({n})"), self.type_of(shape), "", self.limits(shape), cell(f"가운데 하나. {about or ''}")))
+                    rows += found
         return rows
 
     def operations(self):
@@ -235,7 +278,10 @@ class Api:
 
     def guard(self, op: dict) -> str:
         needs = op.get("security", self.spec.get("security")) or []
-        names = [" 그리고 ".join(code(n) for n in need) or "없어도 됨" for need in needs]
+        names = [
+            " 그리고 ".join(code(n) + (f"({', '.join(code(s) for s in scopes)})" if scopes else "") for n, scopes in need.items()) or "없어도 됨"
+            for need in needs
+        ]
         return " 또는 ".join(names) or "없음"
 
     def title(self, what: str) -> list[str]:
@@ -286,7 +332,7 @@ class Api:
                 out += [cell(about["description"]), ""]
             rows = self.fields(schema)
             whole = self.type_of(schema)
-            if whole != "객체" or not rows:
+            if whole != "객체" or not rows or about.get("oneOf") or about.get("anyOf"):
                 limit = self.limits(schema)
                 out += [whole + (f" ({limit})" if limit else ""), ""]
             if rows:
@@ -298,51 +344,87 @@ class Api:
         for name, _, op in self.operations():
             found = [(str(s), self.resolve(r)) for s, r in (op.get("responses") or {}).items() if str(s)[:1] in "45d"]
             rows += [(code(name), s, self.body_text(r), cell(r.get("description") or "")) for s, r in found]
-            silent += [] if found else [f"- {code(name)}"]
+            # FastAPI 는 적지 않아도 422 를 넣는다. 그것만 있으면 적지 않은 것이다.
+            silent += [f"- {code(name)}"] if all("HTTPValidationError" in self.body_text(r) for _, r in found) else []
         out = [*self.title("오류"), *(table(("엔드포인트", "상태", "본문", "언제"), rows) if rows else ["적힌 오류가 없다."])]
         if silent:
             out += ["", "## 오류를 적지 않은 엔드포인트", "", *silent]
         return "\n".join(out) + "\n"
 
 
-def api_docs(path: Path) -> dict[Path, str]:
+def api_docs(path: Path, files: Files) -> dict[Path, str]:
     try:
-        spec = json.loads(path.read_text(encoding="utf-8-sig"))
+        spec = json.loads((files.text(path) or "").removeprefix("\ufeff"))
         if not str(spec.get("openapi", "")).startswith("3."):
             raise DocsError("OpenAPI 3 명세가 아니다")
         api = Api(spec)
         return {path.with_name(n): t for n, t in zip(API_FILES, (api.endpoints(), api.dtos(), api.errors()))}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, DocsError) as e:
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, DocsError) as e:
         reason = e if isinstance(e, DocsError) else f"명세를 읽을 수 없다({type(e).__name__}: {e})"
         raise DocsError(f"{path.name}: {reason}")
 
 
-def build(cfg: archcheck.Config, docs: Path) -> dict[Path, str]:
-    made = {docs / "structure.md": structure(cfg)}
-    for spec in sorted((docs / "api").rglob("openapi.json")):
-        made |= api_docs(spec)
+def build(cfg: archcheck.Config, docs: Path, files: Files) -> dict[Path, str]:
+    made = {docs / "structure.md": structure(cfg, files)}
+    for spec in files.under(docs / "api"):
+        if spec.name == SPEC_FILE:
+            made |= api_docs(spec, files)
+        elif spec.name.lower() == SPEC_FILE:
+            raise DocsError(f"{spec.name}: 이름을 {SPEC_FILE} 으로 적는다")
     return made
 
 
-def leftovers(docs: Path, made: dict[Path, str]) -> list[Path]:
-    return [p for p in sorted((docs / "api").rglob("*.md")) if p.name in API_FILES and p not in made and ours(p)]
+def generated_api(docs: Path, files: Files) -> list[Path]:
+    return [p for p in files.under(docs / "api") if p.name in API_FILES and files.ours(p)]
 
 
-def domain_problems(cfg: archcheck.Config, docs: Path) -> list[str]:
-    folder = docs / "domains"
-    out = []
-    for name in sorted(code_contexts(cfg)):
-        page = folder / f"{name}.md"
-        if not page.is_file() or not page.read_text(encoding="utf-8").strip():
-            out.append(f"{docs.name}/domains/{name}.md 가 없거나 비었다. '{name}' 의 용어와 규칙을 적는다")
+def domain_problems(cfg: archcheck.Config, docs: Path, files: Files) -> list[str]:
+    pages = {p.stem: files.text(p) or "" for p in files.under(docs / "domains") if p.suffix == ".md" and p.parent.name == "domains"}
+    out = [
+        f"{docs.name}/domains/{name}.md 가 없거나 비었다. '{name}' 의 용어와 규칙을 적는다"
+        for name in sorted(code_contexts(cfg, files))
+        if not pages.get(name, "").strip()
+    ]
+    known = {"/".join(parts[:n]) for name in files.tracked(cfg.dir) for parts in [name.split("/")] for n in range(1, len(parts) + 1)}
     heads = {r.declared.strip("/").split("/")[0] for r in cfg.roots}
-    for page in sorted(folder.glob("*.md")):
-        for path in dict.fromkeys(re.findall(r"`([^`\s:]+/[^`\s:]+)`", page.read_text(encoding="utf-8"))):
-            if path.split("/")[0] in heads and not (cfg.dir / path).exists():
-                out.append(f"{docs.name}/domains/{page.name} 이 가리키는 {path} 가 없다. 바뀐 코드를 읽고 고친다")
-        if page.stem not in cfg.contexts and page.stem.lower() not in ("index", "readme"):
-            out.append(f"{docs.name}/domains/{page.name} 와 이름이 같은 컨텍스트가 archcheck.toml 에 없다. 이름을 맞추거나 지운다")
+    for name, text in pages.items():
+        if name not in cfg.contexts and name.lower() not in ("index", "readme"):
+            out.append(f"{docs.name}/domains/{name}.md 와 이름이 같은 컨텍스트가 archcheck.toml 에 없다. 이름을 맞추거나 지운다")
+        for path in dict.fromkeys(re.findall(r"`([^`\s:*<>{}]+/[^`\s:*<>{}]*)`", text)):
+            if path.split("/")[0] in heads and path.rstrip("/") not in known:
+                out.append(f"{docs.name}/domains/{name}.md 가 가리키는 {path} 가 git 에 없다. 바뀐 코드를 읽고 고친다")
     return out
+
+
+def write(cfg: archcheck.Config, docs: Path, files: Files) -> list[str]:
+    top = files.top
+    made = build(cfg, docs, files)
+    taken = [str(p.relative_to(top)) for p in made if p.exists() and not files.ours(p)]
+    if taken:
+        raise DocsError(f"{', '.join(taken)} 은 사람이 쓴 문서라 덮어쓰지 않았다. 이름을 바꾸거나 옮긴 뒤 다시 한다. 아무것도 만들지 않았다")
+    for path, text in made.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+        print(f"만듦 {path.relative_to(top)}")
+    for path in generated_api(docs, files):
+        if path not in made:
+            path.unlink()
+            print(f"지움 {path.relative_to(top)} ({SPEC_FILE} 이 없다)")
+    if files.git("rev-parse") is not None:
+        left = ["/".join(p) for r in cfg.roots for p in sources(cfg, r, files, "--others", "--exclude-standard")]
+        if left:
+            print(f"docs: git add 하지 않은 {', '.join(left[:3])}{' 등' if len(left) > 3 else ''} 은 문서에 넣지 않았다. 더한 뒤 다시 만든다", file=sys.stderr)
+    return domain_problems(cfg, docs, files)
+
+
+def check(cfg: archcheck.Config, docs: Path, files: Files) -> list[str]:
+    top = files.top
+    made = build(cfg, docs, files)
+    problems = [f"{p.relative_to(top)} 이 코드와 다르다" for p, text in made.items() if files.text(p) != text]
+    problems += [f"{p.relative_to(top)} 을 만든 {SPEC_FILE} 이 없다" for p in generated_api(docs, files) if p not in made]
+    if problems:
+        problems.append("바꾼 것을 git add 하고, docs 스킬의 write 명령으로 다시 만들어, 만든 문서도 git add 한다")
+    return problems + domain_problems(cfg, docs, files)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -353,39 +435,14 @@ def main(argv: list[str] | None = None) -> int:
     if found is None:
         print("docs: archcheck.toml 을 찾지 못했다. new 스킬로 설정 파일을 만든다.", file=sys.stderr)
         return 3
-    top = found.parent
-    docs = docs_folder(top)
-    if action == "check" and not ours(docs / "structure.md"):
-        return 0
+    docs = docs_folder(found.parent)
+    files = Files(found.parent)
     try:
-        cfg = archcheck.load_config(found)
-        made = build(cfg, docs)
+        if action == "check" and not files.ours(docs / "structure.md") and not generated_api(docs, files):
+            return 0
+        problems = (write if action == "write" else check)(archcheck.load_config(found), docs, files)
     except (archcheck.ConfigError, DocsError) as e:
-        print(f"docs: {e}", file=sys.stderr)
-        return 1
-    stale = leftovers(docs, made)
-    problems = []
-    if action == "write":
-        taken = [p for p in made if p.exists() and not ours(p)]
-        if taken:
-            names = ", ".join(str(p.relative_to(top)) for p in taken)
-            print(f"docs: {names} 은 사람이 쓴 문서라 덮어쓰지 않았다. 이름을 바꾸거나 옮긴 뒤 다시 한다. 아무것도 만들지 않았다.", file=sys.stderr)
-            return 1
-        for path, text in made.items():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8", newline="\n")
-            print(f"만듦 {path.relative_to(top)}")
-        for path in stale:
-            path.unlink()
-            print(f"지움 {path.relative_to(top)} (openapi.json 이 없다)")
-    else:
-        for path, text in made.items():
-            if not path.is_file() or path.read_text(encoding="utf-8") != text:
-                problems.append(f"{path.relative_to(top)} 이 코드와 다르다")
-        problems += [f"{p.relative_to(top)} 을 만든 openapi.json 이 없다" for p in stale]
-        if problems:
-            problems.append("docs 스킬의 write 명령으로 다시 만들어 함께 커밋한다")
-    problems += domain_problems(cfg, docs)
+        problems = [str(e)]
     for p in problems:
         print(f"docs: {p}", file=sys.stderr)
     if problems:

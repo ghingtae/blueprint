@@ -133,8 +133,11 @@ merge() {
 
 gate() {
   event="$(cat)"
-  case "$event" in *merge* | *mergePullRequest*) ;; *) exit 0 ;; esac
-  printf '%s' "$event" | python3 "$(dirname "$0")/merge_gate.py"
+  case "$event" in *gh*) ;; *) exit 0 ;; esac
+  # Python 이 없어 보지 못했으면 병합이라는 말이 있을 때만 묻는다.
+  printf '%s' "$event" | python3 "$(dirname "$0")/merge_gate.py" || case "$event" in
+    *merge*) echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"PR 을 합치는 명령인지 확인하지 못했다. 그대로 돌릴지는 사람이 정한다."}}' ;;
+  esac
 }
 
 action="${1:-}"

@@ -134,6 +134,16 @@ class Evidence(unittest.TestCase):
             "bash <<'EOF'\ngh pr merge 7\nEOF",
             "cat <<'EOF'\n글\nEOF\ngh pr merge 7",
             "gh pr merge 7 --body \"$(cat <<'EOF'\n그대로 합친다\nEOF\n)\"",
+            "cat <<EOF | sh\ngh pr merge 1\nEOF",
+            "sh -s -- a <<EOF\ngh pr merge 1\nEOF",
+            "python3 -c \"import os; os.system('gh pr merge 1')\"",
+            "echo 'gh pr merge 1' | sh",
+            "sh <<< 'gh pr merge 1'",
+            "bash <(echo 'gh pr merge 1')",
+            "watch -n 5 'gh pr merge 1'",
+            "alias m='gh pr merge'; m 1",
+            "gh pr merge>out.txt",
+            "gh pr m'erge' 1",
             "gh api -X PUT repos/o/r/pulls/$N/merge",
             "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
         ):
@@ -155,6 +165,10 @@ class Evidence(unittest.TestCase):
             'gh pr create --title "pr merge gate" --body x',
             "sh /x/scripts/evidence.sh merge 7 --merge",
             'echo "a; gh pr merge 7"',
+            "sh scripts/evidence.sh saw 'gh pr merge 를 막았다' '물었다'",
+            "python3 - <<'EOF'\nprint('gh pr merge 를 적은 글')\nEOF",
+            "bash tests/run.sh; git commit -m 'gh pr merge 를 막는다'",
+            "echo '<<a ' " + "<<a " * 5000,
             "git commit -m \"$(cat <<'EOF'\n제목\n\ngh pr merge 를 바로 쓰면 묻는다\nEOF\n)\"",
             "cat > Docs/merge.md <<'EOF'\n```bash\ngh pr merge 7 --merge\n```\nEOF",
         ):
@@ -169,6 +183,11 @@ class Evidence(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 self.assertIsNone(self.asked(command, cwd=cwd), "bcode 를 쓰지 않는 레포")
+        for command in ("cd ~nouser_zz && gh pr merge 1", "gh api graphql -f query='mutation { mergePullRequest }'", "env -C $BCODE gh pr merge 1"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.asked(command), "어느 레포인지 모르면 묻는다")
+        for event in ("gh", '{"tool_input": "gh"}', '{"tool_input": {"command": ["gh"]}}'):
+            self.assertIn('"ask"', self.sh("gate", stdin=event).stdout, "읽지 못하면 묻는다")
         self.assertEqual(1, self.sh("merge", "7", "-R", "o/r").returncode, "기록을 볼 수 없는 다른 레포")
         self.assertEqual("pr merge 7", self.merged("7", head=""))
         self.assertFalse((self.dir / "gh.log").read_text().startswith("pr view"))

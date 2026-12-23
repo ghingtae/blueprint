@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import unicodedata
 from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent
@@ -83,7 +85,11 @@ class DocsTest(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
+    def add(self):
+        subprocess.run(["git", "-C", str(self.top), "add", "-A"], check=True)
+
     def docs(self, action: str) -> subprocess.CompletedProcess:
+        self.add()
         return subprocess.run(
             [sys.executable, str(HARNESS / "scripts" / "docs.py"), action], cwd=self.top, capture_output=True, text=True, encoding="utf-8"
         )
@@ -133,13 +139,19 @@ class DocsTest(unittest.TestCase):
 
     def test_a_rule_that_points_at_missing_code_is_caught(self):
         self.ready()
-        page = "| 규칙 | `src/ordering/domain/order.py` | `GET /orders` | `a/b` |\n"
+        page = "| 규칙 | `src/ordering/domain/order.py` | `GET /orders` | `a/b` | `src/ordering/**` | `src/ordering/` |\n"
         self.put("Docs/domains/ordering.md", page)
         self.assertEqual(0, self.docs("check").returncode)
         self.put("Docs/domains/ordering.md", page + "`src/ordering/domain/gone.py`\n")
         r = self.docs("check")
         self.assertEqual(1, r.returncode)
-        self.assertIn("src/ordering/domain/gone.py 가 없다", r.stderr)
+        self.assertIn("src/ordering/domain/gone.py 가 git 에 없다", r.stderr)
+        self.put("Docs/domains/ordering.md", "`src/ordering/domain/Order.py`\n")
+        self.assertEqual(1, self.docs("check").returncode, "대소문자가 다르면 Linux 에서는 없는 파일이다")
+        (self.top / "Docs/domains/ordering.md").write_bytes(b"\xff\xfe")
+        r = self.docs("check")
+        self.assertIn("UTF-8", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
     def test_api_documents_say_what_the_server_says(self):
         self.ready(SPEC)
@@ -184,6 +196,70 @@ class DocsTest(unittest.TestCase):
         self.assertIn("openapi.json 이 없다", self.docs("check").stderr)
         self.assertEqual(0, self.docs("write").returncode)
         self.assertFalse(page.exists())
+
+    def test_only_what_is_committed_counts(self):
+        """로컬에서 통과한 커밋은 새로 받은 사본에서도 통과한다."""
+        self.ready(SPEC)
+        script = [sys.executable, str(HARNESS / "scripts" / "docs.py")]
+        env = os.environ | {"BCODE_INDEX": str(self.top / ".git/index")}
+        run = lambda action, **kw: subprocess.run([*script, action], cwd=self.top, capture_output=True, text=True, encoding="utf-8", **kw)
+        self.add()
+        self.assertEqual(0, run("check", env=env).returncode)
+        self.put("src/ordering/domain/scratch/try.py", "x = 1\n")
+        r = run("write")
+        self.assertIn("scratch/try.py 은 문서에 넣지 않았다", r.stderr)
+        self.assertNotIn("scratch", self.read("structure.md"))
+        subprocess.run(["git", "-C", str(self.top), "add", "src"], check=True)
+        self.assertEqual(0, run("write").returncode)
+        self.assertEqual(0, run("check").returncode)
+        r = run("check", env=env)
+        self.assertEqual(1, r.returncode, "다시 만들었지만 커밋에 넣지 않았다")
+        self.assertIn("git add", r.stderr)
+        self.add()
+        self.assertEqual(0, run("check", env=env).returncode)
+
+    def test_folder_names_do_not_depend_on_the_computer(self):
+        self.put(unicodedata.normalize("NFD", "src/ordering/domain/쿠폰/c.py"), "x = 1\n")
+        self.ready()
+        if sys.platform == "darwin":
+            self.assertIn(unicodedata.normalize("NFC", "쿠폰/"), self.read("structure.md"))
+
+    def test_one_of_several_shapes_is_not_merged_into_one(self):
+        def shape(name, **props):
+            return {"type": "object", "required": [name], "properties": props}
+
+        schemas = {
+            "Pay": {"oneOf": [shape("Card", Card={"type": "object", "properties": {"number": {"type": "string"}}}), shape("Bank", Bank={"type": "string"}), {"enum": ["Cash"]}]},
+            "Maybe": {"type": "object", "properties": {
+                "at": {"type": ["string", "null"], "format": "date-time"},
+                "one": {"anyOf": [{"type": "object", "properties": {"x": {"type": "integer"}}}, {"type": "null"}]},
+                "codes": {"type": "array", "items": {"type": "string", "maxLength": 5}},
+                "pair": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "string"}]},
+            }},
+        }
+        self.ready({"openapi": "3.1.0", "paths": {}, "components": {"schemas": schemas}})
+        text = self.read("api/dtos.md")
+        for line in (
+            "| `(1)` | 객체 |  |  | 가운데 하나. |",
+            "| `(1).Card.number` | string |",
+            "| `(2).Bank` | string | 예 |",
+            "| `(3)` | `Cash` |  |  | 가운데 하나. |",
+            "| `at` | string(date-time) 또는 null |",
+            "| `one.x` | integer |",
+            "| `codes` | string 목록 |  | 항목은 5자 이하 |",
+            "| `pair` | [integer, string] 순서 |",
+        ):
+            self.assertIn(line, text)
+
+    def test_breaking_the_mark_or_removing_the_page_does_not_turn_it_off(self):
+        self.ready(SPEC)
+        page = self.top / "Docs/structure.md"
+        page.write_text("\ufeff\n" + page.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(1, self.docs("check").returncode)
+        page.unlink()
+        self.assertEqual(1, self.docs("check").returncode)
+        self.assertEqual(0, self.docs("write").returncode)
+        self.assertEqual(0, self.docs("check").returncode)
 
     def test_two_servers_in_one_repo_each_get_their_own(self):
         self.put("Docs/api/admin/openapi.json", json.dumps({"openapi": "3.0.3", "paths": {}}))

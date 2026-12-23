@@ -36,4 +36,4 @@ description: 새 프로젝트나 새 레포를 팀 공통 구조로 시작한다
 6. React 가 TypeScript 7 을 쓰면 `npm install -D typescript6@npm:typescript@6` 을 하고 이어서 `npm rebuild typescript` 를 한다. 7 에는 검사기가 쓰는 파서가 없고, 별명을 더하면 `tsc` 가 6 으로 바뀐다. `npx tsc -v` 가 7 인지 확인한다. `@typescript/typescript6` 을 npm 으로 깔면 `tsc` 가 6 으로 바뀌므로 쓰지 않는다.
 7. docs 스킬의 "처음 켤 때"를 한다. 아직 코드가 없으면 `docs.py write` 로 `Docs/structure.md` 만 만들고, 도메인 문서와 API 문서는 첫 기능과 함께 만든다.
 8. 설정을 다 고친 뒤 구조 검사를 다시 돌려 결과가 "위반 없음"인지 확인한다.
-9. **setup 스킬로 커밋·푸시 전 검사와 CI, 배포를 설정한다.** 새 레포면 `git init` 을 먼저 한다. 여기서 만든 `arch.yml` 은 구조만 검사한다. 빠뜨리지 않는다.
+9. **setup 스킬로 커밋·푸시 전 검사와 CI, 배포를 설정한다.** 새 레포면 `git init` 을 먼저 한다. 여기서 만든 `arch.yml` 은 구조와 문서만 검사한다. 빠뜨리지 않는다.
