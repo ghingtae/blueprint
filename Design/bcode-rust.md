@@ -100,6 +100,7 @@ blueprint/
 | `guard` | 도구 호출 전에 보호 파일(A10)과 생성 파일(A09)을 판정. 훅 `guard` | `guard.py` |
 | `scaffold` | 새 서비스 레포의 설정, 안내 문서, CI 파일을 만든다. 명령 `new-service` | `scripts/new_service.py` |
 | `docs` | 구조 문서와 API 문서를 만들고, 커밋된 문서가 코드와 같은지 본다. 명령 `docs` | `scripts/docs.py` |
+| `update` | 새 버전 알림. 훅 `update-notice`(받아 둔 답만 읽는다), `update-refresh`(하루에 한 번 curl 로 묻는다). 플러그인 폴더는 실행 파일이 놓인 `bin/` 의 위다 | `update_notice.py` |
 | `core` | 규칙 번호와 문구, 위반, 언어, 컨텍스트 이름, 경로 조각, 패턴 일치. I/O 없음 | `Violation`, `load_rules`, `glob_match`, `format_violation` |
 | `core/platform` | 디스크 표기 경로, 심볼릭 링크 양 끝, `archcheck.toml` 찾기, 글 읽기 | `on_disk`, `on_disk_file`, `file_ends`, `disk_name`, `find_config` |
 | `app` | 실행 파일. 명령을 컨텍스트에 잇고, scaffold 의 포트를 structure 의 유스케이스에 잇는다 | `main()` 들 |
@@ -941,7 +942,7 @@ Windows 에서 더 할 일이다.
 초판의 `BCODE_BIN`(환경 변수로 다른 실행 파일을 쓰는 길)을 없앤다(지적 2). 프로젝트 설정의 `env` 로 이 변수를 저장소 안의 파일로 돌리면 해시 검증과 guard 가 함께 사라진다.
 
 - 훅 명령의 경로는 `${CLAUDE_PLUGIN_ROOT}` 치환으로만 정해진다. 환경 변수로 실행 파일을 바꾸는 길, PATH 에서 찾는 길을 두지 않는다. 지금의 훅은 PATH 의 `python3` 을 실행하므로 이 점은 지금보다 좁아진다.
-- `bcode` 는 동작을 바꾸는 환경 변수를 읽지 않는다. 읽는 것은 인자, stdin, 파일뿐이다. 예외는 `bcode docs` 의 `BCODE_INDEX` 하나다. 커밋 전 훅이 만들고 있는 커밋의 인덱스를 준다. 조립(`docs-infrastructure`)이 읽어 값으로 넘기고, 보호 판정과 구조 검사는 읽지 않는다.
+- `bcode` 는 실행할 파일이나 검사 결과를 느슨하게 하는 환경 변수를 읽지 않는다. 읽는 것은 넷이다. 새 버전 알림의 `CLAUDE_PLUGIN_DATA`(받은 답을 두는 곳), `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`(알림 끄기), `SystemRoot`(Windows 의 curl 자리)와, 커밋 전 문서 비교의 `BCODE_INDEX`(만들고 있는 커밋의 인덱스)다. 알림은 unix 에서 `curl` 을 PATH 에서 찾는다. 예외는 `bcode docs` 의 `BCODE_INDEX` 하나다. 커밋 전 훅이 만들고 있는 커밋의 인덱스를 준다. 조립(`docs-infrastructure`)이 읽어 값으로 넘기고, 보호 판정과 구조 검사는 읽지 않는다.
 - 검사기를 개발할 때는 `cargo run -p bcode -- check` 를 쓴다. 훅까지 시험할 때는 `scripts/dev_plugin.sh` 가 로컬에서 빌드한 바이너리로 플러그인 트리를 임시 폴더에 만들고, 그 폴더를 `claude --plugin-dir` 로 연다.
 - 대상 목록에 없는 장비에서는 선택 스크립트와 Windows 선택기가 이유를 쓰고 2 로 끝난다. 우회 변수를 알려 주지 않는다. 대상을 더하는 것이 고치는 법이다.
 - 선택 스크립트는 `uname` 을 절대 경로로 부른다(8.3절). `bcode` 가 PATH 를 쓰는 곳은 post-bash 훅이 `git` 을 실행할 때 하나뿐이다(Python 판도 같다). `git` 이 없거나 실패하면 레포 전체를 검사한다. PATH 의 `git` 이 다른 프로그램이어서 "바뀐 파일 없음"을 거짓으로 답하면 그 훅은 아무것도 검사하지 않는다. post-bash 는 이미 실행된 명령 뒤의 알림이고 막는 것은 guard 와 CI 다. guard 는 PATH 를 쓰지 않는다.

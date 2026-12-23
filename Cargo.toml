@@ -23,6 +23,11 @@ members = [
     "crates/docs/adapter/inbound",
     "crates/docs/adapter/outbound",
     "crates/docs/infrastructure",
+    "crates/update/domain",
+    "crates/update/application",
+    "crates/update/adapter/inbound",
+    "crates/update/adapter/outbound",
+    "crates/update/infrastructure",
     "crates/app",
 ]
 
@@ -55,6 +60,11 @@ docs-application = { path = "crates/docs/application" }
 docs-inbound = { path = "crates/docs/adapter/inbound" }
 docs-outbound = { path = "crates/docs/adapter/outbound" }
 docs-infrastructure = { path = "crates/docs/infrastructure" }
+update-domain = { path = "crates/update/domain" }
+update-application = { path = "crates/update/application" }
+update-inbound = { path = "crates/update/adapter/inbound" }
+update-outbound = { path = "crates/update/adapter/outbound" }
+update-infrastructure = { path = "crates/update/infrastructure" }
 
 # 외부 crate. 파서는 내부 API 라 `=` 로 고정한다. 올릴 때마다 Parity/compare.py 를 돌린다.
 toml = "1.2"

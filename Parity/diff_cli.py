@@ -48,6 +48,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import unicodedata
 from collections import Counter
@@ -708,6 +709,98 @@ def new_service_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     return [new_service_scenario(sides, sandbox, *plan) for plan in plans]
 
 
+def update_scenario(sides: Sides, sandbox: Path, name: str, steps: list[tuple], manifest: str | None = None, env: dict | None = None, prepare=None) -> Scenario:
+    """새 버전 알림의 두 훅. 판마다 자기 플러그인 폴더(Python 은 hooks/update_notice.py, Rust 는 bin/bcode)를 두고, 같은 경로의
+    실행 폴더를 새로 만들어 가짜 curl 로 돈다. 단계는 ("notice",), ("refresh", curl 이 낼 글 또는 None), ("age",) 다.
+    기록 폴더와 curl 이 받은 인자도 단계마다 비교한다."""
+    base = sandbox / "update" / name
+    root = base / "run"
+    for side in ("python", "rust"):
+        plugin = base / side
+        for folder in ("hooks", "bin", ".claude-plugin"):
+            (plugin / folder).mkdir(parents=True)
+        shutil.copy(HARNESS / "hooks" / "update_notice.py", plugin / "hooks")
+        shutil.copy(sides.bcode, plugin / "bin" / "bcode")
+        if manifest is not None:
+            (plugin / ".claude-plugin" / "plugin.json").write_text(manifest, encoding="utf-8")
+
+    def run(side: str) -> Outcome:
+        if os.path.lexists(root):
+            shutil.rmtree(root)
+        (root / "bin").mkdir(parents=True)
+        curl = root / "bin" / "curl"
+        curl.write_text(f'#!/bin/sh\necho "$@" >> "{root}/calls"\n[ -f "{root}/answer" ] || exit 6\ncat "{root}/answer"\n')
+        curl.chmod(0o755)
+        if prepare:
+            prepare(root)
+        hook = [sys.executable, str(base / side / "hooks" / "update_notice.py")] if side == "python" else [str(base / side / "bin" / "bcode"), "hook"]
+        variables = {"PATH": f"{root / 'bin'}:/usr/bin:/bin", "CLAUDE_PLUGIN_DATA": str(root / "data")} | (env or {})
+        done, trees = [], []
+        for kind, *value in steps:
+            if kind == "age":
+                old = time.time() - 25 * 3600
+                for asked in (root / "data").rglob("asked"):
+                    os.utime(asked, (old, old))
+                continue
+            if kind == "refresh":
+                (root / "answer").unlink(missing_ok=True)
+                if value[0] is not None:
+                    (root / "answer").write_text(value[0], encoding="utf-8")
+                cmd = [*hook, "--refresh"] if side == "python" else [*hook, "update-refresh"]
+            else:
+                cmd = hook if side == "python" else [*hook, "update-notice"]
+            done.append(execute(cmd, root, b"{}", variables))
+            trees.append(tree_of(root))
+        return outcome(done, root, tuple(trees))
+
+    return Scenario(f"update:{name}", run)
+
+
+def update_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
+    repository = "https://github.com/ghingtae/tool-rust-blueprint-bcode"
+
+    def manifest(**fields: object) -> str:
+        return json.dumps({"version": "1.2.3", "repository": repository} | fields)
+
+    def session(answer: str | None) -> list[tuple]:
+        return [("refresh", answer), ("notice",), ("age",)]
+
+    def version(text: str) -> str:
+        return json.dumps({"version": text})
+
+    def data_is_a_file(root: Path) -> None:
+        (root / "data").write_text("")
+
+    def data_is_a_dangling_link(root: Path) -> None:
+        (root / "data").symlink_to("nowhere/at/all")
+
+    def asked_is_a_folder(root: Path) -> None:
+        asked = root / "data" / "versions" / "ghingtae@tool-rust-blueprint-bcode" / "asked"
+        asked.mkdir(parents=True)
+        os.utime(asked, (0, 0))
+
+    plans = [
+        ("newer-then-older-then-offline", [*session(version("99.10.0")), *session(version("99.0.0")), *session(None)], {}),
+        ("same-and-older", [*session(version("1.2.3")), *session(version("0.0.9")), *session(version("01.2.3"))], {}),
+        ("broken-answers", [s for a in ("", "<html>", "[]", "null", '{"version": 3}', '{"version": "1.0.0\\u001b[31m"}', '\ufeff{"version": "9.0.0"}', '{"version": "9.0.0"} x', '{"version": "9.0.0\\n"}') for s in session(a)], {}),
+        ("leading-zero-is-shown-as-written", [("refresh", version("0099.000001.0")), ("notice",)], {}),
+        ("once-a-day", [("refresh", None), ("refresh", version("9.9.9")), ("notice",)], {}),
+        ("notice-without-a-record", [("notice",)], {}),
+        ("own-version-unreadable", [("refresh", version("9.9.9")), ("notice",)], {"manifest": manifest(version="0.2.4-rc.1")}),
+        ("own-version-missing", [("refresh", version("9.9.9")), ("notice",)], {"manifest": json.dumps({"repository": repository})}),
+        ("another-repository-host", [("refresh", version("9.9.9")), ("notice",)], {"manifest": manifest(repository="https://example.com/a/b")}),
+        ("repository-not-a-string", [("refresh", version("9.9.9")), ("notice",)], {"manifest": manifest(repository={"url": repository})}),
+        ("manifest-is-not-json", [("refresh", version("9.9.9")), ("notice",)], {"manifest": "{"}),
+        ("manifest-is-missing", [("refresh", version("9.9.9")), ("notice",)], {"manifest": None}),
+        ("traffic-turned-off", [("refresh", version("9.9.9")), ("notice",)], {"env": {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}}),
+        ("no-data-folder", [("refresh", version("9.9.9")), ("notice",)], {"env": {"CLAUDE_PLUGIN_DATA": ""}}),
+        ("data-is-a-file", [("refresh", version("9.9.9")), ("notice",)], {"prepare": data_is_a_file}),
+        ("data-is-a-dangling-link", [("refresh", version("9.9.9")), ("notice",)], {"prepare": data_is_a_dangling_link}),
+        ("asked-cannot-be-written", [("refresh", version("9.9.9")), ("notice",)], {"prepare": asked_is_a_folder}),
+    ]
+    return [update_scenario(sides, sandbox, name, steps, **({"manifest": manifest()} | options)) for name, steps, options in plans]
+
+
 def repo_scenarios(sides: Sides, repos: list[Path], sandbox: Path) -> list[Scenario]:
     out = []
     for repo in repos:
@@ -964,6 +1057,7 @@ def main() -> int:
         else:
             scenarios = fixture_scenarios(sides, sandbox) + hook_scenarios(sides, sandbox) + new_service_scenarios(sides, sandbox) + docs_scenarios(sides, sandbox)
             scenarios += merge_scenarios(sides, sandbox) + verdict_scenarios(sides, sandbox)
+            scenarios += update_scenarios(sides, sandbox)
         names = Counter(s.name for s in scenarios)
         if any(n > 1 for n in names.values()):
             stop(f"이름이 겹치는 시나리오가 있다: {[n for n, c in names.items() if c > 1]}")
