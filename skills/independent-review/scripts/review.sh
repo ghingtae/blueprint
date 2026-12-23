@@ -85,4 +85,8 @@ codex exec \
 }
 
 [ -s "$out" ] || { echo "independent-review: codex 가 결과를 쓰지 않았다. 로그 $out.log" >&2; exit 4; }
+# 통과했으면 병합 전에 볼 기록을 남긴다. 지적이 있으면 남기지 않는다.
+if grep -qE '"merge_ready"[[:space:]]*:[[:space:]]*true' "$out"; then
+  (cd "$repo" && sh "$here/../../../scripts/evidence.sh" reviewed --commit "$head" Codex "$out") || echo "independent-review: 통과 기록을 남기지 못했다" >&2
+fi
 echo "$out"
