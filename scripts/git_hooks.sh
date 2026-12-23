@@ -7,7 +7,7 @@
 #   git_hooks.sh on <레포> [--replace]
 #       이미 .githooks/ 가 있는 레포를 새로 받았을 때 켠다. 켜는 것은 컴퓨터마다 한 번이다.
 #   git_hooks.sh notice      SessionStart 훅. 없거나 꺼져 있으면 알린다.
-#   git_hooks.sh structure   지금 폴더의 구조 검사. .githooks/run.sh 가 부른다.
+#   git_hooks.sh structure   지금 폴더의 구조와 문서 검사. .githooks/run.sh 가 부른다.
 set -u
 home="$(cd "$(dirname "$0")/.." && pwd)"
 nl='
@@ -212,6 +212,6 @@ command="${1:-}"
 case "$command" in
   install | on) setup "$command" "$@" ;;
   notice) notice ;;
-  structure) exec python3 "$home/archcheck/archcheck.py" ;;
+  structure) python3 "$home/archcheck/archcheck.py" && exec python3 "$home/scripts/docs.py" check ;;
   *) die "install, on, notice, structure 가운데 하나를 적는다" ;;
 esac

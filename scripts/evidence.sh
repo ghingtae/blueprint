@@ -30,8 +30,16 @@ committed() {
   [ -z "$new" ] || echo "evidence: 커밋에 들어 있지 않은 파일이 있다: $new" >&2
 }
 
+has_command() {
+  for word in "$@"; do
+    case "$word" in -*) return 1 ;; *=*) ;; *) return 0 ;; esac
+  done
+  return 1
+}
+
 run() {
-  [ $# -gt 0 ] || die "돌릴 명령이 없다"
+  # 명령 없이 A=1 만 주면 env 가 비밀 값이 든 환경 변수를 모두 내보낸다.
+  has_command "$@" || die "돌릴 명령이 없다"
   dir="$(place HEAD)" || die "git 레포가 아니거나 커밋이 없다"
   committed
   log="$(mktemp)" || exit 1
@@ -40,7 +48,7 @@ run() {
   { env "$@" 2>&1; echo $? >"$log.code"; } | tee "$log"
   code="$(cat "$log.code")"
   if [ "$code" = 0 ]; then
-    committed 2>/dev/null || die "명령이 커밋된 파일을 바꿔 남기지 않았다"
+    (committed) 2>/dev/null || die "명령이 커밋된 파일을 바꿔 남기지 않았다"
     mkdir -p "$dir" && {
       echo "- \`$*\` 가 성공했다."
       tail -n 5 "$log" | awk '{ print "      " $0 }'
@@ -61,7 +69,7 @@ saw() {
 # 보고서 $1 의 판정이 통과인가. Codex 는 JSON 으로, 에이전트는 마지막 줄로 판정을 쓴다.
 passed() {
   if [ "$(tr -d '[:space:]' <"$1" | cut -c1)" = "{" ]; then
-    grep -qE '"merge_ready"[[:space:]]*:[[:space:]]*true' "$1"
+    python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1], encoding="utf-8")).get("merge_ready") is not True)' "$1" 2>/dev/null
   else
     [ "$(grep -v '^[[:space:]]*$' "$1" | tail -n 1 | tr -d '*.[:space:]')" = "머지해도된다" ]
   fi
@@ -87,7 +95,6 @@ show() {
 # 인자는 gh pr merge 와 같다. PR 의 마지막 커밋에 기록이 다 있을 때만 그 커밋으로 못 박아 합친다.
 merge() {
   top="$(git rev-parse --show-toplevel 2>/dev/null)" || die "git 레포 안에서 돌린다"
-  [ -f "$top/archcheck.toml" ] || { gh pr merge "$@"; exit; }
   pr="" repo="" option="" fixed=""
   for word in "$@"; do
     case "$option" in
@@ -105,33 +112,29 @@ merge() {
       *) [ -n "$pr" ] || pr="$word" ;;
     esac
   done
+  if [ ! -f "$top/archcheck.toml" ]; then
+    case "$repo${GH_REPO:-}$pr" in
+      *://*) die "다른 레포의 PR 이다. 그 레포의 폴더에서 다시 한다" ;;
+    esac
+    [ -z "$repo${GH_REPO:-}" ] || die "다른 레포의 PR 이다. 그 레포의 폴더에서 다시 한다"
+    gh pr merge "$@"
+    exit
+  fi
   sha="$(gh pr view ${pr:+"$pr"} ${repo:+-R "$repo"} --json headRefOid -q .headRefOid)" || die "PR 을 찾지 못했다"
   dir="$(place "$sha")" || die "PR 의 마지막 커밋이 이 레포에 없다. git fetch 로 받는다"
   missing=""
   [ -s "$dir/run.md" ] || missing="실행해서 확인한 기록"
   [ -s "$dir/review.md" ] || missing="${missing:+$missing, }통과한 독립 리뷰 기록"
-  [ -z "$missing" ] || die "합치지 않았다. 이 PR 에는 다음이 없다: $missing. 확인을 마치고 다시 한다. 그대로 합칠지는 사람이 정한다"
+  [ -z "$missing" ] || die "합치지 않았다. 이 PR 에는 다음이 없다: $missing. evidence.sh 의 run 이나 saw 로 확인을, review 스킬로 리뷰를 남기고 다시 한다. 그대로 합칠지는 사람이 정한다"
   # 확인한 뒤에 커밋이 더해졌으면 GitHub 가 합치지 않는다.
   [ -n "$fixed" ] || set -- "$@" --match-head-commit "$sha"
   gh pr merge "$@"
 }
 
-# 어느 PR 을 합치는지는 풀지 않는다. 셸 글자로는 확실히 알 수 없다. 기록은 merge 가 본다.
 gate() {
   event="$(cat)"
-  case "$event" in *merge*) ;; *) exit 0 ;; esac
-  command="$(printf '%s' "$event" | tr '\n' ' ' | grep -oE '"command"[[:space:]]*:[[:space:]]*"(\\.|[^"\\])*"' | head -n 1 |
-    sed -E -e 's/^"command"[[:space:]]*:[[:space:]]*"//' -e 's/\\\\\\n/ /g' -e 's/\\n/;/g' -e 's/\\t/ /g' -e "s/\\\\\"|[\"']//g")"
-  start='(^|[;&|({`]|[[:space:]](-c|then|do|else|time|exec|command|env|xargs))[[:space:]]*([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*'
-  flags='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+'
-  printf '%s' "$command" | grep -qE -e "${start}gh${flags}pr${flags}merge([[:space:];&|)]|\$)" \
-    -e "${start}gh[[:space:]]+api[^;&|]*(pulls/[^[:space:]/]+/merge|mergePullRequest)" || exit 0
-  # 여기가 bcode 를 쓰지 않는 레포이고 명령이 다른 곳을 가리키지 않을 때만 지나간다.
-  at="$(printf '%s' "$event" | tr '\n' ' ' | sed -nE 's/.*"cwd"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p')"
-  if top="$(cd "${at:-.}" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)" && [ ! -f "$top/archcheck.toml" ]; then
-    printf '%s' "$command" | grep -qE '(^|[;&|({[:space:]])(cd|pushd)[[:space:]]|[[:space:]](-R|-C|--repo)|repos/' || exit 0
-  fi
-  echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"PR 을 확인한 기록을 보지 않고 바로 합치려 한다. 실행해서 확인한 기록과 통과한 독립 리뷰가 있으면 bcode 의 scripts/evidence.sh merge 로 합치고, 그때는 묻지 않는다. 그대로 합칠지는 사람이 정한다."}}'
+  case "$event" in *merge* | *mergePullRequest*) ;; *) exit 0 ;; esac
+  printf '%s' "$event" | python3 "$(dirname "$0")/merge_gate.py"
 }
 
 action="${1:-}"

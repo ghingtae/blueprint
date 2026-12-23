@@ -88,6 +88,17 @@ class GitHooks(unittest.TestCase):
         self.assertIn("[A03]", r.stderr)
         self.assertIn("'구조 검사' 에서 멈췄다", r.stderr)
 
+    def test_a_document_that_no_longer_matches_the_code_stops_the_commit(self):
+        self.install("--lint", "true", "--test", "true", "--build", "true")
+        r = self.run_in("python3", str(HARNESS / "scripts" / "docs.py"), "write")
+        self.assertEqual(0, r.returncode, r.stderr)
+        r = self.commit()
+        self.assertEqual(0, r.returncode, r.stderr)
+        r = self.commit("src/ordering/domain/order.ts", "export const x = 1;\n")
+        self.assertNotEqual(0, r.returncode)
+        self.assertIn("structure.md 이 코드와 다르다", r.stderr)
+        self.assertIn("domains/ordering.md", r.stderr)
+
     def test_tests_that_use_git_do_not_touch_this_repo(self):
         self.install("--lint", "true", "--test", "git init -q ../inner && git -C ../inner commit -q --allow-empty -m inner", "--build", "true")
         r = self.commit()

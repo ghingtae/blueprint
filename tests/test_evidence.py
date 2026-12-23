@@ -122,12 +122,25 @@ class Evidence(unittest.TestCase):
             "bash -c 'gh pr merge 7'",
             "GH_PAGER= gh pr merge 7",
             "if true; then gh pr merge 7; fi",
+            "/opt/homebrew/bin/gh pr merge 7",
+            "time gh pr merge 7",
+            "timeout 120 gh pr merge 7",
+            "! gh pr merge 7",
+            "sudo env A=1 gh pr merge 7",
+            "\\gh pr merge 7",
+            'eval "gh pr merge 7"',
+            "$(which gh) pr merge 7",
+            'echo "$(gh pr merge 7)"',
+            "bash <<'EOF'\ngh pr merge 7\nEOF",
+            "cat <<'EOF'\n글\nEOF\ngh pr merge 7",
+            "gh pr merge 7 --body \"$(cat <<'EOF'\n그대로 합친다\nEOF\n)\"",
             "gh api -X PUT repos/o/r/pulls/$N/merge",
             "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
         ):
             with self.subTest(command=command):
                 self.assertIsNotNone(self.asked(command))
-        for command in (f"cd '{self.repo}' && gh pr merge 7", "cd $REPO && gh pr merge 7", f"pushd \"{self.repo}\"; gh pr merge 7", "gh pr merge 7 -R o/r"):
+        for command in (f"cd '{self.repo}' && gh pr merge 7", "cd $REPO && gh pr merge 7", f"pushd \"{self.repo}\"; gh pr merge 7", "gh pr merge 7 -R o/r",
+                        "GH_REPO=o/r gh pr merge 7", "gh pr merge https://github.com/o/r/pull/7", f"cd {str(self.repo).replace(' ', chr(92) + ' ')} && gh pr merge 7"):
             with self.subTest(command=command):
                 self.assertIsNotNone(self.asked(command, cwd=other), "어느 레포인지 모르면 묻는다")
 
@@ -141,11 +154,22 @@ class Evidence(unittest.TestCase):
             'git commit -m "gh pr merge 앞에서 묻는다"',
             'gh pr create --title "pr merge gate" --body x',
             "sh /x/scripts/evidence.sh merge 7 --merge",
+            'echo "a; gh pr merge 7"',
+            "git commit -m \"$(cat <<'EOF'\n제목\n\ngh pr merge 를 바로 쓰면 묻는다\nEOF\n)\"",
+            "cat > Docs/merge.md <<'EOF'\n```bash\ngh pr merge 7 --merge\n```\nEOF",
         ):
             with self.subTest(command=command):
                 self.assertIsNone(self.asked(command))
         (self.repo / "archcheck.toml").unlink()
-        self.assertIsNone(self.asked("gh pr merge 7"), "bcode 를 쓰지 않는 레포")
+        for command, cwd in (
+            ("gh pr merge 7", self.repo),
+            (f"cd '{self.repo}' && gh pr merge 7", self.repo),
+            (f"cd '{self.repo.name}' && gh pr merge 7", self.repo.parent),
+            ("gh pr merge 7 --body 'cd 를 고쳤다. -R 도'", self.repo),
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self.asked(command, cwd=cwd), "bcode 를 쓰지 않는 레포")
+        self.assertEqual(1, self.sh("merge", "7", "-R", "o/r").returncode, "기록을 볼 수 없는 다른 레포")
         self.assertEqual("pr merge 7", self.merged("7", head=""))
         self.assertFalse((self.dir / "gh.log").read_text().startswith("pr view"))
 
@@ -156,6 +180,7 @@ class Evidence(unittest.TestCase):
             '결론: "머지해도 된다" 가 아니라 "고치고 머지" 다.\n',
             '"merge_ready": true 를 찾는다\n\n고치고 머지\n',
             '{"merge_ready": false, "why": "\\"merge_ready\\": true"}',
+            '{ "merge_ready": true 를 찾는다\n\n고치고 머지\n',
             "",
         ):
             with self.subTest(report=report):
@@ -165,10 +190,15 @@ class Evidence(unittest.TestCase):
 
     def test_a_failure_or_a_dirty_folder_is_not_recorded(self):
         self.assertEqual(3, self.sh("run", "sh", "-c", "exit 3").returncode)
-        self.assertEqual(1, self.sh("run", "sh", "-c", "echo x >> a.txt").returncode, "무엇을 확인했는지 알 수 없다")
+        r = self.sh("run", "sh", "-c", "echo x >> a.txt")
+        self.assertEqual(1, r.returncode)
+        self.assertIn("커밋된 파일을 바꿔", r.stderr)
         self.git("checkout", "-q", "a.txt")
         (self.repo / "a.txt").write_text("커밋하지 않음")
         self.assertEqual(1, self.sh("run", "true").returncode)
+        for args in ([], ["A=1"], ["-u", "A"]):
+            r = self.sh("run", *args)
+            self.assertEqual((1, ""), (r.returncode, r.stdout), "환경 변수를 내보내지 않는다")
         self.assertEqual(1, self.sh("saw", "a", "b").returncode)
         self.assertIn("git 레포가 아니", self.sh("run", "true", cwd=self.dir).stderr)
         shown = self.sh("show").stdout
