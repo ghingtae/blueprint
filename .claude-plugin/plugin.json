@@ -1,6 +1,6 @@
 {
   "name": "bcode",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "description": "bcode(bluecode). 팀의 모든 서비스가 blueprint 의 클린 아키텍처를 쓰도록 강제하는 Claude Code 플러그인. 구조 검사기, 훅, 읽기 전용 에이전트, 판단용 스킬을 담는다.",
   "author": {
     "name": "개발팀"

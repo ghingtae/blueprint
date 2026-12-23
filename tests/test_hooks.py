@@ -1,4 +1,6 @@
 import json
+import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -13,7 +15,7 @@ FX = HERE / "fixtures"
 
 def hook(name, tool, file_path, cwd=FX):
     event = {"hook_event_name": name, "tool_name": tool, "cwd": str(cwd), "tool_input": {"file_path": str(file_path)}}
-    script = {"PreToolUse": "guard.py", "PostToolUse": "post_edit.py", "SessionStart": "session_start.py"}[name]
+    script = {"PreToolUse": "guard.py", "PostToolUse": "post_edit.py", "SessionStart": "session_start.py", "UserPromptSubmit": "prompt.py"}[name]
     return subprocess.run([sys.executable, str(HOOKS / script)], input=json.dumps(event), capture_output=True, text=True)
 
 
@@ -291,6 +293,44 @@ class SessionStartTest(unittest.TestCase):
         outside = hook("SessionStart", "", "", cwd="/")
         self.assertIn("mode 스킬", inside.stdout)
         self.assertEqual("", outside.stdout)
+
+
+class PromptTest(unittest.TestCase):
+    def test_every_message_points_at_mode_only_inside_a_service(self):
+        inside = hook("UserPromptSubmit", "", "", cwd=FX / "clean")
+        outside = hook("UserPromptSubmit", "", "", cwd="/")
+        said = json.loads(inside.stdout)["hookSpecificOutput"]
+        self.assertEqual("UserPromptSubmit", said["hookEventName"])
+        self.assertIn("bcode:mode", said["additionalContext"])
+        self.assertEqual((0, "", 0), (inside.returncode, outside.stdout, outside.returncode))
+
+    def test_a_failure_never_blocks_the_message(self):
+        """이 이벤트에서 2 로 끝나면 사용자의 메시지가 지워진다."""
+        for broken in ("", "{", "[]"):
+            r = subprocess.run([sys.executable, str(HOOKS / "prompt.py")], input=broken, capture_output=True, text=True)
+            self.assertNotEqual(2, r.returncode, broken)
+
+    @unittest.skipIf(os.name == "nt", "훅 명령은 sh 로 돌린다")
+    def test_the_command_in_the_plugin_never_blocks_even_when_the_plugin_folder_is_gone(self):
+        """세션을 연 채 플러그인이 갱신되면 옛 폴더가 사라질 수 있다. Python 은 파일을 열지 못하면 2 로 끝난다."""
+        groups = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))["hooks"]["UserPromptSubmit"]
+        command = groups[0]["hooks"][0]["command"]
+        event = json.dumps({"cwd": str(FX / "clean")})
+        for root, expected in ((HERE.parent, 0), (HERE / "no-such-plugin", 1)):
+            r = subprocess.run(["sh", "-c", command], input=event, capture_output=True, text=True, env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(root)})
+            self.assertEqual(expected, r.returncode, r.stderr)
+            self.assertEqual(expected == 0, "bcode:mode" in r.stdout)
+
+
+class AgentNameTest(unittest.TestCase):
+    def test_every_agent_a_skill_calls_exists_under_that_name(self):
+        """이름을 바꾸다 한쪽을 빠뜨리면 리뷰를 맡길 에이전트를 찾지 못한다."""
+        root = HERE.parent
+        names = {re.search(r"^name: (.+)$", p.read_text(encoding="utf-8"), re.M)[1] for p in (root / "agents").glob("*.md")}
+        self.assertEqual({p.stem for p in (root / "agents").glob("*.md")}, names)
+        called = {n for p in (root / "skills").rglob("*.md") for n in re.findall(r"`([a-z-]+)` 에이전트", p.read_text(encoding="utf-8"))}
+        self.assertIn("reviewer", called)
+        self.assertEqual(set(), called - names)
 
 
 # 공유 스크립트 ts_reader.js 를 읽으면 PermissionError 가 나는 환경에서 훅을 돌린다.
