@@ -180,9 +180,10 @@ def main() -> int:
         rng = random.Random(seed)
         jobs = [(random_pattern(rng), rng.choice(EDITED)) for _ in range(a.count)]
         with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=8) as pool:
-            repos = [Path(tmp) / f"r{n}" for n in range(len(jobs))]
+            # 두 판은 경로의 폴더마다 목록을 읽는다. 한 폴더에 모두 담으면 개수의 제곱으로 느려진다.
+            repos = [Path(tmp) / str(n // 50) / f"r{n}" for n in range(len(jobs))]
             for repo in repos:
-                repo.mkdir()
+                repo.mkdir(parents=True)
             blocks = list(pool.map(generated_blocks, [(repo, pattern, edited) for repo, (pattern, edited) in zip(repos, jobs)]))
         missed = [job for job, (p, r) in zip(jobs, blocks) if p and not r]
         wider = [job for job, (p, r) in zip(jobs, blocks) if r and not p and not any_spelling_matches(*job)]

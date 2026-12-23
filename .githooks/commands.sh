@@ -2,7 +2,10 @@
 
 # 서로 기대지 않는 명령을 함께 돌리고, 실패한 것의 글만 보인다.
 together() {
-  logs="$(mktemp -d)"
+  # 검사기는 경로의 폴더마다 목록을 읽는다. 기본 임시 폴더에 다른 프로그램의 것이 수만 개 쌓여 있으면 몇 배 느려진다.
+  logs="$(mktemp -d /tmp/bcode.XXXXXX)"
+  mkdir "$logs/tmp"
+  export TMPDIR="$logs/tmp"
   n=0
   for command in "$@"; do
     n=$((n + 1))
@@ -11,7 +14,8 @@ together() {
   wait
   failed=0
   [ -e "$logs/failed" ] && failed=1
-  rm -r "$logs"
+  rm -rf "$logs"
+  unset TMPDIR
   return "$failed"
 }
 
