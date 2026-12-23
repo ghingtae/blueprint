@@ -313,7 +313,7 @@ rust = [
 [[diff]]
 scenario = "docs:api-spec-not-json"
 class = "json-wording"
-approved = false
+approved = { on = 2026-12-24, by = "ghingtae" }
 note = "JSON 문법 오류의 문장은 두 언어의 라이브러리가 짓는다"
 python = [
   { code = 1, stdout = "", stderr = "docs: openapi.json: 명세를 읽을 수 없다(JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 2 (char 1))\n" },
