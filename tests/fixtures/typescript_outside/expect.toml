@@ -3,6 +3,8 @@ violations = [
   ["A01", "src/ordering/application/leaks.ts", 1],
   ["A01", "src/ordering/application/leaks.ts", 2],
   ["A01", "src/ordering/application/leaks.ts", 3],
+  ["A01", "src/ordering/application/disguised.ts", 1],
+  ["A01", "src/ordering/application/disguised.ts", 2],
   ["A03", "src/ordering/domain/around.ts", 1],
   ["A03", "src/ordering/domain/around.ts", 2],
 ]

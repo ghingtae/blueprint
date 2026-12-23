@@ -81,7 +81,7 @@ class Import:
     segments: tuple[str, ...] | None
     external: str | None = None
     names_symbol: bool = True
-    outside: bool = False
+    outside: tuple[str, ...] = ()
 
 
 @dataclass
@@ -485,24 +485,36 @@ def tidy(parts: list[str]) -> tuple[str, ...]:
     return tuple(out)
 
 
-def script_import(line: int, spec: str, parts: list[str], cfg: Config) -> Import:
-    """parts 는 설정 폴더 기준 경로다. 어느 TypeScript 루트의 안이면 그 루트의 자리이고, 아니면 소스 루트 밖이다."""
-    target = tidy(parts)
-    for r in cfg.roots:
-        base = tidy(r.declared.split("/"))
-        if r.lang == "typescript" and target[: len(base)] == base:
-            return Import(line, spec, target[len(base):])
-    return Import(line, spec, None, outside=True)
+def script_import(line: int, spec: str, paths: list[list[str]], cfg: Config) -> Import:
+    """paths 는 설정 폴더 기준으로 가리킬 수 있는 경로다. 어느 TypeScript 루트의 안이면 그 루트의 자리이고, 아니면 소스 루트 밖이다."""
+    targets = [tidy(parts) for parts in paths]
+    for target in targets:
+        for r in cfg.roots:
+            base = tidy(r.declared.split("/"))
+            inside = target[len(base):]
+            if r.lang == "typescript" and target[: len(base)] == base and inside[:1] != ("..",):
+                return Import(line, spec, inside)
+    return Import(line, spec, None, outside=tuple("/".join(target) for target in targets))
 
 
 # 소스 루트 밖에 있어도 되는 것. 코드가 아닌 자료다. 여기 없는 확장자와 확장자 없는 이름은 코드로 본다.
 DATA_EXTENSIONS = frozenset(
-    "json json5 yaml yml toml md txt csv html css scss sass less svg png jpg jpeg gif webp avif ico woff woff2 ttf otf mp3 mp4 webm pdf graphql gql".split()
+    "json json5 yaml yml toml xml md txt csv html css scss sass less svg png jpg jpeg gif webp avif ico woff woff2 ttf otf mp3 mp4 webm wav ogg m4a flac pdf graphql gql glsl vert frag wgsl glb gltf hdr".split()
 )
+CODE_BEHIND = tuple(f"{tail}.{ext}" for tail in ("", "/index") for ext in "ts tsx js jsx mts cts mjs cjs".split())
+
+
+def without_query(spec: str) -> str:
+    return re.split(r"[?#]", spec)[0]
+
+
+def hides_code(imp: Import, cfg: Config) -> bool:
+    """`rate.json` 이라고 적어도 `rate.json.ts` 나 `rate.json/index.ts` 가 있으면 TypeScript 는 그 코드를 읽는다."""
+    return any((cfg.dir / f"{at}{tail}").is_file() for at in imp.outside for tail in CODE_BEHIND)
 
 
 def names_code(spec: str) -> bool:
-    name = re.split(r"[?#]", spec)[0].rsplit("/", 1)[-1]
+    name = without_query(spec).rsplit("/", 1)[-1]
     return "." not in name or name.rsplit(".", 1)[-1].lower() not in DATA_EXTENSIONS
 
 
@@ -517,16 +529,17 @@ def parse_typescript(text: str, file_segs: tuple[str, ...], cfg: Config, root: R
     for line, spec in specs:
         root_parts = root.declared.split("/")
         if spec.startswith("."):
-            out.append(script_import(line, spec, [*root_parts, *file_segs[:-1], *spec.split("/")], cfg))
+            out.append(script_import(line, spec, [[*root_parts, *file_segs[:-1], *without_query(spec).split("/")]], cfg))
             continue
         alias = next((a for a in aliases if spec.startswith(a)), None)
         if alias is not None:
             rest = root.alias[alias].strip("/") + "/" + spec[len(alias):]
-            out.append(script_import(line, spec, [*root_parts, *rest.split("/")], cfg))
+            out.append(script_import(line, spec, [[*root_parts, *without_query(rest).split("/")]], cfg))
             continue
         if spec.startswith("/"):
-            # 번들러는 `/` 를 프로젝트 폴더로 읽는다.
-            out.append(script_import(line, spec, spec.split("/"), cfg))
+            # 번들러는 `/` 를 프로젝트 폴더로 읽는다. 소스 루트의 바로 위부터 설정 폴더까지 가운데 어느 것인지는 모른다.
+            above = tidy(root_parts)[:-1]
+            out.append(script_import(line, spec, [[*above[:n], *without_query(spec).split("/")] for n in range(len(above), -1, -1)], cfg))
             continue
         pkg = "/".join(spec.split("/")[:2]) if spec.startswith("@") else spec.split("/")[0]
         out.append(Import(line, spec, None, pkg))
@@ -762,7 +775,7 @@ def check_imports(place: Place, imports: list[Import], rel: str, cfg: Config, ro
     found = []
     for imp in imports:
         if imp.outside:
-            if names_code(imp.raw):
+            if names_code(imp.raw) or hides_code(imp, cfg):
                 found.append(Violation("A01", rel, imp.line, f"소스 루트 밖의 코드 {imp.raw} 를 import 한다"))
         elif imp.segments is not None:
             dst = locate_target(imp.segments, cfg)

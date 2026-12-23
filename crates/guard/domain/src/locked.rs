@@ -39,36 +39,77 @@ const EDITORS: [&str; 3] = ["sed", "perl", "ruby"];
 /// 명령 안에 적힌 스크립트가 파일을 쓴다는 표시.
 const SCRIPT_WRITES: [&str; 3] = ["write", "\"w\"", "'w'"];
 
+const INTERPRETERS: [&str; 9] = ["python", "node", "ruby", "perl", "php", "deno", "bun", "pwsh", "powershell"];
+/// 뒤에 오는 낱말이 명령인 것.
+const PREFIXES: [&str; 16] = [
+    "git",
+    "sudo",
+    "xargs",
+    "command",
+    "env",
+    "then",
+    "do",
+    "else",
+    "exec",
+    "time",
+    "nohup",
+    "sh",
+    "bash",
+    "zsh",
+    "pwsh",
+    "powershell",
+];
+const SPACES: [char; 6] = [' ', '\t', '\n', '\r', '\u{b}', '\u{c}'];
+
+/// 이 조각이 부르는 명령들. `sudo rm` 은 둘 다다. 인자와 커밋 메시지에 적힌 이름은 넣지 않는다.
+fn commands_of(words: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    for word in words.iter().filter(|word| !word.starts_with('-') && !word.contains('=')) {
+        let name = word.rsplit('/').next().unwrap_or_default().to_lowercase();
+        let more = PREFIXES.contains(&name.as_str());
+        out.push(name);
+        if !more {
+            break;
+        }
+    }
+    out
+}
+
 /// 셸 명령이 고치는 잠근 파일. 적힌 순서대로이고 같은 글은 한 번만 낸다.
 pub fn locked_words(command: &str, locked: &[&str]) -> Vec<Violation> {
+    let is_locked = |word: &str| any_matches(locked, word.trim_end_matches('/'));
     let mut found: Vec<&str> = Vec::new();
-    let spaced = command.replace('>', " > ");
+    let mut runs_script = false;
+    let spaced = command
+        .replace(">|", ">")
+        .replace(">&", ">")
+        .replace('>', " > ")
+        .replace('<', " < ");
     for part in spaced.split([';', '&', '|', '\n']) {
         let words: Vec<&str> = part
-            .split_whitespace()
+            .split(SPACES)
             .map(|word| word.trim_matches(['"', '\'', '(', ')', '`', '{', '}']))
             .filter(|word| !word.is_empty())
             .collect();
-        let runs = |names: &[&str]| {
-            words
-                .iter()
-                .any(|word| names.contains(&word.rsplit('/').next().unwrap_or_default().to_lowercase().as_str()))
-        };
+        let names = commands_of(&words);
+        let runs = |known: &[&str]| names.iter().any(|name| known.contains(&name.as_str()));
+        runs_script = runs_script || names.iter().any(|name| INTERPRETERS.iter().any(|known| name.starts_with(known)));
         let in_place =
             |word: &&str| word.starts_with("--in-place") || (word.starts_with('-') && !word.starts_with("--") && word.contains('i'));
         let writes_all = runs(&WRITERS) || (runs(&EDITORS) && words.iter().any(in_place));
         let writes_last = runs(&COPIERS);
-        let mut after_redirect = false;
-        for (i, word) in words.iter().enumerate() {
-            if (writes_all || after_redirect || (writes_last && i + 1 == words.len())) && any_matches(locked, word) {
+        let mut before = "";
+        for (i, word) in words.iter().copied().enumerate() {
+            let written = before == ">" || (before != "<" && (writes_all || (writes_last && i + 1 == words.len())));
+            if written && is_locked(word) {
                 found.push(word);
             }
-            after_redirect = *word == ">";
+            before = word;
         }
     }
-    if SCRIPT_WRITES.iter().any(|mark| command.contains(mark)) {
-        let names = command.split(|c: char| c.is_whitespace() || "\"'()`,;>".contains(c));
-        found.extend(names.filter(|name| any_matches(locked, name)));
+    if runs_script && SCRIPT_WRITES.iter().any(|mark| command.contains(mark)) {
+        let names = command.split(|c: char| SPACES.contains(&c) || "\"'()`,;>".contains(c));
+        found.extend(names.filter(|name| is_locked(name)));
     }
     let mut hits: Vec<Violation> = Vec::new();
     for (i, word) in found.iter().enumerate() {

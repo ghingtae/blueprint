@@ -29,8 +29,8 @@ pub fn judge(place: &Place, imports: &[Import], file: &ReportPath, scope: &Scope
                     found.push(Violation::new(rule, file.clone(), *line, detail));
                 }
             }
-            Import::Outside { line, raw } => {
-                if names_code(raw) {
+            Import::Outside { line, raw, code, .. } => {
+                if *code {
                     let detail = format!("소스 루트 밖의 코드 {raw} 를 import 한다");
                     found.push(Violation::new(RuleId::A01, file.clone(), *line, detail));
                 }
@@ -51,19 +51,6 @@ pub fn judge(place: &Place, imports: &[Import], file: &ReportPath, scope: &Scope
         }
     }
     found
-}
-
-/// 소스 루트 밖에 있어도 되는 것. 코드가 아닌 자료다. 여기 없는 확장자와 확장자 없는 이름은 코드로 본다.
-const DATA_EXTENSIONS: [&str; 31] = [
-    "json", "json5", "yaml", "yml", "toml", "md", "txt", "csv", "html", "css", "scss", "sass", "less", "svg", "png", "jpg", "jpeg", "gif",
-    "webp", "avif", "ico", "woff", "woff2", "ttf", "otf", "mp3", "mp4", "webm", "pdf", "graphql", "gql",
-];
-
-fn names_code(specifier: &str) -> bool {
-    let path = specifier.split(['?', '#']).next().unwrap_or_default();
-    let name = path.rsplit('/').next().unwrap_or_default();
-    name.rsplit_once('.')
-        .is_none_or(|(_, extension)| !DATA_EXTENSIONS.contains(&extension.to_lowercase().as_str()))
 }
 
 fn edge_rule(from: &Place, to: &Place, raw: &str, names_symbol: bool) -> Option<RuleId> {

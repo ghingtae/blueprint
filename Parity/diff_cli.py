@@ -353,7 +353,12 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     for name in ("archcheck.toml", "package.json", "web/vite.config.ts", ".github/workflows/arch.yml", ".github/CODEOWNERS"):
         add("guard", f"locked-edit-{Path(name).name}", file_event("Edit", FX / "clean" / name))
     add("guard", "locked-read", file_event("Read", FX / "clean/archcheck.toml"))
+    inside = str(FX / "clean/archcheck.toml")
+    add("guard", "locked-bash-from-outside", {"tool_name": "Bash", "cwd": str(sandbox), "tool_input": {"command": f"rm {inside}"}})
     locked_commands = {
+        "folder": "rm -rf .github/", "other-case": "echo x > ARCHCHECK.TOML", "clobber": "echo x >| archcheck.toml", "sudo": "sudo rm -f archcheck.toml",
+        "word-in-a-search": "grep -n rm package.json", "read-into-tee": "tee /tmp/x < package.json", "commit": 'git add package.json && git commit -m "rewrite config"',
+        "heredoc": "python3 - <<EOF\nopen('archcheck.toml').write(x)\nEOF", "control-character": "rm\u001fpackage.json",
         "redirect": "echo x > archcheck.toml", "append-glued": "echo x>>'archcheck.toml'", "tee": "cat a 2>&1 | tee -a archcheck.toml",
         "sed-in-place": "sed -i '' s/a/b/ archcheck.toml", "sed-print": "sed -n 1,5p archcheck.toml", "remove-two": "rm archcheck.toml package.json",
         "copy-over": "cp /tmp/a archcheck.toml", "copy-away": "cp archcheck.toml /tmp/a", "read": "cat archcheck.toml 2>/dev/null",

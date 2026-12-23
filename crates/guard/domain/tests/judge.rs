@@ -444,6 +444,11 @@ fn common_shell_writes_to_a_locked_file_are_recognised() {
         "cd x && rm archcheck.toml",
         "git mv archcheck.toml old.toml",
         "cp /tmp/a archcheck.toml",
+        "echo x >| archcheck.toml",
+        "echo x >& archcheck.toml",
+        "sudo rm -f archcheck.toml",
+        "find . | xargs -r rm archcheck.toml",
+        "python3 - <<EOF\nopen('archcheck.toml').write(x)\nEOF",
         "python3 -c \"open('archcheck.toml', 'w')\"",
         "node -e 'fs.writeFileSync(\"archcheck.toml\", x)'",
         "Set-Content -Path archcheck.toml -Value x",
@@ -457,7 +462,16 @@ fn common_shell_writes_to_a_locked_file_are_recognised() {
         "python3 archcheck.py --config archcheck.toml",
         "git diff archcheck.toml > /tmp/d",
         "npm install",
+        "grep -n rm archcheck.toml",
+        "tee /tmp/x < archcheck.toml",
+        "cat archcheck.toml && npx prettier --write src/",
+        "git log --grep rewrite -- archcheck.toml",
+        "git commit -m \"rm unused keys from archcheck.toml\"",
+        "git add archcheck.toml && git commit -m \"rewrite config\"",
     ] {
         assert!(asked(command).is_empty(), "{command}");
     }
+    assert_eq!([".github/"], asked("rm -rf .github/").as_slice());
+    assert_eq!([".github/workflows"], asked("rm -rf .github/workflows").as_slice());
+    assert_eq!(["ARCHCHECK.TOML"], asked("echo x > ARCHCHECK.TOML").as_slice());
 }
