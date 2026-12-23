@@ -108,7 +108,7 @@ class LanguageDocsTest(unittest.TestCase):
             for root in tomllib.loads(example_files(page)["archcheck.toml"])["root"]
         }
         self.assertEqual(set(ac.EXTENSIONS), set(langs))
-        skill = (HARNESS / "skills" / "arch" / "SKILL.md").read_text(encoding="utf-8")
+        skill = (HARNESS / "skills" / "mode" / "SKILL.md").read_text(encoding="utf-8")
         nav = (HARNESS / "mkdocs.yml").read_text(encoding="utf-8")
         self.assertEqual(langs, dict(SKILL_ROW.findall(skill)))
         for page in PAGES:

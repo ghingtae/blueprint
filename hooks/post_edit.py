@@ -30,7 +30,7 @@ def check(path, rules) -> int:
     if cfg.tool_error:
         print(f"bcode: 일부 파일을 검사하지 못했다. {cfg.tool_error}. 이 사실을 사용자에게 알린다.", file=sys.stderr)
     if found:
-        print("이 위반을 예외로 두지 말고 지금 고친다. 방법은 fix-violation 스킬에 있다.", file=sys.stderr)
+        print("이 위반을 예외로 두지 말고 지금 고친다. 방법은 mode 스킬에 있다.", file=sys.stderr)
         return 2
     return 2 if cfg.tool_error else 0
 

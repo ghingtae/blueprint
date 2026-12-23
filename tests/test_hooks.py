@@ -175,7 +175,7 @@ class PostEditTest(unittest.TestCase):
         r = hook("PostToolUse", "Edit", FX / "python/src/ordering/domain/order.py")
         self.assertEqual(2, r.returncode)
         self.assertIn("[A08]", r.stderr)
-        self.assertIn("fix-violation", r.stderr)
+        self.assertIn("mode 스킬", r.stderr)
 
     def test_reports_violation_when_the_path_is_typed_in_other_case(self):
         p = FX / "python/src/ordering/application/place_order.py"
@@ -289,7 +289,7 @@ class SessionStartTest(unittest.TestCase):
     def test_injects_guidance_only_inside_a_service(self):
         inside = hook("SessionStart", "", "", cwd=FX / "clean")
         outside = hook("SessionStart", "", "", cwd="/")
-        self.assertIn("arch 스킬", inside.stdout)
+        self.assertIn("mode 스킬", inside.stdout)
         self.assertEqual("", outside.stdout)
 
 

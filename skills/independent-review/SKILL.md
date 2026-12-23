@@ -25,6 +25,11 @@ description: 머지 전에 작성자가 아닌 모델로 독립 리뷰를 돌린
 
 3, 4, 5 면 `independent-reviewer` 에이전트에게 같은 목표 파일과 기준 커밋, 대상 커밋을 주고 맡긴다. 이 에이전트는 Fable 로 돈다. 변경을 쓴 모델이 Fable 이면 `model` 을 `opus` 로 바꿔 부른다. 쓴 모델이 자기 것을 리뷰하지 않게 한다.
 
+에이전트의 답을 파일로 그대로 옮겨 적고, 통과했으면 기록을 남긴다. 판정이 "고치고 머지"면 남기지 않는다. Codex 가 통과시킨 것은 스크립트가 저절로 남긴다.
+```bash
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/evidence.sh" reviewed --commit <리뷰받은 커밋> "Claude Fable" <답을 적은 파일>
+```
+
 보고에는 **"Codex 가 <이유>로 돌지 못해 Claude Fable 이 리뷰했다"**고 쓴다. 다른 회사 모델이 리뷰한 것처럼 쓰지 않는다. 로그인이나 설치 문제면 고치는 법도 알린다.
 
 둘 다 돌지 못하면 `BLOCKED: independent review` 로 두고 원인과 조치를 사람에게 알린다.
