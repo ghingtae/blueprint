@@ -95,7 +95,7 @@ blueprint/
 
 | 자리 | 하는 일 | 지금의 코드 |
 |---|---|---|
-| `structure` | 파일 자리와 의존 방향 검사. 명령 `check`, 훅 `post-edit`, `post-bash`, `session-start` | `archcheck.py`, `post_edit.py`, `post_bash.py`, `session_start.py` |
+| `structure` | 파일 자리와 의존 방향 검사. 명령 `check`, 훅 `post-edit`, `post-bash`, `session-start`, `prompt` | `archcheck.py`, `post_edit.py`, `post_bash.py`, `session_start.py`, `prompt.py` |
 | `guard` | 도구 호출 전에 보호 파일(A10)과 생성 파일(A09)을 판정. 훅 `guard` | `guard.py` |
 | `scaffold` | 새 서비스 레포의 설정, 안내 문서, CI 파일을 만든다. 명령 `new-service` | `scripts/new_service.py` |
 | `core` | 규칙 번호와 문구, 위반, 언어, 컨텍스트 이름, 경로 조각, 패턴 일치. I/O 없음 | `Violation`, `load_rules`, `glob_match`, `format_violation` |
@@ -157,7 +157,7 @@ crate 는 18개다. 866줄짜리 검사기에 비해 많다. 초판은 이 이�
 
 ```text
 bcode check [--config PATH] [FILE...]         종료 코드 0, 1, 3. 지금의 archcheck.py 와 같다
-bcode hook session-start|guard|post-edit|post-bash     stdin 으로 훅 이벤트 JSON. 종료 코드 0, 2
+bcode hook session-start|prompt|guard|post-edit|post-bash     stdin 으로 훅 이벤트 JSON. 종료 코드 0, 2(prompt 는 0, 1)
 bcode new-service DIR --name ... --lang ...   지금의 new_service.py 와 같은 인자
 bcode version [--json]                        버전, 빌드한 커밋, rules.toml 의 sha256, 대상
 ```
@@ -567,7 +567,7 @@ scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다
 
 | 자리(archcheck.py 줄) | 지금 | Rust 판 | 동작 변화 |
 |---|---|---|---|
-| `find_config` 의 `is_file` (130) | 오류면 없는 것으로 보고 위로 올라감 | `NotFound` 만 없음. 그 밖은 오류. check 는 1, guard 는 막음 | 있음. 더 실패한다 |
+| `find_config` 의 `is_file` (130) | 오류면 없는 것으로 보고 위로 올라감 | `NotFound` 만 없음. 그 밖은 오류. check 는 1, guard 는 막음. prompt 는 안내 없이 0(Python 판은 버전에 따라 안내가 나오기도 한다) | 있음. 더 실패한다 |
 | `disk_name` 의 `except OSError` (171~180) | 입력 이름을 그대로 씀 | `NotFound` 면 입력 이름(아직 없는 파일은 정상). 그 밖은 `FsError` | 있음. 권한 오류에서 실패한다 |
 | `file_ends` 의 순환 링크 (164) | 놓인 자리만 돌려줌 | 같음. `LinkEnd::Unresolved(Loop)` 라는 이름 붙은 정상 상태 | 없음 |
 | `file_ends` 의 대상 없는 링크 (163) | `resolve()` 가 없는 대상 경로까지 풀어 양 끝을 돌려줌 | 같음. `LinkEnd::Other(대상 경로)`. 순환 링크와 함께 묶지 않는다(4.2절) | 없음 |
