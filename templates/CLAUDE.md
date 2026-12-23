@@ -19,7 +19,7 @@
 
 - 빌드: `<명령>`
 - 테스트: `<명령>`
-- 구조 검사: `python3 <blueprint>/archcheck/archcheck.py`
+- 구조 검사: `<blueprint>/bin/bcode check`
 
 ## 더 볼 문서
 

@@ -57,7 +57,7 @@ bcode 는 AI 가 우리 팀의 폴더 구조를 지키며 코드를 쓰게 합�
    |---|---|
    | bcode 를 쓰는 레포인가 | 레포 최상위에 `archcheck.toml` 이 있는가 |
    | 언어와 컨텍스트 | `archcheck.toml` 의 `[[root]]` 와 `contexts` |
-   | 지금 위반이 있는가 | `python3 "${CLAUDE_PLUGIN_ROOT}/archcheck/archcheck.py"` 를 레포 최상위에서 돌린다. 최상위에 `archcheck.toml` 이 있을 때만 돌린다. 없으면 검사기가 상위 폴더의 다른 레포 설정을 쓴다 |
+   | 지금 위반이 있는가 | `"${CLAUDE_PLUGIN_ROOT}/bin/bcode" check` 를 레포 최상위에서 돌린다. 최상위에 `archcheck.toml` 이 있을 때만 돌린다. 없으면 검사기가 상위 폴더의 다른 레포 설정을 쓴다 |
    | PR 에서도 검사하는가 | `.github/workflows/` 에 `pull_request` 로 시작하고 blueprint 의 `arch.yml` 을 부르는(`uses:`) 워크플로가 있는가. 파일 이름만 보고 판단하지 않는다. 그 작업이 `if:` 로 PR 에서 빠지면 없는 것으로 본다. 파일로는 설정만 알 수 있으므로, 실제로 도는지는 PR 의 Checks 에서 확인하라고 덧붙인다 |
    | 커밋·푸시 전에 검사하는가 | `.githooks/run.sh` 가 있고 `git config core.hooksPath` 가 `.githooks` 인가. 다른 훅을 쓰면 그 이름을 말한다 |
    | 팀원도 같은 버전을 쓰는가 | `.claude/` 폴더의 파일 목록에 `settings.json` 이 있는가. 보호 파일이라 내용은 읽지 못한다. 있으면 "파일은 있고, 내용은 확인하지 못했다"고 말한다 |

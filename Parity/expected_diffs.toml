@@ -20,6 +20,7 @@
 #   shell-flat        셸 낱말을 따옴표와 주석의 자리를 읽지 않고 가른 꼴로도 판정한다. 공백, 연산자, 백틱, { } , = # : 에서 가르고 따옴표 글자를 지운다.
 #                     따옴표나 주석이 어디서 열리는지를 셸과 다르게 읽어 보호 경로를 놓치던 자리(22~25차 리뷰)를 없앤다. Rust 만 A10.
 #   git-names-exact   git 의 변경 목록을 -z, --full-name 으로 읽는다. Python 판은 git 이 따옴표로 감싼 이름(한글 등)을 파일로 찾지 못해 건너뛰었다. Rust 만 위반.
+#   json-wording      docs 의 openapi.json 이 JSON 이 아닐 때 "JSONDecodeError: " 뒤 문장을 Python 판은 json 이, Rust 판은 serde_json 이 짓는다. 종료 코드와 그 앞은 같다.
 
 [[diff]]
 scenario = "fixture:python_edge/check-all"
@@ -307,4 +308,16 @@ python = [
 ]
 rust = [
   { code = 2, stdout = "", stderr = "위반 [A10] 비밀 파일과 하네스 설정은 AI가 고치지 않는다: .env 셸 명령이 보호된 파일을 다룬다\n  규칙: protected_paths 에 적은 파일(비밀 값, 서명 키, Claude Code 설정)은 AI가 읽거나 쓰지 않는다 (근거: 5편 4절, 5.7절)\n  고치는 법: 사람이 직접 고친다. 값이 필요하면 환경 변수 이름만 코드에 적는다\n" },
+]
+
+[[diff]]
+scenario = "docs:api-spec-not-json"
+class = "json-wording"
+approved = { on = 2026-12-24, by = "ghingtae" }
+note = "JSON 문법 오류의 문장은 두 언어의 라이브러리가 짓는다"
+python = [
+  { code = 1, stdout = "", stderr = "docs: openapi.json: 명세를 읽을 수 없다(JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 2 (char 1))\n" },
+]
+rust = [
+  { code = 1, stdout = "", stderr = "docs: openapi.json: 명세를 읽을 수 없다(JSONDecodeError: EOF while parsing an object at line 1 column 1)\n" },
 ]

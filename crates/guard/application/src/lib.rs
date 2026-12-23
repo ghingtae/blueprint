@@ -1,6 +1,11 @@
-//! 도구 호출 전 보호 판정(A09, A10, A13)의 application. 유스케이스와 포트. domain 과 core 만 쓴다.
+//! 도구 호출 전 보호 판정(A09, A10, A13)의 application. 병합 확인, 리뷰 판정의 유스케이스와 포트. domain 과 core 만 쓴다.
 
+mod merge_gate;
 pub mod port;
+mod review;
+
+pub use merge_gate::MergeGate;
+pub use review::review_passed;
 
 use std::path::{Path, PathBuf};
 

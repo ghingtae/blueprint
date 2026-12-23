@@ -5,7 +5,7 @@ bcode 는 blueprint 의 구조를 AI가 지키게 하는 Claude Code 플러그�
 ## 전제
 
 - 레포 `ghingtae/tool-rust-blueprint-bcode` 는 공개 레포라 따로 권한이나 로그인이 필요 없습니다.
-- 검사기를 돌리려면 Python 3.11 이상이 필요합니다. TypeScript 서비스는 Node.js 도 필요합니다. TypeScript 7 을 쓰는 서비스는 `npm install -D typescript6@npm:typescript@6` 과 `npm rebuild typescript` 도 차례로 한 번 실행합니다. 7 에는 검사기가 쓰는 파서가 없어서 6 을 함께 설치하고, 둘째 명령으로 `tsc` 를 7 로 되돌립니다. 나중에 `typescript6` 만 갱신했을 때도 둘째 명령을 다시 실행합니다.
+- 따로 설치할 것은 없습니다. 실행 파일이 플러그인에 들어 있습니다. macOS, Linux, Windows 의 x64 와 ARM64 를 지원합니다. TypeScript 서비스만 Node.js 가 필요합니다. TypeScript 7 을 쓰는 서비스는 `npm install -D typescript6@npm:typescript@6` 과 `npm rebuild typescript` 도 차례로 한 번 실행합니다. 7 에는 검사기가 쓰는 파서가 없어서 6 을 함께 설치하고, 둘째 명령으로 `tsc` 를 7 로 되돌립니다. 나중에 `typescript6` 만 갱신했을 때도 둘째 명령을 다시 실행합니다.
 
 ## 설치
 
@@ -49,15 +49,46 @@ Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 �
 
 서비스 레포에 설정을 두면 그 레포에서 일하는 모든 사람이 같은 bcode 를 씁니다. 각자의 플러그인은 `stable` 을 따라 새 버전으로 올라가고, CI 의 검사는 `arch.yml` 에 적은 버전으로 고정됩니다. 구조 검사는 레포 최상위의 `archcheck.toml` 을 보고 합니다. 이 파일이 없으면 저장 직후와 셸 명령 뒤의 구조 검사 훅은 아무것도 검사하지 않고 끝납니다. 생성 코드 보호(A09)도 생성 코드 위치를 이 파일에서 읽으므로 동작하지 않습니다. `.env` 같은 비밀 파일과 Claude Code 설정 보호(A10)만 이 파일과 상관없이 늘 동작합니다.
 
-**새 레포.** `scripts/new_service.py` 에 `--with-claude-settings` 를 붙여 실행합니다. `archcheck.toml`, `CLAUDE.md`, CI 워크플로, `.claude/settings.json` 이 함께 만들어집니다. 이어서 `setup` 스킬이 커밋·푸시 전 검사를 붙입니다. 인자와 순서는 `new` 스킬에 있습니다.
+**새 레포.** `<blueprint>/bin/bcode new-service` 에 `--with-claude-settings` 를 붙여 실행합니다. `archcheck.toml`, `CLAUDE.md`, CI 워크플로, `.claude/settings.json` 이 함께 만들어집니다. 이어서 `setup` 스킬이 커밋·푸시 전 검사를 붙입니다. 인자와 순서는 `new` 스킬에 있습니다.
 
 **이미 있는 레포.**
 
 1. `templates/archcheck.toml` 을 레포 최상위에 복사하고, 소스 루트(`[[root]]`)와 컨텍스트 목록(`contexts`)을 그 레포에 맞게 적습니다. 기존 코드를 구조에 맞게 옮기는 일은 `rebuild` 스킬이 안내합니다.
 2. `templates/settings.json` 을 `.claude/settings.json` 으로 복사하고 `<조직>` 을 `ghingtae` 로 바꿉니다.
 3. `templates/arch.yml` 을 `.github/workflows/arch.yml` 로 복사하고 `<조직>` 을 `ghingtae` 로 바꿉니다. 이것만으로는 검사가 돌기만 하고 머지를 막지는 않습니다. GitHub 레포 설정의 브랜치 보호 규칙(또는 ruleset)에서 `main`(과 `develop`)에 이 워크플로의 검사를 필수 상태 검사로 지정해야, 검사에 실패한 PR 을 머지할 수 없습니다.
-4. 레포 최상위에서 `python3 <blueprint>/archcheck/archcheck.py` 를 돌려 설정이 읽히는지 확인합니다.
+4. 레포 최상위에서 `<blueprint>/bin/bcode check` 를 돌려 설정이 읽히는지 확인합니다.
 5. Claude 에게 "커밋 전에 검사하게 해 줘"라고 말합니다. `setup` 스킬이 그 레포의 명령을 찾아 pre-commit 과 pre-push 를 만들고, 돌려서 통과하는지 확인합니다. 이미 bcode 를 쓰던 레포도 이 단계만 하면 됩니다.
+
+**빌드에서도 막기.** AI 나 플러그인을 쓰지 않는 사람이 고쳐도, 구조를 어기면 빌드가 실패하게 합니다. 배포 태그를 의존성으로 받으면 검사기가 함께 옵니다. 지금은 Vite 와 Rust 를 지원합니다.
+
+Vite 는 패키지를 설치하고 `vite.config.ts` 의 `plugins` 맨 앞에 넣습니다.
+
+```bash
+npm install -D github:ghingtae/tool-rust-blueprint-bcode#v0.3.0
+```
+
+```ts title="vite.config.ts"
+import { bcode } from "bcode/vite";
+
+export default defineConfig({ plugins: [bcode(), react()] });
+```
+
+`vite build` 에서만 검사합니다. 개발 서버(`vite dev`)와 테스트는 검사하지 않습니다.
+
+Rust 는 실행 파일을 만드는 `app` crate 에 넣습니다. 다른 crate 만 따로 빌드하면(`cargo build -p ordering-domain`) 검사하지 않습니다. 검사하는 폴더 안에 빌드 폴더(`target`)가 있으면 바뀐 것이 없어도 빌드할 때마다 `app` 을 다시 컴파일합니다. `archcheck.toml` 의 `path` 를 `path = "crates"` 처럼 한 줄로 적지 않은 경우에도 그럴 수 있습니다. `cargo vendor` 로 받은 의존성에는 검사기가 들어 있지 않아 빌드가 실패합니다.
+
+```toml title="Cargo.toml"
+[build-dependencies]
+bcode-build = { git = "https://github.com/ghingtae/tool-rust-blueprint-bcode", tag = "v0.3.0" }
+```
+
+```rust title="build.rs"
+fn main() {
+    bcode_build::check();
+}
+```
+
+`vite.config.ts` 와 `build.rs` 에서 검사를 빼는 것은 AI가 혼자 하지 못하고 사람에게 묻습니다. `Cargo.toml` 은 의존을 더할 때마다 고치는 파일이라 묻지 않습니다. 그래서 거기에 `build = false` 를 적으면 검사가 빠집니다. PR 에서 `app` 의 `Cargo.toml` 이 바뀌면 그 줄을 봅니다. 사람이 직접 빼는 것은 막지 않습니다.
 
 **blueprint 를 포크해 쓰는 경우.** 포크에도 `stable` 브랜치를 만들고 다음을 모두 포크로 맞춥니다. 하나라도 원본을 가리키면 CI 와 각자의 Claude Code 가 서로 다른 검사기를 씁니다.
 
@@ -65,7 +96,7 @@ Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 �
 - `.claude/settings.json` 의 `repo`
 - `.github/workflows/arch.yml` 의 `uses:` 줄(계정과 `@태그`), `harness_repo`, `harness_ref`
 - 아래 팀원 등록 명령의 `ghingtae/tool-rust-blueprint-bcode#stable`
-- 새 레포라면 `new_service.py` 의 `--org` 와 `--harness-ref`
+- 새 레포라면 `bcode new-service` 의 `--org` 와 `--harness-ref`
 
 **팀원마다 한 번.** 레포에 설정을 커밋해도 팀원 컴퓨터에 플러그인이 저절로 내려받아지지는 않습니다(Claude Code 2.1.349 이후 동작). 처음 쓰는 컴퓨터에는 `blueprint` 마켓플레이스도 등록되어 있지 않습니다. 각 팀원은 레포를 받은 뒤 레포 폴더에서 한 번 실행합니다. 마켓플레이스는 레포의 `.claude/settings.json` 에 적힌 `ref` 와 같은 `stable` 로 등록합니다.
 
@@ -105,7 +136,7 @@ claude plugin install bcode@blueprint --scope project
 - **말할 때마다 `mode` 확인.** 같은 레포에서 메시지를 보낼 때마다, 코드를 고치는 일이면 `mode` 스킬로 시작하라고 AI 에게 한 줄로 알립니다. 대화가 길어져도 순서를 건너뛰지 않게 하려는 것입니다.
 - **저장 직후 검사.** AI가 파일을 쓰거나 고친 직후, 그리고 셸 명령이 끝난 뒤 구조 검사기가 돌고 위반을 바로 알려 줍니다. 위반은 예외로 두지 않고 고칩니다.
 - **보호 파일 차단.** `.env`, 키 파일, 생성 코드처럼 AI가 읽거나 고치면 안 되는 파일을 막습니다.
-- **설정 변경은 사람에게 묻기.** `archcheck.toml` 이 있는 레포에서 AI가 `archcheck.toml`, `package.json`, `vite.config.*`, `.github/workflows/`, `.githooks/`, `CODEOWNERS` 를 고치려 하면 확인 창이 뜹니다. 규칙을 느슨하게 하는 변경인지 보고 승인합니다.
+- **설정 변경은 사람에게 묻기.** `archcheck.toml` 이 있는 레포에서 AI가 `archcheck.toml`, `package.json`, `vite.config.*`, `build.rs`, `.github/workflows/`, `.githooks/`, `CODEOWNERS` 를 고치려 하면 확인 창이 뜹니다. 규칙을 느슨하게 하는 변경인지 보고 승인합니다.
 - **커밋·푸시 전 검사.** `setup` 스킬로 켠 레포에서는 커밋할 때 구조 검사, 린트, 테스트를, 푸시할 때 빌드까지 이 컴퓨터에서 먼저 합니다. GitHub 를 기다리지 않고 틀린 것을 알 수 있습니다. 레포를 새로 받은 컴퓨터에서는 한 번 켜야 하고, 꺼져 있으면 세션을 시작할 때 알려 줍니다. `git commit --no-verify` 로 건너뛸 수 있지만, 건너뛴 결과는 건너뛴 사람이 책임집니다.
 - **문서 비교.** `docs` 스킬로 문서를 만든 레포에서는 `Docs/structure.md` 와 `Docs/api/` 가 코드에서 다시 만든 것과 다르면 커밋과 PR 검사가 막힙니다. 업무 규칙을 적은 `Docs/domains/` 는 파일이 있는지만 저절로 보고, 내용은 리뷰가 봅니다.
 - **병합 전 확인.** `archcheck.toml` 이 있는 레포에서 AI는 그 코드를 실행해서 확인한 기록과 통과한 독립 리뷰 기록이 모두 있을 때만 PR 을 합칩니다. 코드가 바뀌면 옛 기록은 쓰이지 않습니다. 이 확인을 거치지 않고 바로 합치려 하면 확인 창이 뜹니다.

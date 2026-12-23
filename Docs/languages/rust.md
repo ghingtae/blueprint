@@ -349,7 +349,7 @@ uuid = { version = "1", features = ["v4"] }
 
 ## bcode 설정
 
-crate 이름은 `<컨텍스트>-<계층>`으로 짓습니다. bcode는 `Cargo.toml`의 의존 목록을 읽어 방향을 판정합니다.
+crate 이름은 `<컨텍스트>-<계층>`으로 짓습니다. bcode는 `Cargo.toml`의 의존 목록을 읽어 방향을 판정합니다. 위반이 있으면 빌드도 실패하게 하려면 [설치 문서](../harness/install.md)의 "빌드에서도 막기"를 따릅니다.
 
 ```toml title="archcheck.toml"
 contexts = ["ordering"]

@@ -140,8 +140,8 @@ class UpdateNoticeTest(unittest.TestCase):
 
     def test_the_plugin_refreshes_in_the_background(self):
         groups = json.loads((HARNESS / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"]
-        found = [(h["command"].endswith("--refresh"), h.get("async", False)) for g in groups for h in g["hooks"] if "update_notice.py" in h["command"]]
-        self.assertEqual([(False, False), (True, True)], found)
+        found = [(h["args"][1], h.get("async", False)) for g in groups for h in g["hooks"] if h.get("args", ["", ""])[1].startswith("update")]
+        self.assertEqual([("update-notice", False), ("update-refresh", True)], found)
 
 
 if __name__ == "__main__":

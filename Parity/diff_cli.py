@@ -2,7 +2,7 @@
 """Python 판과 Rust 판(bcode)을 같은 입력으로 돌려 종료 코드, stdout, stderr 를 바이트 그대로 비교한다(설계 9절의 3층과 4층).
 
     cargo build -p bcode                    먼저 실행 파일을 만든다
-    diff_cli.py                             fixture, 훅, new-service 시나리오를 전부 비교한다
+    diff_cli.py                             fixture, 훅, new-service, docs 시나리오를 전부 비교한다
     diff_cli.py REPO...                     4층. 주어진 레포에서 check 만 비교한다
     diff_cli.py --bin PATH                  비교할 실행 파일(기본: target/debug/bcode)
     diff_cli.py --expected FILE             의도된 차이 목록(기본: Parity/expected_diffs.toml)
@@ -48,6 +48,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import unicodedata
 from collections import Counter
@@ -57,6 +58,9 @@ from datetime import date
 from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HARNESS / "Parity"))
+from fuzz_docs import SPEC  # noqa: E402
+
 FX = HARNESS / "tests" / "fixtures"
 TOKEN = b"<TMP>"
 
@@ -64,7 +68,7 @@ TOKEN = b"<TMP>"
 CLASSES = {
     "py-version-strict", "fs-error-not-absent", "cargo-ancestor-broken", "python-crash-to-a12", "py-version-range",
     "toml-newer", "a12-wording", "os-error-wording", "stdlib-table",
-    "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact", "shell-flat",
+    "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact", "shell-flat", "json-wording",
 }
 
 HOOK_SCRIPTS = {"guard": "guard.py", "post-edit": "post_edit.py", "post-bash": "post_bash.py", "session-start": "session_start.py", "prompt": "prompt.py"}
@@ -129,6 +133,9 @@ class Sides:
 
     def new_service(self, side: str, args: list[str]) -> list[str]:
         return [sys.executable, str(HARNESS / "scripts" / "new_service.py"), *args] if side == "python" else [self.bcode, "new-service", *args]
+
+    def docs(self, side: str, args: list[str]) -> list[str]:
+        return [sys.executable, str(HARNESS / "scripts" / "docs.py"), *args] if side == "python" else [self.bcode, "docs", *args]
 
 
 def check_scenario(sides: Sides, name: str, cwd: Path, args: list[str], temp: Path, env: dict | None = None) -> Scenario:
@@ -199,6 +206,108 @@ def new_service_scenario(sides: Sides, sandbox: Path, name: str, steps: list[lis
         return outcome(done, repo, tuple(trees))
 
     return Scenario(f"new-service:{name}", run)
+
+
+def docs_scenario(sides: Sides, sandbox: Path, name: str, steps: list) -> Scenario:
+    """steps 를 차례로 한다. 글은 docs 의 명령이고 함수는 레포를 고치는 일이다. `index` 를 붙인 명령은 커밋 전 훅처럼 레포의 인덱스를 BCODE_INDEX 로 준다.
+    명령마다의 출력과 그 뒤 레포에 남은 것을 비교한다. `.git` 은 시각과 inode 가 들어 판마다 달라 뺀다."""
+    root = sandbox / "docs" / name
+    repo = root / "repo"
+
+    def run(side: str) -> Outcome:
+        try:
+            if os.path.lexists(root):
+                shutil.rmtree(root)
+            repo.mkdir(parents=True)
+        except OSError as e:
+            stop(f"docs:{name} 의 실행 폴더를 새로 만들지 못해 비교하지 않았다: {e}")
+        done, trees = [], []
+        for step in steps:
+            if callable(step):
+                step(repo)
+                continue
+            action, _, index = step.partition(" ")
+            env = {k: v for k, v in os.environ.items() if k != "BCODE_INDEX"} | ({"BCODE_INDEX": str(repo / ".git" / "index")} if index else {})
+            done.append(execute(sides.docs(side, [action]), repo, env=env))
+            trees.append(tuple(entry for entry in tree_of(root) if ".git" not in entry[0].split("/")))
+        return outcome(done, root, tuple(trees))
+
+    return Scenario(f"docs:{name}", run)
+
+
+def docs_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
+    """tests/test_docs.py 의 시나리오와, 두 언어의 글자, 수, 이름의 차이가 드러나는 자리."""
+
+    def put(name: str, data: str | bytes):
+        def run(repo: Path) -> None:
+            path = repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
+        return run
+
+    def spec(data: object, name: str = "Docs/api/openapi.json"):
+        return put(name, json.dumps(data))
+
+    def remove(name: str):
+        return lambda repo: (repo / name).unlink()
+
+    def change(name: str, how):
+        return lambda repo: (repo / name).write_bytes(how((repo / name).read_bytes()))
+
+    def add(repo: Path) -> None:
+        git(repo, "add", "-A")
+
+    def service(repo: Path) -> None:
+        git(repo, "init", "-q")
+        put("archcheck.toml", 'contexts = ["ordering", "payment"]\n[[root]]\npath = "src"\nlang = "python"\n')(repo)
+        for name in ("src/ordering/domain/order.py", "src/ordering/adapter/inbound/http.py", "src/core/platform/clock.py", "src/ordering/domain/local/mine.py", "src/node_modules/x/a.py"):
+            put(name, "x = 1\n")(repo)
+        put(".gitignore", "local/\n")(repo)
+
+    page = put("Docs/domains/ordering.md", "# 주문\n")
+    ready = [service, page, add, "write", add]
+    with_api = [service, page, spec(SPEC), add, "write", add]
+    old = "# 구조\n".encode("cp949")
+    source = lambda name: put(name, "x = 1\n")
+    named_only = lambda repo: git(repo, "add", "-N", "src")
+    plans: dict[str, list] = {
+        "off": [service, add, "check"],
+        "off-other-encoding": [service, put("Docs/structure.md", old), put("Docs/api/errors.md", old), "check", spec(SPEC), "write", "check"],
+        "page-by-a-person": [service, put("Docs/structure.md", "# 사람\n"), "check", "write"],
+        "made-page-broken-later": [*ready, change("Docs/structure.md", lambda b: b + b"\xff"), "check", "write"],
+        "structure": [*ready, "check", source("src/ordering/application/pay.py"), add, "check", "write", "check"],
+        "no-code-yet": [service, lambda repo: shutil.rmtree(repo / "src" / "ordering"), add, "write", "check"],
+        "domain-pages": [*ready, source("src/payment/domain/card.py"), put("Docs/domains/coupon.md", "# 쿠폰\n"), put("Docs/domains/README.md", "`src/none.py`\n"), put("Docs/domains/old/domains/deep.md", " "), add, "write", "check"],
+        "domain-page-points-at-code": [*ready, put("Docs/domains/ordering.md", "`src/ordering/domain/order.py` `src/ordering/` `a/b` `src/x/**` `src/gone.py` `src/gone.py`\n`src/ordering/domain/Order.py` ``src/two.py`` `src/a\u3000b.py`"), add, "check", "write"],
+        "domain-page-other-encoding": [*ready, put("Docs/domains/ordering.md", old), add, "check", "write"],
+        "api": [*with_api, "check"],
+        "api-page-edited": [*with_api, change("Docs/api/dtos.md", lambda b: b + b"x\n"), "check", "write", "check"],
+        "api-spec-removed": [*with_api, remove("Docs/api/openapi.json"), "check", "write", "check"],
+        "api-two-servers": [service, page, spec(SPEC), spec({"openapi": "3.0.3"}, "Docs/api/admin/openapi.json"), add, "write", "check"],
+        "api-spec-with-bom": [service, page, put("Docs/api/openapi.json", "\ufeff" + json.dumps(SPEC)), add, "write", "check"],
+        "api-spec-other-case": [service, spec(SPEC, "Docs/api/OpenAPI.json"), "write"],
+        "api-spec-other-encoding": [service, put("Docs/api/openapi.json", old), "write"],
+        "api-spec-not-json": [service, put("Docs/api/openapi.json", "{"), "write"],
+        "api-spec-not-an-object": [service, spec([]), "write"],
+        "api-spec-swagger": [service, spec({"swagger": "2.0"}), "write"],
+        "api-spec-missing-reference": [service, spec({"openapi": "3.0.0", "paths": {"/a": {"get": {"parameters": [{"$ref": "#/nope"}]}}}}), "write"],
+        "api-spec-outside-reference": [service, spec({"openapi": "3.0.0", "paths": {"/a": {"$ref": "other.json#/a"}}}), "write"],
+        "api-spec-circular-reference": [service, spec({"openapi": "3.0.0", "paths": {"/a": {"$ref": "#/paths/~1a"}}}), "write"],
+        "left-out": [*ready, *(source(f"src/ordering/domain/{n}.py") for n in "abcd"), "write", "check"],
+        "name-added-only": [*ready, source("src/payment/domain/card.py"), put("src/ordering/domain/empty/__init__.py", ""), named_only, "write", "check", "check index", put("Docs/domains/ordering.md", "`src/payment/domain/card.py`"), "check"],
+        "index": [*with_api, "check index", source("src/ordering/application/pay.py"), lambda repo: git(repo, "add", "src"), "write", "check", "check index", add, "check index"],
+        "index-page-removed-from-folder": [*with_api, remove("Docs/structure.md"), "check index", "check"],
+        "not-a-git-repo": [service, page, lambda repo: shutil.rmtree(repo / ".git"), "write", "check"],
+        "no-config": ["check", "write"],
+        "broken-config": [service, change("archcheck.toml", lambda b: b"ignore = []\n" + b), "check", "write"],
+        "windows-line-endings": [*ready, change("Docs/structure.md", lambda b: b.replace(b"\n", b"\r\n")), "check"],
+        "made-page-with-a-bom": [*ready, change("Docs/structure.md", lambda b: b"\xef\xbb\xbf\r\n" + b), "check"],
+        "lowercase-folder": [service, put("docs/domains/ordering.md", "# 주문\n"), add, "write", "check"],
+        "docs-is-a-link": [service, lambda repo: (repo / "Written").mkdir(), lambda repo: (repo / "Docs").symlink_to("Written"), spec(SPEC), "write", "check"],
+        "names-in-other-normalization": [service, page, source(unicodedata.normalize("NFD", "src/ordering/domain/쿠폰/c.py")), source("src/ordering/domain/e\u0301/\u3000.py"), add, "write", "check"],
+        "several-roots": [service, page, put("archcheck.toml", 'contexts = ["ordering"]\n[[root]]\npath = "web/src"\nlang = "typescript"\n[[root]]\npath = "src/"\nlang = "python"\n'), put("web/src/ordering/adapter/inbound/a.d.ts", ""), put("web/src/app/Main.TSX", ""), put("web/src/shared/ui/b.tsx", ""), add, "write", "check"],
+    }
+    return [docs_scenario(sides, sandbox, name, steps) for name, steps in plans.items()]
 
 
 def fixture_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
@@ -350,7 +459,7 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
         add("guard", f"bash-{name}", {"tool_name": "Bash", "cwd": str(FX), "tool_input": {"command": command}})
 
     # 구조를 지키는 설정은 막지 않고 사람에게 묻는다(A13). 답은 stdout 의 JSON 이다.
-    for name in ("archcheck.toml", "package.json", "web/vite.config.ts", ".github/workflows/arch.yml", ".github/CODEOWNERS"):
+    for name in ("archcheck.toml", "package.json", "web/vite.config.ts", "crates/app/build.rs", ".github/workflows/arch.yml", ".github/CODEOWNERS"):
         add("guard", f"locked-edit-{Path(name).name}", file_event("Edit", FX / "clean" / name))
     add("guard", "locked-read", file_event("Read", FX / "clean/archcheck.toml"))
     inside = str(FX / "clean/archcheck.toml")
@@ -600,6 +709,98 @@ def new_service_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     return [new_service_scenario(sides, sandbox, *plan) for plan in plans]
 
 
+def update_scenario(sides: Sides, sandbox: Path, name: str, steps: list[tuple], manifest: str | None = None, env: dict | None = None, prepare=None) -> Scenario:
+    """새 버전 알림의 두 훅. 판마다 자기 플러그인 폴더(Python 은 hooks/update_notice.py, Rust 는 bin/bcode)를 두고, 같은 경로의
+    실행 폴더를 새로 만들어 가짜 curl 로 돈다. 단계는 ("notice",), ("refresh", curl 이 낼 글 또는 None), ("age",) 다.
+    기록 폴더와 curl 이 받은 인자도 단계마다 비교한다."""
+    base = sandbox / "update" / name
+    root = base / "run"
+    for side in ("python", "rust"):
+        plugin = base / side
+        for folder in ("hooks", "bin", ".claude-plugin"):
+            (plugin / folder).mkdir(parents=True)
+        shutil.copy(HARNESS / "hooks" / "update_notice.py", plugin / "hooks")
+        shutil.copy(sides.bcode, plugin / "bin" / "bcode")
+        if manifest is not None:
+            (plugin / ".claude-plugin" / "plugin.json").write_text(manifest, encoding="utf-8")
+
+    def run(side: str) -> Outcome:
+        if os.path.lexists(root):
+            shutil.rmtree(root)
+        (root / "bin").mkdir(parents=True)
+        curl = root / "bin" / "curl"
+        curl.write_text(f'#!/bin/sh\necho "$@" >> "{root}/calls"\n[ -f "{root}/answer" ] || exit 6\ncat "{root}/answer"\n')
+        curl.chmod(0o755)
+        if prepare:
+            prepare(root)
+        hook = [sys.executable, str(base / side / "hooks" / "update_notice.py")] if side == "python" else [str(base / side / "bin" / "bcode"), "hook"]
+        variables = {"PATH": f"{root / 'bin'}:/usr/bin:/bin", "CLAUDE_PLUGIN_DATA": str(root / "data")} | (env or {})
+        done, trees = [], []
+        for kind, *value in steps:
+            if kind == "age":
+                old = time.time() - 25 * 3600
+                for asked in (root / "data").rglob("asked"):
+                    os.utime(asked, (old, old))
+                continue
+            if kind == "refresh":
+                (root / "answer").unlink(missing_ok=True)
+                if value[0] is not None:
+                    (root / "answer").write_text(value[0], encoding="utf-8")
+                cmd = [*hook, "--refresh"] if side == "python" else [*hook, "update-refresh"]
+            else:
+                cmd = hook if side == "python" else [*hook, "update-notice"]
+            done.append(execute(cmd, root, b"{}", variables))
+            trees.append(tree_of(root))
+        return outcome(done, root, tuple(trees))
+
+    return Scenario(f"update:{name}", run)
+
+
+def update_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
+    repository = "https://github.com/ghingtae/tool-rust-blueprint-bcode"
+
+    def manifest(**fields: object) -> str:
+        return json.dumps({"version": "1.2.3", "repository": repository} | fields)
+
+    def session(answer: str | None) -> list[tuple]:
+        return [("refresh", answer), ("notice",), ("age",)]
+
+    def version(text: str) -> str:
+        return json.dumps({"version": text})
+
+    def data_is_a_file(root: Path) -> None:
+        (root / "data").write_text("")
+
+    def data_is_a_dangling_link(root: Path) -> None:
+        (root / "data").symlink_to("nowhere/at/all")
+
+    def asked_is_a_folder(root: Path) -> None:
+        asked = root / "data" / "versions" / "ghingtae@tool-rust-blueprint-bcode" / "asked"
+        asked.mkdir(parents=True)
+        os.utime(asked, (0, 0))
+
+    plans = [
+        ("newer-then-older-then-offline", [*session(version("99.10.0")), *session(version("99.0.0")), *session(None)], {}),
+        ("same-and-older", [*session(version("1.2.3")), *session(version("0.0.9")), *session(version("01.2.3"))], {}),
+        ("broken-answers", [s for a in ("", "<html>", "[]", "null", '{"version": 3}', '{"version": "1.0.0\\u001b[31m"}', '\ufeff{"version": "9.0.0"}', '{"version": "9.0.0"} x', '{"version": "9.0.0\\n"}') for s in session(a)], {}),
+        ("leading-zero-is-shown-as-written", [("refresh", version("0099.000001.0")), ("notice",)], {}),
+        ("once-a-day", [("refresh", None), ("refresh", version("9.9.9")), ("notice",)], {}),
+        ("notice-without-a-record", [("notice",)], {}),
+        ("own-version-unreadable", [("refresh", version("9.9.9")), ("notice",)], {"manifest": manifest(version="0.2.4-rc.1")}),
+        ("own-version-missing", [("refresh", version("9.9.9")), ("notice",)], {"manifest": json.dumps({"repository": repository})}),
+        ("another-repository-host", [("refresh", version("9.9.9")), ("notice",)], {"manifest": manifest(repository="https://example.com/a/b")}),
+        ("repository-not-a-string", [("refresh", version("9.9.9")), ("notice",)], {"manifest": manifest(repository={"url": repository})}),
+        ("manifest-is-not-json", [("refresh", version("9.9.9")), ("notice",)], {"manifest": "{"}),
+        ("manifest-is-missing", [("refresh", version("9.9.9")), ("notice",)], {"manifest": None}),
+        ("traffic-turned-off", [("refresh", version("9.9.9")), ("notice",)], {"env": {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}}),
+        ("no-data-folder", [("refresh", version("9.9.9")), ("notice",)], {"env": {"CLAUDE_PLUGIN_DATA": ""}}),
+        ("data-is-a-file", [("refresh", version("9.9.9")), ("notice",)], {"prepare": data_is_a_file}),
+        ("data-is-a-dangling-link", [("refresh", version("9.9.9")), ("notice",)], {"prepare": data_is_a_dangling_link}),
+        ("asked-cannot-be-written", [("refresh", version("9.9.9")), ("notice",)], {"prepare": asked_is_a_folder}),
+    ]
+    return [update_scenario(sides, sandbox, name, steps, **({"manifest": manifest()} | options)) for name, steps, options in plans]
+
+
 def repo_scenarios(sides: Sides, repos: list[Path], sandbox: Path) -> list[Scenario]:
     out = []
     for repo in repos:
@@ -608,6 +809,83 @@ def repo_scenarios(sides: Sides, repos: list[Path], sandbox: Path) -> list[Scena
         head = subprocess.run(["git", "-C", str(repo), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
         commit = head.stdout.strip() if head.returncode == 0 else "커밋없음"
         out.append(check_scenario(sides, f"repo:{repo.resolve().name}@{commit}/check-all", repo, [], sandbox))
+    return out
+
+
+# test_evidence.py 의 명령. 병합 확인 훅(`evidence.sh gate`)과 `bcode hook merge-gate` 에 똑같이 넣는다.
+MERGE_COMMANDS = [
+    "gh pr merge", "gh  pr  merge 7 --squash", "gh\tpr\tmerge 7", "gh pr \\\n  merge 7", "gh 'pr' merge 7", "gh -R o/r pr merge 7", "gh pr -R o/r merge 7",
+    "git fetch && gh pr merge 7", "set -e\ngh pr merge 7", "bash -c 'gh pr merge 7'", "GH_PAGER= gh pr merge 7", "if true; then gh pr merge 7; fi",
+    "/opt/homebrew/bin/gh pr merge 7", "time gh pr merge 7", "timeout 120 gh pr merge 7", "! gh pr merge 7", "sudo env A=1 gh pr merge 7", "\\gh pr merge 7",
+    'eval "gh pr merge 7"', "$(which gh) pr merge 7", 'echo "$(gh pr merge 7)"', "bash <<'EOF'\ngh pr merge 7\nEOF", "cat <<'EOF'\n글\nEOF\ngh pr merge 7",
+    "gh pr merge 7 --body \"$(cat <<'EOF'\n그대로 합친다\nEOF\n)\"", "cat <<EOF | sh\ngh pr merge 1\nEOF", "sh -s -- a <<EOF\ngh pr merge 1\nEOF",
+    "python3 -c \"import os; os.system('gh pr merge 1')\"", "echo 'gh pr merge 1' | sh", "sh <<< 'gh pr merge 1'", "bash <(echo 'gh pr merge 1')",
+    "watch -n 5 'gh pr merge 1'", "alias m='gh pr merge'; m 1", "gh pr merge>out.txt", "gh pr m'erge' 1", "gh api -X PUT repos/o/r/pulls/$N/merge",
+    "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+    "git merge main", "gh pr view 7 --json mergeCommit", "gh pr list; git merge x", "ls", 'grep -rn "gh pr merge" Docs', 'git commit -m "gh pr merge 앞에서 묻는다"',
+    'gh pr create --title "pr merge gate" --body x', "sh /x/scripts/evidence.sh merge 7 --merge", 'echo "a; gh pr merge 7"',
+    "sh scripts/evidence.sh saw 'gh pr merge 를 막았다' '물었다'", "python3 - <<'EOF'\nprint('gh pr merge 를 적은 글')\nEOF",
+    "bash tests/run.sh; git commit -m 'gh pr merge 를 막는다'", "echo '<<a ' " + "<<a " * 5000,
+    "git commit -m \"$(cat <<'EOF'\n제목\n\ngh pr merge 를 바로 쓰면 묻는다\nEOF\n)\"", "cat > Docs/merge.md <<'EOF'\n```bash\ngh pr merge 7 --merge\n```\nEOF",
+    "gh pr merge 7 --body 'cd 를 고쳤다. -R 도'", "cd ~nouser_zz && gh pr merge 1", "gh api graphql -f query='mutation { mergePullRequest }'", "env -C $BCODE gh pr merge 1",
+]
+
+
+def merge_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
+    """bcode 를 쓰는 레포, 쓰지 않는 레포, 레포가 아닌 폴더에서 같은 명령을 넣는다."""
+    top = sandbox / "merge-gate"
+    used, unused, outside = top / "내 레포", top / "남의 레포", top / "다른 곳"
+    for folder in (used, unused, outside):
+        folder.mkdir(parents=True)
+    for repo in (used, unused):
+        git(repo, "init", "-q")
+    (used / "archcheck.toml").write_text("")
+
+    def gate(name: str, stdin: bytes) -> Scenario:
+        commands = {"python": ["sh", str(HARNESS / "Parity" / "evidence_python.sh"), "gate"], "rust": sides.hook("rust", "merge-gate")}
+        return Scenario(f"hook:merge-gate:{name}", lambda side: outcome([execute(commands[side], HARNESS, stdin)], sandbox))
+
+    def event(command: object, cwd: object) -> bytes:
+        return json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}, ensure_ascii=False).encode()
+
+    moves = [
+        f"cd '{used}' && gh pr merge 7", "cd $REPO && gh pr merge 7", f'pushd "{used}"; gh pr merge 7', "gh pr merge 7 -R o/r", "GH_REPO=o/r gh pr merge 7",
+        "gh pr merge https://github.com/o/r/pull/7", f"cd {str(used).replace(' ', chr(92) + ' ')} && gh pr merge 7", f"cd '{used.name}' && gh pr merge 7",
+        "cd .. && gh pr merge 7", "cd ~ && gh pr merge 7", "cd -- . && gh pr merge 7", "cd no-such && gh pr merge 7", "git -C . log; gh pr merge 7",
+    ]
+    out = []
+    for where, cwd in (("used", used), ("unused", unused), ("outside", outside), ("parent", top)):
+        out += [gate(f"{where}-{n}", event(command, str(cwd))) for n, command in enumerate(MERGE_COMMANDS + moves)]
+    unread = {
+        "no-gh": b"not json", "bare-gh": b"gh", "input-is-text": b'{"tool_input": "gh"}', "command-is-list": b'{"tool_input": {"command": ["gh"]}}',
+        "list": b'["gh"]', "bom": b"\xef\xbb\xbf" + event("gh pr view", str(used)),
+        "escaped-gh": b'{"tool_input": {"command": "g\\u0068 pr merge"}}', "cwd-number": event("gh pr merge", 3), "cwd-null": event("gh pr merge", None),
+        "cwd-zero": event("gh pr merge", 0), "cwd-empty": event("gh pr merge", ""), "cwd-missing-folder": event("gh pr merge", str(top / "no")),
+        "cwd-ignored-without-a-merge": event("gh pr view", 3),
+    }
+    return out + [gate(name, stdin) for name, stdin in unread.items()]
+
+
+# `evidence.sh` 의 passed() 만 떼어 돌린다. C 로케일이 Linux 와 Git Bash 의 tr, grep 이 하는 일이다.
+PASSED = r'''eval "$(sed -n '/^passed()/,/^}/p' "$0")"; passed "$1"'''
+REPORTS = [
+    "결함이 없다\n\n머지해도 된다\n", "머지해도 된다고 보기 어렵다\n고치고 머지\n", "결함이 둘 있다\n\n머지해도 된다고 보기 어렵다\n",
+    '결론: "머지해도 된다" 가 아니라 "고치고 머지" 다.\n', '"merge_ready": true 를 찾는다\n\n고치고 머지\n', '{"merge_ready": false, "why": "\\"merge_ready\\": true"}',
+    '{ "merge_ready": true 를 찾는다\n\n고치고 머지\n', "", "**머지해도 된다**\n\n", "머지해도 된다.", '{"merge_ready": true, "findings": []}', ' \n\t{"merge_ready": true}\n',
+    '{"merge_ready": 1}', '{"merge_ready": "true"}', '{"merge_ready": true} x', '{"merge_ready": false, "merge_ready": true}', "\ufeff머지해도 된다", "\ufeff{}",
+    "머지해도 된다\r\n\r\n", "머지해도\u00a0된다", "머지해도 된다\n\u3000\n", "\u00a0{\"merge_ready\": true}", "머지해도 된다\n\v\f\n", "머지해도 된다\n\0\n",
+    "\f{\"merge_ready\": true}", "고치고\r머지해도 된다", "머지 해도 . * 된다", "머지해도 된다!", "> 머지해도 된다",
+]
+
+
+def verdict_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
+    env = {**os.environ, "LC_ALL": "C"}
+    out = []
+    for n, text in enumerate([t.encode() for t in REPORTS] + [b"\xff\n\xeb\xa8\xb8\n", "머지해도 된다\n".encode() + b"\xff\n", b"\xff\n" + "머지해도 된다\n".encode()]):
+        report = sandbox / f"report-{n}"
+        report.write_bytes(text)
+        commands = {"python": ["sh", "-c", PASSED, str(HARNESS / "Parity" / "evidence_python.sh"), str(report)], "rust": [sides.bcode, "review-verdict", str(report)]}
+        out.append(Scenario(f"cli:review-verdict:{n}", lambda side, commands=commands: outcome([execute(commands[side], HARNESS, env=env)], sandbox)))
     return out
 
 
@@ -777,7 +1055,9 @@ def main() -> int:
         if a.repos:
             scenarios = repo_scenarios(sides, a.repos, sandbox)
         else:
-            scenarios = fixture_scenarios(sides, sandbox) + hook_scenarios(sides, sandbox) + new_service_scenarios(sides, sandbox)
+            scenarios = fixture_scenarios(sides, sandbox) + hook_scenarios(sides, sandbox) + new_service_scenarios(sides, sandbox) + docs_scenarios(sides, sandbox)
+            scenarios += merge_scenarios(sides, sandbox) + verdict_scenarios(sides, sandbox)
+            scenarios += update_scenarios(sides, sandbox)
         names = Counter(s.name for s in scenarios)
         if any(n > 1 for n in names.values()):
             stop(f"이름이 겹치는 시나리오가 있다: {[n for n, c in names.items() if c > 1]}")

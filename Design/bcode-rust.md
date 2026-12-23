@@ -27,7 +27,7 @@ bcode 는 팀의 모든 서비스가 같은 클린 아키텍처를 쓰게 강제
 
 전자책 동기화 `Book/sync_book.py` 와 `docs_hooks.py` 는 레포 관리 도구이므로 Python 으로 남긴다. 사용자 장비에서 도는 코드가 아니다.
 
-0단계에서 한 일은 설계, crate 뼈대, 파서 시제품의 결함 수정과 재측정이다. 1단계의 구현은 끝났다. 세 컨텍스트와 `bcode check`, `bcode hook`, `bcode new-service`, `bcode version` 이 있다(11절). 2단계의 비교기(`Parity/diff_cli.py`)도 있고 fixture 와 훅 시나리오에서 통과한다. 팀 서비스 레포에서 하는 4층 비교와 예외의 사용자 승인이 남았다. 플러그인이 실제로 부르는 훅(`hooks/hooks.json`)과 서비스 CI 의 검사는 여전히 Python 판이다. 바꾸는 것은 3단계다.
+0단계에서 한 일은 설계, crate 뼈대, 파서 시제품의 결함 수정과 재측정이다. 1단계의 구현은 끝났다. 세 컨텍스트와 `bcode check`, `bcode hook`, `bcode new-service`, `bcode version` 이 있다(11절). 2단계의 비교기(`Parity/diff_cli.py`)도 있고 fixture 와 훅 시나리오에서 통과한다. 팀 서비스 레포에서 하는 4층 비교와 예외의 사용자 승인이 남았다. 플러그인이 부르는 훅(`hooks/hooks.json`)과 서비스 CI 의 검사는 3단계에서 실행 파일로 바꿨다.
 
 ## 2. 레포 폴더 배치
 
@@ -56,10 +56,13 @@ blueprint/
 │   │   └── infrastructure/    crate structure-infrastructure
 │   ├── guard/                 컨텍스트. 도구 호출 전 보호 판정(A09, A10). 같은 다섯 crate
 │   ├── scaffold/              컨텍스트. 새 서비스 레포 만들기. 같은 다섯 crate
+│   ├── docs/                  컨텍스트. 코드에서 문서를 만들고 커밋된 문서와 견준다. 같은 다섯 crate
+│   ├── update/                컨텍스트. 새 버전 알림. 같은 다섯 crate
 │   └── app/                   crate bcode. 실행 파일. 여러 컨텍스트를 잇는 조립
 │       ├── Cargo.toml
 │       ├── src/main.rs
 │       └── tests/             실행 파일을 띄워 종료 코드와 출력을 확인하는 통합 테스트
+├── libraries/                 서비스의 빌드에서 bin/bcode 를 부르는 Vite 플러그인과 build.rs 용 crate. 규칙이 없어 소스 루트 밖에 둔다
 ├── rules/rules.toml           규칙 원천. 스킬과 문서가 읽고, core-types 가 빌드 때 포함한다
 ├── tests/fixtures/            계약. Python 판과 Rust 판이 같은 expect.toml 을 읽는다
 ├── tests/*.py                 Python 판 테스트(4단계에서 대응하는 Rust 테스트가 생긴 뒤 지운다)
@@ -96,8 +99,10 @@ blueprint/
 | 자리 | 하는 일 | 지금의 코드 |
 |---|---|---|
 | `structure` | 파일 자리와 의존 방향 검사. 명령 `check`, 훅 `post-edit`, `post-bash`, `session-start`, `prompt` | `archcheck.py`, `post_edit.py`, `post_bash.py`, `session_start.py`, `prompt.py` |
-| `guard` | 도구 호출 전에 보호 파일(A10)과 생성 파일(A09)을 판정. 훅 `guard` | `guard.py` |
+| `guard` | 도구 호출 전에 보호 파일(A10)과 생성 파일(A09)을 판정하고 구조 설정(A13)은 사람에게 묻는다. 훅 `guard`, `merge-gate`(PR 병합을 사람에게 묻는다). 명령 `review-verdict`(리뷰 보고서의 판정) | `guard.py`, `merge_gate.py`, `evidence.sh` 의 `passed()` |
 | `scaffold` | 새 서비스 레포의 설정, 안내 문서, CI 파일을 만든다. 명령 `new-service` | `scripts/new_service.py` |
+| `docs` | 구조 문서와 API 문서를 만들고, 커밋된 문서가 코드와 같은지 본다. 명령 `docs` | `scripts/docs.py` |
+| `update` | 새 버전 알림. 훅 `update-notice`(받아 둔 답만 읽는다), `update-refresh`(하루에 한 번 curl 로 묻는다). 플러그인 폴더는 실행 파일이 놓인 `bin/` 의 위다 | `update_notice.py` |
 | `core` | 규칙 번호와 문구, 위반, 언어, 컨텍스트 이름, 경로 조각, 패턴 일치. I/O 없음 | `Violation`, `load_rules`, `glob_match`, `format_violation` |
 | `core/platform` | 디스크 표기 경로, 심볼릭 링크 양 끝, `archcheck.toml` 찾기, 글 읽기 | `on_disk`, `on_disk_file`, `file_ends`, `disk_name`, `find_config` |
 | `app` | 실행 파일. 명령을 컨텍스트에 잇고, scaffold 의 포트를 structure 의 유스케이스에 잇는다 | `main()` 들 |
@@ -107,13 +112,14 @@ blueprint/
 - **`session-start` 훅을 structure 에 둔다.** 초안에는 자리가 없었다. 이 훅이 하는 일은 "이 레포는 구조 검사 대상이다"를 알리는 것이고 판단 기준이 `archcheck.toml` 의 존재다. 보호 판정(guard)의 일이 아니다. 훅이라는 전달 방식으로 컨텍스트를 나누지 않는다.
 - **`archcheck.toml` 을 읽는 코드가 두 군데다.** structure 는 설정 전체를 검증해 읽는다. guard 는 `generated` 키 하나만, 나머지가 틀려도 읽는다(깨진 설정에서도 생성 파일을 막아야 하고, 깨진 설정 파일 자신은 고칠 수 있어야 한다). 요구가 다르므로 guard 의 outbound 에 `generated` 만 읽는 작은 읽기를 따로 둔다. 지금 `guard.py` 가 `tomllib` 을 직접 부르는 것과 같다. 컨텍스트끼리 import 하지 않는다(A04).
 - **scaffold 는 structure 를 포트로만 안다.** `new_service.py` 는 `archcheck` 를 import 해 "만들 설정이 규칙에 맞는가"와 "만든 뒤 검사가 통과하는가"를 확인한다. Rust 판에서는 scaffold 의 application 에 포트 둘을 두고, `app` 이 structure 의 유스케이스로 구현해 꽂는다. A04 의 고치는 법이 정한 방식이다.
+- **docs 도 structure 를 포트로만 안다(2026-12-24).** 설정 읽기와 "이 파일이 소스인가"의 판정은 structure 에 있다. docs 의 application 에 `LayoutPort` 를 두고 `app` 이 잇는다.
 - **Kotlin, Swift 읽기도 outbound 에 둔다.** 초안은 outbound 의 예로 파서 crate 를 쓰는 언어만 들었다. 줄 기반 판정은 정규식 crate 가 필요하고 domain 은 외부 crate 를 쓸 수 없다(A08). 다섯 언어의 "글에서 import 를 뽑는 일"을 모두 outbound 에 두고, "그 import 가 어느 자리를 가리키는가"는 domain 에 둔다. 파서가 문법을 알고 domain 이 뜻을 안다.
 - **경로 타입을 둘로 가른다.** 디스크를 만져야 만들 수 있는 타입(`DiskDir` 등)은 `core/platform` 에, 글자만으로 되는 타입(`Segments`, `ReportPath`)은 `core` 에 둔다. domain 은 `core/platform` 을 쓸 수 없으므로(A03) domain 의 함수는 디스크 표기 경로 타입을 받거나 돌려줄 수 없다. 이것이 강제되는 범위는 거기까지다. 3.2절에 강제되는 것과 되지 않는 것을 갈라 적었다.
 - **규칙 표를 core 에 둔다.** 세 컨텍스트가 모두 위반 문구를 낸다. `rules/rules.toml` 을 `core-types` 의 `build.rs` 가 읽어 `RuleId` 마다 문구를 돌려주는 `match` 를 생성한다. 규칙에 문구가 빠지면 컴파일이 안 된다. `domain_allowed` 와 `protected.paths` 도 같은 파일에 있으므로 같은 생성 결과의 상수로 내놓는다(`Lang::domain_allowed()`, `PROTECTED_PATHS`). 다섯 언어 가운데 하나라도 허용 목록이 빠지면 빌드가 실패한다.
 
 ### 3.2 crate 목록과 의존
 
-내부 의존은 뼈대에 이미 적었고 Python 검사기가 통과시킨다(3.4절). 외부 의존은 구현하며 실제로 쓰는 것만 적었다. 18개 crate 가 전부 구현됐다.
+내부 의존은 뼈대에 이미 적었고 Python 검사기가 통과시킨다(3.4절). 외부 의존은 구현하며 실제로 쓰는 것만 적었다. 28개 crate 가 전부 구현됐다.
 
 | crate | 자리 | 내부 의존 | 외부 의존 |
 |---|---|---|---|
@@ -122,19 +128,29 @@ blueprint/
 | `structure-domain` | `crates/structure/domain` | core-types | 없음 (구현됨) |
 | `structure-application` | `crates/structure/application` | core-types, core-platform, structure-domain | `thiserror` (구현됨) |
 | `structure-inbound` | `crates/structure/adapter/inbound` | core-types, core-platform, structure-domain, structure-application | `lexopt`, `serde_json`(훅 이벤트) |
-| `structure-outbound` | `crates/structure/adapter/outbound` | 같음 | `ruff_python_parser`, `ruff_python_ast`, `ruff_text_size`, `toml`, `regex`, `serde_json` (구현됨). 파서 셋은 `=` 로 버전을 고정했다. TypeScript 는 crate 가 아니라 `node` 와 `typescript` 패키지로 읽는다(7.3절). oxc crate 여덟 개는 2026-12-22 에 뺐다 |
+| `structure-outbound` | `crates/structure/adapter/outbound` | 같음 | `ruff_python_parser`, `ruff_python_ast`, `ruff_text_size`, `toml`, `regex`, `serde`, `serde_json` (구현됨). 파서 셋은 `=` 로 버전을 고정했다. TypeScript 는 crate 가 아니라 `node` 와 `typescript` 패키지로 읽는다(7.3절). oxc crate 여덟 개는 2026-12-22 에 뺐다 |
 | `structure-infrastructure` | `crates/structure/infrastructure` | 위 넷과 inbound, outbound | 없음 (구현됨) |
 | `guard-domain` | `crates/guard/domain` | core-types | 없음 |
 | `guard-application` | `crates/guard/application` | core-types, core-platform, guard-domain | 없음 |
 | `guard-inbound` | `crates/guard/adapter/inbound` | core-types, core-platform, guard-domain, guard-application | `serde_json` |
-| `guard-outbound` | `crates/guard/adapter/outbound` | 같음 | `toml` |
+| `guard-outbound` | `crates/guard/adapter/outbound` | 같음 | `toml`, `regex`(Python 의 `\w` 판정), `serde_json`(리뷰 보고서) |
 | `guard-infrastructure` | `crates/guard/infrastructure` | 위 넷과 inbound, outbound | 없음 |
 | `scaffold-domain` | `crates/scaffold/domain` | core-types | 없음 |
 | `scaffold-application` | `crates/scaffold/application` | core-types, core-platform, scaffold-domain | `thiserror` |
 | `scaffold-inbound` | `crates/scaffold/adapter/inbound` | core-types, core-platform, scaffold-domain, scaffold-application | `lexopt` |
 | `scaffold-outbound` | `crates/scaffold/adapter/outbound` | 같음 | `serde_json`(`preserve_order`. 템플릿의 키 순서를 지킨다). 25차 리뷰 뒤 `libc`, `same-file`, `winapi-util` 은 쓰지 않는다(부록 Y 1번) |
 | `scaffold-infrastructure` | `crates/scaffold/infrastructure` | 위 넷과 inbound, outbound | 없음 |
-| `bcode` | `crates/app` | core-types, core-platform, structure-application, structure-infrastructure, guard-infrastructure, scaffold-application, scaffold-infrastructure | 없음 |
+| `docs-domain` | `crates/docs/domain` | core-types | 없음 |
+| `docs-application` | `crates/docs/application` | core-types, core-platform, docs-domain | `thiserror` |
+| `docs-inbound` | `crates/docs/adapter/inbound` | core-platform, docs-application | 없음 |
+| `docs-outbound` | `crates/docs/adapter/outbound` | core-platform, docs-domain, docs-application | `serde_json`(`preserve_order`, `arbitrary_precision`. 명세의 키 순서와 큰 정수를 지킨다), `regex`(유니코드 분류) |
+| `docs-infrastructure` | `crates/docs/infrastructure` | core-platform, docs-application, docs-inbound, docs-outbound | 없음 |
+| `update-domain` | `crates/update/domain` | 없음 | 없음 |
+| `update-application` | `crates/update/application` | update-domain | 없음 |
+| `update-inbound` | `crates/update/adapter/inbound` | update-domain, update-application | 없음 |
+| `update-outbound` | `crates/update/adapter/outbound` | 같음 | `serde_json`(플러그인 manifest 와 받은 답) |
+| `update-infrastructure` | `crates/update/infrastructure` | update-application, inbound, outbound | 없음 |
+| `bcode` | `crates/app` | core-types, core-platform, structure-application, structure-infrastructure, guard-infrastructure, scaffold-application, scaffold-infrastructure, docs-application, docs-infrastructure, update-infrastructure | 없음 |
 
 crate 이름은 방법론 9.1절의 `<컨텍스트>-<계층>` 을 따른다. core 의 crate 이름은 Rust 표준 라이브러리 `core` 와 겹치지 않게 `core-types` 로 했다(Swift 의 `CoreTypes`, `CorePlatform` 과 같은 이름이다).
 
@@ -149,27 +165,43 @@ crate 이름은 방법론 9.1절의 `<컨텍스트>-<계층>` 을 따른다. cor
 | domain 이 I/O 를 하지 않는다(`std::fs`, `std::net`, `std::process`, `std::env`) | **강제되지 않는다** | 표준 라이브러리는 어느 crate 에서나 쓸 수 있고 검사기는 `.rs` 의 본문을 읽지 않는다. `unsafe_code = "forbid"` 도 이것을 막지 않는다. 리뷰 규칙이다 |
 | outbound 가 application 에서 포트만 쓴다(A06) | 강제되지 않는다 | crate 의존에는 기호 이름이 없다. 포트를 `structure_application::port` 모듈 하나에 모으고 outbound 는 그 모듈만 `use` 하는 것을 리뷰 규칙으로 둔다 |
 
-bcode 의 세 domain crate 는 지금 `core-types` 에만 의존하고 표준 라이브러리의 I/O 를 부르지 않는다(실측. `grep -rn "std::fs\|std::env\|std::net\|std::process" crates/structure/domain` 이 0건이다). 이것은 지금의 상태이지 도구가 지키는 불변식이 아니다. 도구로 지키려면 domain crate 폴더에 `clippy.toml` 을 따로 두어 `disallowed-methods`, `disallowed-types` 로 I/O 모듈을 막는 방법이 있다. 열린 결정이다(12절).
+bcode 의 다섯 domain crate 는 지금 `core-types` 말고는 의존이 없고 표준 라이브러리의 I/O 를 부르지 않는다(실측. `grep -rn "std::fs\|std::env\|std::net\|std::process" crates/*/domain/src` 가 0건이다). 이것은 지금의 상태이지 도구가 지키는 불변식이 아니다. 도구로 지키려면 domain crate 폴더에 `clippy.toml` 을 따로 두어 `disallowed-methods`, `disallowed-types` 로 I/O 모듈을 막는 방법이 있다. 열린 결정이다(12절).
 
-crate 는 18개다. 866줄짜리 검사기에 비해 많다. 초판은 이 이유로 crate 하나를 권했다. 사용자가 "플러그인도 같은 구조로 맞춘다"로 정했으므로 그 비용을 받아들인다. 얻는 것은 bcode 가 자기 규칙의 첫 사용자가 되어, Rust 서비스가 겪을 불편을 먼저 겪는다는 점이다.
+crate 는 28개다. 866줄짜리 검사기에 비해 많다. 초판은 이 이유로 crate 하나를 권했다. 사용자가 "플러그인도 같은 구조로 맞춘다"로 정했으므로 그 비용을 받아들인다. 얻는 것은 bcode 가 자기 규칙의 첫 사용자가 되어, Rust 서비스가 겪을 불편을 먼저 겪는다는 점이다.
 
 ### 3.3 명령
 
 ```text
 bcode check [--config PATH] [FILE...]         종료 코드 0, 1, 3. 지금의 archcheck.py 와 같다
-bcode hook session-start|prompt|guard|post-edit|post-bash     stdin 으로 훅 이벤트 JSON. 종료 코드 0, 2(prompt 는 0, 1)
+bcode hook session-start|prompt|guard|post-edit|post-bash     stdin 으로 훅 이벤트 JSON
+bcode hook merge-gate                         stdin 으로 훅 이벤트 JSON. 물을 때만 stdout 에 JSON 을 쓴다
+bcode hook update-notice|update-refresh       새 버전 알림. 이벤트를 읽지 않는다
+bcode review-verdict FILE                     통과한 리뷰 보고서면 0, 아니면 1, 쓰는 법이 틀리면 2
 bcode new-service DIR --name ... --lang ...   지금의 new_service.py 와 같은 인자
+bcode docs write|check                        종료 코드 0, 1, 2, 3. 지금의 docs.py 와 같다. 켜지 않은 레포의 check 는 0
 bcode version [--json]                        버전, 빌드한 커밋, rules.toml 의 sha256, 대상
 ```
 
-`app` 은 첫 낱말로 컨텍스트를 고르고 stdin 과 나머지 인자를 그 컨텍스트의 조립(infrastructure)에 넘긴다. 네 명령이 다 있다. 모르는 낱말에는 쓰는 법을 쓰고 2 로 끝난다. 훅의 종료 코드는 0 과 2 뿐이다. 읽지 못한 훅 이벤트, 풀지 못한 경로, 만들지 못한 스레드도 문장을 쓰고 2 로 끝난다(Python 판은 추적 출력과 1 이었다). guard 는 그때 막고, 나머지 훅은 "검사하지 못했다"를 Claude 에게 보인다. `new-service` 는 `--org` 를 주지 않으면 `ghingtae`, `--harness-ref` 를 주지 않으면 `templates/arch.yml` 에 적힌 값을 쓴다(Python 판은 `--org` 가 필수였다). inbound 는 글자를 유스케이스 입력으로 옮기고, 결과를 stdout, stderr, 종료 코드로 옮긴다. 환경 변수로 동작을 바꾸는 길은 두지 않는다(8.5절).
+`app` 은 첫 낱말로 컨텍스트를 고르고 stdin 과 나머지 인자를 그 컨텍스트의 조립(infrastructure)에 넘긴다. 여섯 명령이 다 있다. 모르는 낱말과 모르는 훅 이름에는 쓰는 법을 쓰고 2 로 끝난다.
+
+훅의 종료 코드는 다음과 같다.
+
+| 훅 | 종료 코드 | 돌리지 못했을 때(읽지 못한 이벤트 등) |
+|---|---|---|
+| `guard` | 0, 2 | 문장을 쓰고 2 로 끝나 도구 호출을 막는다 |
+| `session-start`, `post-edit`, `post-bash` | 0, 2 | "검사하지 못했다"를 Claude 에게 보이고 2 로 끝난다(Python 판은 추적 출력과 1 이었다) |
+| `prompt` | 0, 1 | 1 로 끝난다. 이 이벤트에서 2 로 끝나면 사용자의 메시지가 지워진다 |
+| `merge-gate` | 0 | `gh` 라는 글자가 있는 이벤트를 읽지 못하면 묻는다 |
+| `update-notice`, `update-refresh` | 0 | 세션을 막지 않는다 |
+
+`new-service` 는 `--org` 를 주지 않으면 `ghingtae`, `--harness-ref` 를 주지 않으면 `templates/arch.yml` 에 적힌 값을 쓴다(Python 판은 `--org` 가 필수였다). inbound 는 글자를 유스케이스 입력으로 옮기고, 결과를 stdout, stderr, 종료 코드로 옮긴다. 읽는 환경 변수는 8.5절에 있다.
 
 ### 3.4 bcode 가 bcode 를 검사한다
 
 레포 최상위에 `archcheck.toml` 을 두었다.
 
 ```toml
-contexts = ["structure", "guard", "scaffold"]
+contexts = ["structure", "guard", "scaffold", "docs", "update"]
 
 [[root]]
 path = "crates"
@@ -192,7 +224,7 @@ Python 검사기와 Rust 판이 둘 다 이 설정으로 레포를 검사한다.
 | `crates/structure/services/x.rs` | A01 |
 | `crates/hook/domain/src/lib.rs` (선언하지 않은 컨텍스트) | A02 |
 
-CI(`.github/workflows/test.yml`)에 자기 검사 단계를 더했다. 3단계부터는 같은 커밋에서 빌드한 `bcode check` 가 이 일을 한다. Rust 루트의 검사는 `Cargo.toml` 의 의존과 파일 자리를 본다. `.rs` 파일의 `use` 문은 읽지 않는다. 그 부분은 컴파일러가 맡는다.
+푸시 전 검사(`.githooks/commands.sh`)가 자기 검사를 한다. 3단계부터는 같은 커밋에서 빌드한 `bcode check` 가 이 일을 한다. Rust 루트의 검사는 `Cargo.toml` 의 의존과 파일 자리를 본다. `.rs` 파일의 `use` 문은 읽지 않는다. 그 부분은 컴파일러가 맡는다.
 
 ## 4. 핵심 타입
 
@@ -498,6 +530,16 @@ guard 가 Python 판과 일부러 다른 점은 넷이다. 넷 다 더 많이 �
 
 훅 이벤트는 JSON 객체여야 한다(4차 리뷰 6번). 최상위가 `null` 이나 배열이거나 `tool_input` 이 객체가 아니면 판정하지 못한 것이고, guard 는 막는다. 구조 검사 훅도 같은 입력을 "검사하지 못했다"로 알린다(2).
 
+**`merge-gate` 의 알려진 한계.** 이 훅은 무심코 한 병합을 잡는 것이고 작정하고 피하는 것을 막는 장치가 아니다. 다음 명령은 두 판 모두 묻지 않는다(실측. 2026-12-24).
+
+- 빈 따옴표로 끊은 낱말(`g""h pr merge 1`, `gh p""r merge 1`)
+- 변수로 만든 명령(`G=gh; $G pr merge 1`)
+- 대문자 `GH`
+- `fish -c` 와 `pwsh -c` 에 넘긴 글
+- `curl` 로 부른 GitHub API
+
+최종 관문은 GitHub 의 브랜치 보호다.
+
 scaffold 가 만드는 글(설정, `CLAUDE.md`, 워크플로, 권한 파일)은 Python 판이 만들던 것과 바이트까지 같다(실측. `diff_cli.py` 의 `new-service` 시나리오 14개가 만든 파일의 sha256 을 견준다). 문구도 같게 두었다(`new_service:` 접두사, "이 스크립트를", `CLAUDE.md` 의 `python3 <blueprint>/archcheck/archcheck.py`). 3단계에서 스킬과 함께 바꾼다.
 
 scaffold 가 파일을 다루는 방식은 Python 판과 세 곳에서 다르다(4차 리뷰 9~12번). 만들 자리에 이미 있는 것은 일반 파일일 때만 읽는다. FIFO 나 장치를 읽으면 끝나지 않을 수 있다(Python 판도 일반 파일만 읽었고, 앞 판의 Rust 가 이것을 놓쳤다). 링크가 가리키는 파일을 읽지 못하면 "내용이 다르다"가 아니라 읽기 실패로 알린다. **만들 폴더 아래의 중간 폴더가 심볼릭 링크면 만들지 않는다.** `.github` 나 소스 루트가 레포 밖을 가리키는 링크면 Python 판은 그 밖에 파일을 만들었다. 만들 폴더 자체는 사용자가 준 경로라 링크여도 따라간다. 25차 리뷰 뒤에는 되돌리지 않는다. 만든 것은 다시 지우지 않는다(부록 Y 1번, 12절). 27차 리뷰 뒤에는 임시 폴더를 거치지 않고 만들 자리에 바로 만든다(부록 AA 3, 4, 7번). 없는 폴더는 위에서부터 `create_dir` 로, 파일은 `create_new` 로 만든다. 만들기 전에 알 수 있는 실패(거칠 자리에 파일이나 링크가 있다, 만들 자리에 무엇이 있다)는 먼저 모두 살펴 아무것도 만들지 않고 알린다. 링크를 따라가지 않는 것은 Python 판과 다른 동작이고 사용자가 승인하지 않았다(열린 결정 16).
@@ -695,7 +737,7 @@ ruff 가 표준 라이브러리에서 다르게 본 파일 하나는 `test_lazy_
 - 인자의 따옴표. 스크립트에는 큰따옴표와 줄바꿈이 있다. Rust 표준 라이브러리의 `Command` 는 인자를 MSVC 런타임의 규칙으로 감싼다. Python 의 `subprocess` 도 같은 규칙이다(문서 지식).
 - `node` 찾기. `Command::new("node")` 는 Windows 에서 `.exe` 를 붙여 실행 파일의 폴더, 시스템 폴더, PATH 순으로 찾는다. `node.cmd` 같은 셸 래퍼만 있는 설치는 찾지 못한다. Python 판의 `subprocess.run(["node", ...])` 도 같다.
 - 출력의 인코딩. 두 판 모두 node 의 stdout 을 UTF-8 로 읽고, 읽지 못하면 꼴 오류다. stderr 는 두 판 모두 읽지 못한 바이트를 U+FFFD 로 바꿔 읽는다.
-- 확인은 CI 가 한다. `test.yml` 의 rust 작업이 windows-latest 에서 node 와 `npm ci` 를 준비하고 node 를 부르는 테스트(`crates/app/tests/check.rs`, `hooks.rs`, `structure-infrastructure` 의 fixture 계약)를 돌린다. 이 브랜치의 CI 는 아직 돌지 않았다.
+- Windows 에서는 확인하지 않는다. 2026-12-24 에 사용자가 GitHub 의 테스트를 모두 없애고 로컬(macOS)에서만 하기로 정했다. 그 전까지는 windows-latest 에서 node 를 부르는 테스트(`crates/app/tests/check.rs`, `hooks.rs`, `structure-infrastructure` 의 fixture 계약)를 포함한 `cargo test` 가 통과했다.
 
 **실측(macOS, Node 24.6.0, typescript 6.0.3, 릴리스 빌드).** 세 말뭉치를 TypeScript 루트의 `ordering/domain` 아래에 두고 두 판의 `check` 를 돌렸다. 외부 의존이 전부 A08 이 되므로 읽은 의존이 출력에 드러난다.
 
@@ -865,8 +907,21 @@ bin/
 for uname in /usr/bin/uname /bin/uname; do
   [ -x "$uname" ] && break
 done
-bin="$0-$("$uname" -s)-$("$uname" -m)"
-[ -x "$bin" ] || { echo "bcode: 이 장비용 실행 파일이 없다: ${bin##*/}" >&2; exit 2; }
+case "$0" in
+  */*) here="$0" ;;
+  *) here="./$0" ;;
+esac
+system="$("$uname" -s)"
+case "$system" in
+  # Git Bash. 장비는 옆의 선택기가 고른다.
+  MINGW* | MSYS* | CYGWIN*) bin="$here.exe" ;;
+  *) bin="$here-$system-$("$uname" -m)" ;;
+esac
+if [ ! -x "$bin" ]; then
+  echo "bcode: 이 장비용 실행 파일이 없다: ${bin##*/}" >&2
+  [ "${1:-} ${2:-}" = "hook guard" ] && exit 2
+  exit 1
+fi
 exec "$bin" "$@"
 ```
 
@@ -874,7 +929,7 @@ exec "$bin" "$@"
 - **스크립트는 PATH 에서 아무것도 찾지 않는다(2차 리뷰 5번).** 앞 판은 `uname` 을 이름만으로 네 번 불렀다. 훅이 물려받은 PATH 의 앞쪽에 다른 `uname` 이 있으면 guard 가 시작되기도 전에 그것이 실행되고, PATH 가 비어 있으면 지원 장비에서도 실행 파일을 고르지 못한다. 8.5절의 "PATH 에서 찾는 길을 두지 않는다"와 맞지 않았다. `uname` 을 절대 경로 둘 가운데 있는 것으로 부르고, 나머지는 셸의 내장 명령(`[`, `echo`, `exec`)만 쓴다. 이 스크립트를 macOS 에서 돌려 보았다(실측). `env -i PATH=/nonexistent` 에서 `check` 가 0 으로 끝나고, 가짜 `uname` 만 든 폴더를 PATH 로 줘도 가짜가 실행되지 않으며, 맞는 실행 파일이 없으면 2 로 끝난다. Linux 에서 `uname` 이 두 경로 가운데 하나에 있는지는 확인하지 않았다(추정. Debian, Ubuntu 는 `/usr/bin/uname`, Alpine 은 `/bin/uname` 이다). 둘 다 없으면 실행 파일을 찾지 못해 2 로 끝난다.
 - 스크립트의 원본은 소스에 `launcher/bcode.sh` 로 커밋한다(3단계). CI 가 만들어 내는 파일이 아니라 리뷰한 파일을 그대로 복사한다. 배포 검증이 이 파일을 대조한다(8.4절).
 - Windows 에서는 같은 경로가 `bin/bcode.exe` 로 풀려야 한다. **이 부분이 미확인이다.** Node 의 프로세스 실행(libuv)은 확장자 없는 이름에 `.com`, `.exe` 를 붙여 찾고 글자 그대로의 이름은 시도하지 않는다고 기억한다(추정. 확인하지 않았다). Claude Code 가 그 방식으로 실행하는지도 모른다.
-- **`bcode.exe` 는 선택기다(2차 리뷰 8번).** exec form 은 파일 하나를 가리키므로 Windows 에서도 "장비를 보고 고르는 일"을 누군가 해야 하는데 셸이 없다. 32비트 x86 으로 빌드한 작은 실행 파일이 그 일을 한다. `IsWow64Process2` 로 장비의 실제 아키텍처를 알아내 옆의 `bcode-Windows-x64.exe` 나 `bcode-Windows-arm64.exe` 를 같은 인자와 표준 입출력으로 실행하고 그 종료 코드로 끝난다. 실행하지 못하면 이유를 쓰고 2 로 끝난다. 이 선택기는 `crates/` 밖의 별도 crate 로 둔다(구조 검사 대상이 아니다. 업무 판단이 없는 배포 도구다). 대안은 `bcode.exe` 자체를 32비트 x86 으로 빌드하는 것이다. 파일이 하나로 줄지만 32비트 주소 공간에서는 1 GiB 스택(7.5절)을 예약하지 못할 수 있다. 어느 쪽으로 할지는 사람이 정할 일이라 열린 결정으로 올렸다(12절). 이 문서는 선택기를 기본값으로 적는다. 선택기도 대안도 빌드해 보지 않았다.
+- **`bcode.exe` 는 선택기다(2차 리뷰 8번).** exec form 은 파일 하나를 가리키므로 Windows 에서도 "장비를 보고 고르는 일"을 누군가 해야 하는데 셸이 없다. 32비트 x86 으로 빌드한 작은 실행 파일이 그 일을 한다. Windows 가 32비트 프로세스에 주는 환경 변수 `PROCESSOR_ARCHITEW6432` 로 장비의 실제 아키텍처를 알아내 옆의 `bcode-Windows-x64.exe` 나 `bcode-Windows-arm64.exe` 를 같은 인자와 표준 입출력으로 실행하고 그 종료 코드로 끝난다. 실행하지 못하면 이유를 쓰고 2 로 끝난다. 이 선택기는 `crates/` 밖의 별도 crate 로 둔다(구조 검사 대상이 아니다. 업무 판단이 없는 배포 도구다). 대안은 `bcode.exe` 자체를 32비트 x86 으로 빌드하는 것이다. 파일이 하나로 줄지만 32비트 주소 공간에서는 1 GiB 스택(7.5절)을 예약하지 못할 수 있다. 어느 쪽으로 할지는 사람이 정할 일이라 열린 결정으로 올렸다(12절). 이 문서는 선택기를 기본값으로 적는다. 선택기도 대안도 빌드해 보지 않았다.
 
 미확인이므로 두 경우를 다 정해 둔다.
 
@@ -889,7 +944,7 @@ Windows 에서 더 할 일이다.
 
 - 훅의 matcher 에 `PowerShell` 을 더한다. Git Bash 가 없으면 셸 명령이 PowerShell 도구로 가므로, 지금의 `Bash` matcher 만으로는 guard 와 post-bash 가 돌지 않는다.
 - guard 의 명령 낱말 가르기(`shlex.split`)를 PowerShell 문법에서도 보호 경로가 드러나게 한다. 백슬래시 경로를 `/` 로 바꿔 패턴과 맞춘다.
-- 경로. 드라이브 문자, `\\?\` 접두사, 대소문자를 구분하지 않는 볼륨, 심볼릭 링크 대신 쓰이는 정션. `core-platform` 의 테스트를 Windows 러너에서 돌린다.
+- 경로. 드라이브 문자, `\\?\` 접두사, 대소문자를 구분하지 않는 볼륨, 심볼릭 링크 대신 쓰이는 정션. Windows 에서는 테스트하지 않는다(2026-12-24 부터).
 - post-bash 는 `git` 이 없을 수 있다. 그때는 계약대로 레포 전체를 검사한다.
 
 ### 8.4 바이너리와 리뷰한 소스의 대응
@@ -902,8 +957,8 @@ Windows 에서 더 할 일이다.
 2. `release.yml` 이 그 태그의 커밋에서만 돈다. 일곱 대상(8.2절)을 `cargo build --release --locked` 로 빌드한다. 도구 버전은 `rust-toolchain.toml` 로 고정한다.
 3. 바이너리는 빌드한 커밋의 해시와 `rules/rules.toml` 의 sha256 을 안에 담는다(`bcode version --json`). 규칙 표는 같은 빌드에서 `build.rs` 가 생성하므로 규칙과 바이너리는 한 커밋에서 나온다.
 4. `bin/` 에 들어가는 **모든 파일**에 GitHub 의 빌드 출처 증명을 만든다(`actions/attest-build-provenance`). 바이너리 일곱과 선택 스크립트 `bin/bcode` 다. 증명은 산출물의 해시를 저장소, 워크플로, 커밋에 묶는다.
-5. CI 가 배포 트리를 러너 안에서 부모 없는 커밋으로 만들고 배포 태그 `v0.3.0` 을 붙인다. 이때는 아직 올리지 않는다. 배포 트리는 소스 태그의 플러그인 파일에 `bin/` 을 더하고, `.claude-plugin/marketplace.json` 의 플러그인 `source` 를 `"./"` 로 적은 것이다(아래 "기본 설치 명령"). `SHA256SUMS` 는 배포 트리에 넣지 않는다. 러너의 임시 폴더에 만들어 Release 에만 올린다. 트리에 넣으면 `bin/` 밖에 소스 태그에 없는 파일이 생겨 6번의 넷째 확인과 맞지 않는다(4차 리뷰 17번).
-6. `scripts/verify_release.sh` 가 대응을 확인한다. **공개하기 전에 돌린다(4차 리뷰 18번).** `release.yml` 은 `verify_release.sh --local v0.3.0` 으로 러너 안의 커밋과 `bin/` 을 먼저 대조하고, 통과한 뒤에만 배포 태그를 밀고 Release 를 만든다. 그다음 `verify_release.sh v0.3.0` 으로 공개된 것을 한 번 더 본다. 뒤의 명령은 누구든 다시 돌릴 수 있다. 앞 판은 태그와 Release 를 올린 뒤에 검증했다. 검증이 실패해도 사용자는 이미 받을 수 있었고, 같은 버전의 재시도는 이미 있는 태그와 부딪혔다. 이미 낸 버전의 소스 태그를 다시 밀면 `preflight` 가 빌드 전에 멈춘다. 확인하는 것은 다섯이다.
+5. CI 가 배포 트리를 러너 안에서 지금의 `stable` 을 잇는 커밋으로 만들고 배포 태그 `v0.3.0` 을 붙인다. 이때는 아직 올리지 않는다. 배포 트리는 소스 태그의 플러그인 파일에 `bin/` 을 더하고, `.claude-plugin/marketplace.json` 의 플러그인 `source` 를 `"./"` 로 적은 것이다(아래 "기본 설치 명령"). `SHA256SUMS` 는 배포 트리에 넣지 않는다. 러너의 임시 폴더에 만들어 Release 에만 올린다. 트리에 넣으면 `bin/` 밖에 소스 태그에 없는 파일이 생겨 6번의 넷째 확인과 맞지 않는다(4차 리뷰 17번).
+6. `scripts/verify_release.sh` 가 대응을 확인한다. **공개하기 전에 돌린다(4차 리뷰 18번).** `release.yml` 은 `verify_release.sh --local v0.3.0` 으로 러너 안의 커밋과 `bin/` 을 먼저 대조하고, 통과한 뒤에만 배포 태그를 밀고 Release 를 만든다. 그다음 `verify_release.sh v0.3.0` 으로 공개된 것을 한 번 더 본다. 뒤의 명령은 누구든 다시 돌릴 수 있다. 앞 판은 태그와 Release 를 올린 뒤에 검증했다. 검증이 실패해도 사용자는 이미 받을 수 있었고, 같은 버전의 재시도는 이미 있는 태그와 부딪혔다. 이미 낸 버전의 소스 태그를 다시 밀면 `preflight` 가 빌드 전에 멈춘다. 확인하는 것은 아래 다섯이고, 공개된 것을 볼 때는 Release 의 파일이 태그의 `bin/` 과 같은지도 본다. 받은 실행 파일은 출처 증명을 확인한 뒤에만 실행한다.
    - `bin/` 의 파일 목록이 정확히 여덟 개(위 그림)다. 더 있거나 덜 있으면 실패다.
    - `bin/` 의 파일마다 `gh attestation verify` 로 증명의 커밋이 `src-v0.3.0` 인지 본다. 선택 스크립트도 포함한다.
    - **`bin/bcode` 가 소스 태그의 `launcher/bcode.sh` 와 바이트까지 같다(2차 리뷰 6번).** 앞 판은 바이너리의 증명만 보고 소스 대조에서 `bin/` 을 통째로 뺐다. 그러면 바이너리 다섯을 그대로 두고 선택 스크립트만 바꿔도 검증이 통과한다. 훅과 서비스 CI 가 맨 먼저 실행하는 것이 이 스크립트다. 리뷰한 원본과 직접 대조한다.
@@ -913,7 +968,7 @@ Windows 에서 더 할 일이다.
 **기본 설치 명령이 바이너리 있는 트리를 가리키게 한다(2차 리뷰 7번).** 지금 설치 문서의 기본 명령 `/plugin install bcode --marketplace ghingtae/tool-rust-blueprint-bcode` 에는 ref 가 없다. ref 가 없으면 기본 브랜치의 `marketplace.json` 을 읽고, 거기 적힌 `source: "./"` 는 그 브랜치의 트리다(문서 확인). 소스 브랜치에는 `bin/` 이 없으므로, 3단계에서 훅을 실행 파일로 바꾼 뒤에는 이 명령으로 설치한 플러그인의 guard 가 실행 파일을 찾지 못하고 모든 도구 호출을 막는다. 고치는 방법은 기본 브랜치의 마켓플레이스가 배포 태그를 가리키게 하는 것이다.
 
 - main 의 `.claude-plugin/marketplace.json` 은 플러그인 `source` 를 `{"source": "github", "repo": "ghingtae/tool-rust-blueprint-bcode", "ref": "v0.3.0", "sha": "<배포 커밋>"}` 로 적는다. ref 없이 마켓플레이스를 더한 사용자도 배포 트리를 받는다. `sha` 를 함께 적으면 Claude Code 가 맞지 않는 내려받기를 거절한다(문서 확인).
-- 이 두 값(ref, sha)은 배포가 끝나야 정해진다. `release.yml` 이 검증을 통과한 뒤 두 줄을 바꾸는 PR 을 연다. 사람이 `verify_release.sh` 를 다시 돌려 sha 를 대조하고 병합한다. 그 PR 이 병합되기 전까지 기본 설치는 직전 배포판을 준다. 깨진 상태를 주지 않는다.
+- 이 두 값(ref, sha)은 배포가 끝나야 정해진다. 검증을 통과한 뒤 두 줄을 바꾸는 PR 을 사람이 연다. 그때 `verify_release.sh` 를 다시 돌려 sha 를 대조하고 병합한다. 그 PR 이 병합되기 전까지 기본 설치는 직전 배포판을 준다. 깨진 상태를 주지 않는다.
 - 배포 트리 안의 `marketplace.json` 은 `source: "./"` 다. `ghingtae/tool-rust-blueprint-bcode@v0.3.0` 처럼 태그로 마켓플레이스를 더한 사용자와 서비스 CI 는 그 트리 자신을 받는다. 소스 태그의 파일과 이 한 값이 다르고, 검증이 그 차이를 확인한다.
 - 첫 전환(0.2.x 에서 0.3.0)에서는 main 의 `source` 가 `"./"` 인 채로 훅을 실행 파일로 바꾸는 커밋이 들어가면 안 된다. 3단계의 순서를 "마켓플레이스가 `v0.2.x` 태그를 가리키게 먼저 바꾼다 → 훅을 바꾼다 → 배포한다 → 마켓플레이스를 `v0.3.0` 으로 올린다"로 정한다(11절).
 
@@ -921,9 +976,9 @@ Windows 에서 더 할 일이다.
 
 사용자와 서비스 CI 가 쓰는 태그는 지금처럼 `v0.3.0` 이다. main 에 CI 가 커밋을 직접 넣는 일은 없다(PR 을 연다). 소스 브랜치에는 바이너리가 들어가지 않으므로 리뷰는 소스 diff 만 본다.
 
-재현 가능한 빌드는 보조 수단으로 둔다. Linux 두 대상은 `release.yml` 이 별도 작업에서 한 번 더 빌드해 해시가 같은지 본다. macOS 와 Windows 는 서명과 링커 때문에 같은 해시가 나오는지 모른다(미확인). 주된 보증은 4번의 증명이다.
+재현 가능한 빌드는 확인하지 않는다. 보증은 4번의 증명이다.
 
-비용도 있다. 배포 태그마다 바이너리 일곱 개가 git 저장소에 쌓인다. 크기는 7.6절의 값에 `toml`, `regex`, 유니코드 표가 더해진 만큼이다(재지 않았다). 부모 없는 커밋이라 서로 기록을 공유하지 않는다. Claude Code 가 플러그인을 받을 때 다른 태그의 객체까지 받는지는 모른다(미확인). 저장소가 무거워지면 마켓플레이스의 `archive` 소스(sha256 을 고정한 zip)로 바꿀 수 있다. 이 선택은 열린 결정이다(12절).
+비용도 있다. 배포 태그마다 바이너리 일곱 개가 git 저장소에 쌓인다. 크기는 7.6절의 값에 `toml`, `regex`, 유니코드 표가 더해진 만큼이다(재지 않았다). 배포 커밋은 `stable` 을 이으므로 `stable` 을 통째로 받으면 앞 배포의 실행 파일도 함께 받는다. Claude Code 가 플러그인을 받을 때 다른 태그의 객체까지 받는지는 모른다(미확인). 저장소가 무거워지면 마켓플레이스의 `archive` 소스(sha256 을 고정한 zip)로 바꿀 수 있다. 이 선택은 열린 결정이다(12절).
 
 런처는 실행할 때 해시를 대조하지 않는다. 받는 일이 없으므로 대조할 대상이 없다. 설치된 트리를 믿는 근거는 `hooks.json` 을 믿는 근거와 같고, 그것은 사용자가 고정한 태그다. 태그를 옮길 수 없게 저장소 규칙으로 막고, 팀 설정 템플릿(`templates/settings.json`)의 마켓플레이스 항목에 커밋 해시를 함께 적는 것을 3단계에서 시험한다.
 
@@ -932,20 +987,31 @@ Windows 에서 더 할 일이다.
 초판의 `BCODE_BIN`(환경 변수로 다른 실행 파일을 쓰는 길)을 없앤다(지적 2). 프로젝트 설정의 `env` 로 이 변수를 저장소 안의 파일로 돌리면 해시 검증과 guard 가 함께 사라진다.
 
 - 훅 명령의 경로는 `${CLAUDE_PLUGIN_ROOT}` 치환으로만 정해진다. 환경 변수로 실행 파일을 바꾸는 길, PATH 에서 찾는 길을 두지 않는다. 지금의 훅은 PATH 의 `python3` 을 실행하므로 이 점은 지금보다 좁아진다.
-- `bcode` 는 동작을 바꾸는 환경 변수를 읽지 않는다. 읽는 것은 인자, stdin, 파일뿐이다.
+- 실행할 `bcode` 를 바꾸는 환경 변수는 없다. 코드가 직접 읽는 환경 변수는 다음이 전부다. 구조 검사와 `guard` 의 판정은 아무것도 읽지 않는다.
+
+  | 환경 변수 | 읽는 곳 | 쓰임 |
+  |---|---|---|
+  | `CLAUDE_PLUGIN_DATA` | `update-notice`, `update-refresh` | 받은 답을 두는 곳. 없으면 아무것도 하지 않는다 |
+  | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | 같음 | 알림 끄기 |
+  | `SystemRoot` | 같음 | Windows 의 curl 자리 |
+  | `BCODE_INDEX` | `bcode docs` | 커밋 전 훅이 만들고 있는 커밋의 인덱스를 준다. 조립(`docs-infrastructure`)이 읽어 값으로 넘긴다 |
+  | `HOME`(Windows 는 `USERPROFILE`) | `merge-gate` | `cd ~` 를 풀 때의 집 폴더(`std::env::home_dir`) |
+
+  `bcode` 가 띄우는 `git`, `node`, `curl` 은 환경 변수를 그대로 물려받는다.
 - 검사기를 개발할 때는 `cargo run -p bcode -- check` 를 쓴다. 훅까지 시험할 때는 `scripts/dev_plugin.sh` 가 로컬에서 빌드한 바이너리로 플러그인 트리를 임시 폴더에 만들고, 그 폴더를 `claude --plugin-dir` 로 연다.
 - 대상 목록에 없는 장비에서는 선택 스크립트와 Windows 선택기가 이유를 쓰고 2 로 끝난다. 우회 변수를 알려 주지 않는다. 대상을 더하는 것이 고치는 법이다.
-- 선택 스크립트는 `uname` 을 절대 경로로 부른다(8.3절). `bcode` 가 PATH 를 쓰는 곳은 post-bash 훅이 `git` 을 실행할 때 하나뿐이다(Python 판도 같다). `git` 이 없거나 실패하면 레포 전체를 검사한다. PATH 의 `git` 이 다른 프로그램이어서 "바뀐 파일 없음"을 거짓으로 답하면 그 훅은 아무것도 검사하지 않는다. post-bash 는 이미 실행된 명령 뒤의 알림이고 막는 것은 guard 와 CI 다. guard 는 PATH 를 쓰지 않는다.
+- 선택 스크립트는 `uname` 을 절대 경로로 부른다(8.3절). `bcode` 가 PATH 에서 찾아 실행하는 것은 셋이다. `git`(`post-bash` 훅과 `bcode docs`), `node`(TypeScript, JavaScript 파일을 읽을 때), `curl`(`update-refresh`. Windows 는 `SystemRoot` 아래의 것)이다. `post-bash` 는 `git` 이 없거나 실패하면 레포 전체를 검사한다. PATH 의 `git` 이 다른 프로그램이어서 "바뀐 파일 없음"을 거짓으로 답하면 그 훅은 아무것도 검사하지 않는다. post-bash 는 이미 실행된 명령 뒤의 알림이고 막는 것은 guard 와 CI 다. `guard` 와 `merge-gate` 는 다른 프로그램을 실행하지 않는다.
 
 ### 8.6 서비스 CI 와 손으로 쓰는 명령
 
-초판은 "CI 도 같은 런처를 쓴다"고만 적었다. Claude Code 밖에는 `CLAUDE_PLUGIN_ROOT` 가 없고, 설치한 사용자가 `bcode check` 를 쳐도 PATH 에 없다(지적 8). 실행 경로를 넷으로 정한다.
+초판은 "CI 도 같은 런처를 쓴다"고만 적었다. Claude Code 밖에는 `CLAUDE_PLUGIN_ROOT` 가 없고, 설치한 사용자가 `bcode check` 를 쳐도 PATH 에 없다(지적 8). 실행 경로를 다섯으로 정한다.
 
 | 어디서 | 실행 파일 | 경로 |
 |---|---|---|
 | Claude Code 훅 | 설치된 플러그인의 바이너리 | `${CLAUDE_PLUGIN_ROOT}/bin/bcode` (exec form) |
 | Claude 가 Bash 도구로 | 같은 파일 | `bcode check`, `bcode new-service ...`. 플러그인의 `bin/` 이 Bash 도구의 PATH 에 든다(문서 확인). 스킬은 이 이름으로 부른다 |
 | 서비스 레포의 CI | 배포 태그를 checkout 한 트리의 바이너리 | `.blueprint/bin/bcode check`. 지금도 `harness_ref` 태그를 `.blueprint` 에 checkout 한다. 그 트리에 `bin/` 이 있으므로 내려받는 단계가 없다 |
+| 서비스 레포의 빌드 | 의존성으로 받은 배포 태그의 바이너리 | `package.json` 의 `bcode/vite`, `Cargo.toml` 의 `bcode-build`. 둘 다 같은 태그의 `bin/bcode` 를 부른다. npm 패키지의 진입점이라 이 레포의 `package.json` 은 4단계에도 남는다 |
 | 사람이 터미널에서 | Release 의 바이너리를 받아 PATH 에 둔 것 | `bcode check`. 설치 문서에 대상별 받는 명령과 `gh attestation verify` 를 적는다 |
 
 `templates/arch.yml` 에서 `setup-python` 이 없어진다. `setup-node` 와 `npm ci`(TypeScript, JavaScript 파일이 있는 서비스에서만 돈다)는 남는다. Rust 판도 그 서비스에서는 node 와 `typescript` 패키지를 쓴다(7.3절). CI 는 checkout 한 바이너리에 `gh attestation verify` 를 한 번 돌린 뒤 실행한다.
@@ -1032,6 +1098,19 @@ rust = [
 | `guard-path-spelling` | guard 가 셸 낱말의 경로 표기를 정리한 꼴로도 판정한다(`.claude/./settings.json`) | Rust 만 A10 | 4.5절 |
 | `guard-case-fold` | guard 의 패턴 일치가 어느 운영체제에서나 대소문자를 접은 것과 구분자를 한쪽으로 모은 것(`\` 를 `/` 로, `/` 를 `\` 로)도 본다 | Rust 만 A10, A09 | 4.5절, 열린 결정 11 |
 | `git-names-exact` | post-bash 가 git 의 변경 목록을 `-z` 로 읽고 설정 폴더 기준으로 붙인다 | Rust 만 위반 | 5절 |
+| `json-wording` | `docs` 가 읽는 `openapi.json` 이 JSON 이 아닐 때 "JSONDecodeError: " 뒤 문장을 라이브러리가 짓는다 | 문구만 바뀜 | 아래 |
+
+`docs` 에서 두 판이 다른 자리는 이 밖에 넷이고, 시나리오를 두지 않았다. (1) serde_json 은 `NaN`, `Infinity`, 128겹이 넘는 중첩을 거절한다. (2) 권한 때문에 읽지 못한 폴더를 Python 판은 빈 폴더로 보고 Rust 판은 실패로 끝낸다. (3) 타입이 틀린 명세의 이유(`TypeError` 의 글)가 다를 수 있다. 그 글은 Python 버전마다 다르다. 실패한다는 사실은 같다(`Parity/fuzz_docs.py` 가 본다). (4) 스키마 이름에 유니코드 17 에서 새로 생긴 글자가 있으면 링크의 이름이 다르다. 표가 라이브러리의 버전을 따른다.
+
+다음 차이도 두 판을 돌려 확인했다(실측. 2026-12-24, macOS). 시나리오는 두지 않았다.
+
+- `docs`. 글 자리에 목록이 온 명세(`description`, `format`)는 목록을 글로 적는다. 그 안의 인쇄할 수 없는 글자(U+200B, U+00A0, U+2028)를 Python 판은 `\xa0` 처럼 이스케이프로 적고 Rust 판은 글자 그대로 둔다(공백인 글자는 빈칸이 된다).
+- `docs`. 4300자리를 넘는 정수가 있으면 Python 판은 `ValueError` 로 실패하고 Rust 판은 적힌 대로 옮긴다.
+- `docs`. 짝 없는 서로게이트(`\ud800`)가 있는 명세를 Rust 판은 읽지 못한다. Python 판은 그 글이 문서에 들어가지 않으면 성공하고, 들어가면 문서를 쓰다가 추적 출력과 함께 죽는다.
+- 훅 이벤트에 짝 없는 서로게이트가 있으면 Rust 판은 이벤트를 읽지 못한다(종료 코드는 3.3절). `prompt` 는 Python 판이 0 과 함께 안내를 내는 입력에서 1 로 끝나고, `guard` 는 Python 판이 통과시키는 호출을 막는다.
+- `merge-gate`. `cd ~다른사용자` 를 Python 판은 그 사용자의 집 폴더로 풀어 보고, Rust 판은 풀지 않고 묻는다.
+- `review-verdict`. UTF-8 로케일(`en_US.UTF-8`, `ko_KR.UTF-8`)에서 `evidence.sh` 의 `tr` 은 NBSP(U+00A0), U+2003, U+3000 도 공백으로 지워 `머지해도 된다` 의 빈칸 자리에 이런 글자가 온 보고서도 통과시킨다. Rust 판은 로케일과 상관없이 ASCII 공백만 본다.
+- `review-verdict`. JSON 보고서에 `NaN` 이나 `Infinity` 가 있으면 `merge_ready` 가 `true` 일 때 Python 판은 통과, Rust 판은 불통이다.
 
 "Python 만 A12" 인 분류(`toml-newer`, 그리고 7.2절의 CPython 전용 거절)는 Rust 판이 느슨해지는 쪽이다. 승인할 때 그 파일의 import 를 Rust 판이 읽었는지 기록으로 함께 확인한다.
 
@@ -1115,41 +1194,43 @@ rust = [
 | 자기 검사 | `bcode check` 와 `python3 archcheck/archcheck.py` 둘 다 "위반 없음" |
 | Python 테스트 | 84개 통과. 3·4·5차 리뷰 뒤에 열아홉 늘었다(`tests/test_diff_cli.py` 열, `tests/test_release_workflow.py` 넷, `tests/test_compare.py` 다섯) |
 | `cargo test --workspace` | 233개 통과 |
-| CI | `test.yml` 이 macOS, Linux, Windows 에서 fmt, clippy, test, 자기 검사를 돌리고 macOS 와 Linux 에서 Python 테스트와 동등성 비교를 돌린다. **이 문서를 쓰는 시점에 CI 결과를 보지 못했다.** Windows 와 Linux 에서 통과하는지는 미확인이다 |
+| 테스트 | `.githooks/pre-push` 가 개발하는 컴퓨터(macOS)에서 fmt, clippy, test, 자기 검사, Python 테스트(3.11 과 지금 버전), 동등성 비교, 실행 시험을 돌린다. GitHub 는 테스트하지 않는다(2026-12-24 사용자 결정) |
 
 Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않았다.
 
 ### 2단계. 동등성
 
-- 할 일. `Parity/diff_cli.py` 와 `Parity/expected_diffs.toml` 을 9절대로 만든다(만들었다). 1층 비교기(`Parity/compare.py`)는 이미 `Parity/` 에 있고 새 구현을 부른다. CI 에서 macOS 와 Linux 로 돌린다(`test.yml` 의 `parity` 작업. 결과는 미확인). 팀 서비스 레포에서 4층 비교를 한다(하지 않았다).
+- 할 일. `Parity/diff_cli.py` 와 `Parity/expected_diffs.toml` 을 9절대로 만든다(만들었다). 1층 비교기(`Parity/compare.py`)는 이미 `Parity/` 에 있고 새 구현을 부른다. `.githooks/pre-push` 가 macOS 에서 돌린다. 팀 서비스 레포에서 4층 비교를 한다(하지 않았다).
 - 완료 조건.
-  - fixture 와 훅 시나리오에서 `expected_diffs.toml` 밖의 차이가 0건이고 쓰이지 않은 예외도 0건이다. macOS 와 Linux 둘 다에서다. macOS 에서는 통과한다(실측. 280개 시나리오를 바이트로 비교, 쓰인 예외 11). Linux 는 CI 가 본다.
+  - fixture 와 훅 시나리오에서 `expected_diffs.toml` 밖의 차이가 0건이고 쓰이지 않은 예외도 0건이다. macOS 에서는 통과한다(실측. 280개 시나리오를 바이트로 비교, 쓰인 예외 11). Linux 는 2026-12-24 까지 GitHub 에서 통과했고 그 뒤로는 보지 않는다.
   - 비교한 시나리오 수가 CI 에 적은 하한 이상이다.
-  - `expected_diffs.toml` 의 모든 항목이 9.3절의 분류 중 하나이고 사용자가 승인했다. **채워졌다.** 2026-12-23 에 사용자가 스물네 항목을 모두 승인했다. 승인하지 않은 항목이 새로 생기면 CI 의 "미승인 예외 수" 단계가 다시 실패한다(9.3절).
+  - `expected_diffs.toml` 의 모든 항목이 9.3절의 분류 중 하나이고 사용자가 승인했다. **채워졌다.** 2026-12-23 에 사용자가 스물네 항목을 모두 승인했다. 승인하지 않은 항목이 새로 생기면 푸시 전 검사가 실패한다(9.3절).
   - 팀 서비스 레포(백엔드, ML, 웹, iOS, Android 각 하나 이상)에서 두 판의 기록이 같거나, 다른 기록이 전부 승인된 예외다.
   - 표준 라이브러리 말뭉치에서 `compare.py --skip-dir site-packages --min-files 1900 --expect Parity/stdlib_expected.toml` 이 네 묶음(버전 지정 없음, 3.9, 3.11, 3.13) 모두 0 으로 끝난다. 표가 7.2절의 수치다. 지금 통과한다(실측).
 
 ### 3단계. 배포와 훅 교체
 
+- 2026-12-24 에 한 것. 훅, 스킬, `scripts/evidence.sh`, `scripts/git_hooks.sh`, `arch.yml` 이 모두 `bin/bcode` 를 부른다. main 의 `marketplace.json` 은 `stable` 을 가리킨다. 같은 커밋에 담아 순서가 어긋날 수 없다. `scripts/dev_bin.sh` 가 개발용 `bin/` 을 만든다. 실행 파일이 없는 장비에서 선택 스크립트와 Windows 선택기는 guard 만 2 로 끝나고 나머지는 1 로 끝난다. 시험판(`-rc.1`)은 두지 않는다. 배포 태그를 내도 `stable` 을 옮기기 전에는 아무에게도 가지 않으므로 그 태그로 설치해 확인한다. Python 판은 두 판을 견주는 데만 남았고 0.3.0 을 낸 뒤 지운다.
+- 2026-12-24 에 바꾼 것. 배포 커밋은 부모 없는 커밋이 아니라 지금의 `stable` 을 부모로 잇는다. 사용자가 `stable` 을 따라가므로 그 브랜치를 앞으로만 옮길 수 있어야 한다. `release.yml` 은 배포 태그와 Release 까지 만들고, `stable` 은 시험판을 확인한 사람이 옮긴다. Windows 선택기는 `IsWow64Process2` 대신 Windows 가 32비트 프로세스에 주는 환경 변수 `PROCESSOR_ARCHITEW6432` 로 고른다. 그 값을 바꿔도 함께 배포한 두 실행 파일 밖의 것은 실행하지 못한다. `launcher/smoke.mjs` 는 푸시 전 검사가 개발하는 컴퓨터에서 돌린다. 장비별 실행 시험과 Linux 재빌드 대조는 2026-12-24 에 사용자 결정으로 없앴다. Windows 와 Linux 용 실행 파일은 만들기만 하고 돌려 보지 않는다.
 - 2026-12-23 에 더한 것. 새 버전 알림(`hooks/update_notice.py`)은 Python 판에만 있고 비교 대상이 아니다. 구조를 판정하지 않고 네트워크(`curl`)를 쓰기 때문이다. 이 단계에서 `bcode hook update-notice` 로 옮긴다. 플러그인 배포는 `stable` 브랜치로 하고(`Docs/contributing.md`), 아래의 배포 태그와 마켓플레이스 계획은 그 브랜치가 배포 트리를 가리키게 고쳐 다시 정한다.
-- 할 일. main 의 `marketplace.json` 이 지금의 배포 태그(`v0.2.x`)를 가리키게 먼저 바꾼다(8.4절. 그래야 훅을 바꾼 main 이 기본 설치로 나가지 않는다). `release.yml`, `scripts/verify_release.sh`, `scripts/dev_plugin.sh`, 선택 스크립트 `launcher/bcode.sh`, Windows 선택기를 만든다. `hooks/hooks.json` 의 다섯 명령을 exec form 으로 바꾸고 matcher 에 `PowerShell` 을 더한다. `templates/arch.yml` 과 `.github/workflows/arch.yml` 을 8.6절대로 바꾼다. `skills/new-service/SKILL.md` 가 `bcode new-service` 를 부르게 하고, `skills/arch/SKILL.md`, `templates/CLAUDE.md`, `scripts/new_service.py` 가 만드는 안내의 `python3 .../archcheck.py` 를 `bcode check` 로 바꾼다. `rules.toml` 의 A12 고치는 법("typescript 버전을 올린다")을 "bcode 를 올린다"로 바꾼다. Python 판 소스와 테스트는 남겨 2단계 비교를 CI 에서 계속 돌린다.
+- 할 일. main 의 `marketplace.json` 이 지금의 배포 태그(`v0.2.x`)를 가리키게 먼저 바꾼다(8.4절. 그래야 훅을 바꾼 main 이 기본 설치로 나가지 않는다). `release.yml`, `scripts/verify_release.sh`, `scripts/dev_plugin.sh`, 선택 스크립트 `launcher/bcode.sh`, Windows 선택기를 만든다. `hooks/hooks.json` 의 다섯 명령을 exec form 으로 바꾸고 matcher 에 `PowerShell` 을 더한다. `templates/arch.yml` 과 `.github/workflows/arch.yml` 을 8.6절대로 바꾼다. `skills/new-service/SKILL.md` 가 `bcode new-service` 를 부르게 하고, `skills/arch/SKILL.md`, `templates/CLAUDE.md`, `scripts/new_service.py` 가 만드는 안내의 `python3 .../archcheck.py` 를 `bcode check` 로 바꾼다. `rules.toml` 의 A12 고치는 법("typescript 버전을 올린다")을 "bcode 를 올린다"로 바꾼다. Python 판 소스와 테스트는 남겨 2단계 비교를 푸시 전 검사에서 계속 돌린다.
 - 완료 조건.
   - 시험판 `src-v0.3.0-rc.1` 에서 `release.yml` 이 일곱 대상을 빌드하고 `verify_release.sh` 가 통과한다.
   - Python 이 없는 macOS, Linux 장비(또는 컨테이너)에 시험판을 새로 설치하고 세션을 열면 `.env` 읽기가 A10 으로 막히고, 위반을 만드는 편집이 PostToolUse 에서 알려진다. 네트워크를 끊어도 같다. Node 도 없는 장비에서는 Python, Rust, Kotlin, Swift 서비스가 그대로 돌고, TypeScript 서비스의 편집은 "node 를 찾지 못해" 로 알려진다.
   - Windows 장비 둘(Git for Windows 있음, 없음)에서 같은 확인을 한다. ARM64 장비(Windows 10 과 11)에서도 한다. 장비가 없으면 그 대상은 "빌드만 했고 실행은 확인하지 못했다"고 릴리스 노트에 적는다. exec form 이 `bcode.exe` 를 실행하는지 여기서 정해지고, 안 되면 8.3절의 둘째 방식으로 바꿔 다시 확인한다.
   - `bin/` 의 바이너리 하나를 다른 파일로 바꾸면 `verify_release.sh` 가 실패한다. 선택 스크립트 `bin/bcode` 를 한 글자 바꿔도 실패하고, `bin/` 에 파일을 하나 더해도 실패한다.
   - ref 없이 `/plugin install bcode --marketplace ghingtae/tool-rust-blueprint-bcode` 로 새로 설치한 장비에서 guard 가 실행 파일을 찾는다.
-  - `env -i PATH=/nonexistent` 로 선택 스크립트를 실행해도 맞는 실행 파일이 돈다. Linux 두 대상(glibc, Alpine)에서 확인한다.
+  - `env -i PATH=/nonexistent` 로 선택 스크립트를 실행해도 맞는 실행 파일이 돈다. macOS 에서만 확인한다.
   - 서비스 레포 하나의 CI 가 새 `arch.yml` 로 통과하고, 위반을 넣은 브랜치에서 실패한다.
   - 새 `new-service` 스킬로 만든 레포가 `bcode check` 를 통과한다.
   - 팀원 한 명 이상이 시험판을 한 주 쓴다.
 
 ### 4단계. Python 삭제
 
-- 할 일. `archcheck/archcheck.py`, `hooks/*.py`, `scripts/new_service.py`, `package.json`, `package-lock.json`, `tests/test_archcheck.py`, `tests/test_hooks.py`, `tests/test_new_service.py`, `Parity/` 를 지운다. `README.md`, `Docs/harness/index.md`, `Docs/harness/install.md`, `Docs/methodology/05-ai-harness.md` 의 설치 조건과 명령을 고친다. `test.yml` 에서 Node 준비 단계를 뺀다(`sync_book` 테스트 때문에 Python 은 남는다).
+- 할 일. `archcheck/archcheck.py`, `hooks/*.py`, `scripts/new_service.py`, `tests/test_archcheck.py`, `tests/test_hooks.py`, `tests/test_new_service.py`, `Parity/` 를 지운다. `README.md`, `Docs/harness/index.md`, `Docs/harness/install.md`, `Docs/methodology/05-ai-harness.md` 의 설치 조건과 명령을 고친다. `test.yml` 에서 Node 준비 단계를 뺀다(`sync_book` 테스트 때문에 Python 은 남는다).
 - 완료 조건.
   - 2단계의 비교가 삭제 직전 커밋에서 통과했다.
-  - `grep -rn "archcheck.py\|new_service.py\|npm ci" .` 가 `Book/`, `Docs/` 의 과거 서술과 이 문서 밖에서 0건이다.
+  - `grep -rn "archcheck.py\|new_service.py" .` 가 `Book/`, `Docs/` 의 과거 서술과 이 문서 밖에서 0건이다.
   - `tests/test_sync_book.py` 가 `archcheck.py` 를 예시 파일로 쓰는 세 곳을 다른 파일로 바꾼 뒤 통과한다.
   - 설치 문서의 준비물에 Python 이 없다. Node 와 `typescript` 패키지는 TypeScript, JavaScript 서비스의 준비물로 남는다.
 
@@ -1192,16 +1273,16 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 
 - **ruff 는 내부 crate 다.** API 가 예고 없이 바뀐다. 버전을 고정하고, 올리는 주기는 새 Python 문법이 필요할 때로 한정한다.
 - **TypeScript 서비스의 검사는 node 와 `typescript` 패키지에 달려 있다(7.3절).** 없으면 의존을 검사하지 못하고 실패로 끝난다. 통과가 되지는 않는다. 서비스에 깔린 `typescript` 의 판이 다르면 같은 파일의 판정이 달라질 수 있다. Python 판도 같았다. 편집 뒤 훅은 파일 하나에 100 ms 쯤 든다(node 를 띄우고 패키지를 읽는 시간. 실측).
-- **Windows 에서 node 를 부르는 길은 돌려 보지 않았다(7.3절).** 명령줄 길이, 인자의 따옴표, `node.exe` 찾기는 문서 지식으로 적었다. CI 의 windows-latest 가 처음 확인한다. `node.cmd` 같은 셸 래퍼만 있는 설치에서는 node 를 찾지 못한다(Python 판도 같다).
+- **Windows 에서 node 를 부르는 길은 더 확인하지 않는다(7.3절).** 명령줄 길이, 인자의 따옴표, `node.exe` 찾기는 문서 지식으로 적었다. 2026-12-24 까지는 GitHub 의 windows-latest 에서 통과했다. `node.cmd` 같은 셸 래퍼만 있는 설치에서는 node 를 찾지 못한다(Python 판도 같다).
 - **CPython 만 거절하는 입력(7.2절).** 둘을 찾아 맞췄지만 범위를 모른다.
-- **경로 풀기를 직접 쓴다(4.2절).** 지난 리뷰의 결함이 몰린 곳이고 Windows 가 더해졌다. 테스트를 먼저 옮기고 세 운영체제 러너에서 돌린다.
+- **경로 풀기를 직접 쓴다(4.2절).** 지난 리뷰의 결함이 몰린 곳이고 Windows 가 더해졌다. 테스트를 먼저 옮겼다. 지금은 macOS 에서만 돌린다.
 - **파일시스템 오류가 실패가 된다(6절).** 정상 환경에서 새 실패가 나올 수 있다. 2단계에서 팀 장비로 확인한다.
 - **Windows 는 한 번도 실행하지 않았다.** 이 문서의 Windows 내용은 문서 인용과 추정이다. 훅 실행, 경로, PowerShell 명령의 보호 판정이 모두 3단계의 시험에 걸려 있다.
 - **musl 정적 빌드와 일곱 대상의 교차 빌드를 해 보지 않았다.**
 - **crate 18개의 빌드 시간.** 뼈대의 `cargo check` 는 1.7초였다(코드가 없을 때). 의존 crate 를 개발 빌드에서도 최적화하게 한 뒤(7.5절) 파서 crate 들을 다시 빌드하는 데 47초가 걸렸다(실측. `cargo test -p structure-outbound` 한 번). 그 뒤의 증분 빌드는 1초 안팎이다. 빈 target 에서 workspace 전체를 빌드하는 시간은 재지 않았다.
 - **PowerShell 명령의 낱말 가르기는 근사다(4.5절).** 따옴표와 백틱, 연산자 글자만 안다. Windows 에서 돌려 보지 않았다.
 - **`new-service` 가 쓰는 도중에 실패하는 경우는 실행 파일 수준에서 확인하지 못했다.** 파일을 연 뒤 `write` 가 실패하는 경우다. 그때 덜 찬 파일이 남고 그 자리를 알린다. 쓰기 실패를 넣어 보는 단위 테스트(`a_file_that_could_not_be_filled_is_reported_as_left_partial`)와 잠긴 폴더로 만드는 실제 실패(`a_folder_that_cannot_be_written_keeps_what_was_made_before_it`)로 나눠 확인했다(`Design/test-mapping.md`).
-- **`release.yml` 은 초안이고 한 번도 돌리지 않았다.** 3단계에 만들 파일 셋(선택 스크립트, 선택기 crate, `verify_release.sh`)이 없으면 첫 작업에서 실패하게 했다.
+- **`release.yml` 의 공개 단계는 한 번도 돌리지 않았다.** 빌드, 출처 증명, Release 가 모두 소스 태그를 밀어야 돈다. Linux 와 Windows 빌드는 2026-12-24 에 GitHub 에서 통과했고, macOS 빌드는 장비를 배정받지 못해 GitHub 에서 확인하지 못했다.
 - **`toml` crate 는 TOML 1.1 을 읽는다.** Python 3.14 이하의 Python 판보다 느슨하다(7.7절, 열린 결정 15). Python 3.15.0 의 `tomllib` 도 1.1 을 읽는다(실측).
 - **guard 가 Python 판을 품는다는 것은 무작위 명령 6000개, 문자 범위가 든 무작위 패턴 6000개와 손으로 고른 시나리오로 본 것이다.** 증명이 아니다. 패턴 일치는 CPython 의 `fnmatch.translate` 를 따라 적은 것이라 CPython 이 그 변환을 바꾸면 어긋난다(잰 버전은 3.15.0. 부록 I 10번). 명령을 만드는 낱말 목록(`Parity/fuzz_guard.py` 의 `ATOMS`)에 없는 글자 조합은 보지 못했다. Bash 가 기준인 검사(부록 Y 4번)도 그 재료(`BASH_PATHS`, `BASH_DECOYS`, `BASH_JOINTS`)로 지은 명령만 본다. 값을 계산해야 아는 인자(변수와 명령 치환의 값, 와일드카드, `$'\x2e'` 같은 이스케이프 표기)는 guard 가 보지 않는다.
 - **`new-service` 는 같은 대상 경로를 다른 프로세스가 동시에 바꾸는 상황을 지원하지 않는다. 그런 경우의 결과는 정의하지 않는다(부록 Z).** 이 명령은 한 사용자가 한 번 실행하는 생성 명령이고 막는 검사가 아니다. Python 판에는 동시 작업자에 대한 보호가 없다. 22차부터 26차까지 "실행 중에 다른 프로세스가 임시 폴더나 중간 폴더를 바꿔치기한다"는 지적은 고칠 때마다 다음 지적을 낳았다. 26차의 셋도 이 부류였다. 27차 리뷰 뒤 임시 폴더가 없어져 남은 것은 하나다. 중간 폴더가 링크인지 본 뒤에 링크로 바뀌면 따라간다(26차 2번). 틈을 없애려면 폴더 핸들을 기준으로 여는 방식(`openat`)이 필요하고 표준 라이브러리에 없다. 이미 있는 단순한 보호는 그대로 둔다. 있던 파일은 덮어쓰지 않고, 링크인 중간 폴더는 거치지 않고, 제자리에 놓은 것은 다시 지우지 않는다.
@@ -1209,7 +1290,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 - **짝 없는 서로게이트가 든 모듈 이름은 파일을 막는다(7.3절).** tsc 가 읽은 모듈 이름에 `\uD800` 같은 값이 짝 없이 있으면 두 판 모두 그 파일을 A12 로 알린다(17차 리뷰 전에는 Rust 판만). tsc 가 의존으로 읽는 자리의 문자열만 해당한다. 설명 글이나 예제의 문자열은 걸리지 않는다. JS 라이브러리 말뭉치 12,113개 파일에서 두 판의 출력이 같았으므로 0건이다(실측).
 - **승인 기록은 형식만 검사한다(9.3절, 열린 결정 14).** 브랜치 보호와 CODEOWNERS 가 없는 동안에는 `approved` 를 누가 고쳐 적었는지 아무것도 확인하지 않는다.
 - **`new-service` 는 만든 것을 되돌리지 않는다(부록 Y 1번, 부록 AA 3, 4, 7번).** 22차부터 25차까지 차례마다 되돌리기가 다른 작업자의 파일을 지우는 경우가 나왔다. 여럿이 쓰는 폴더에서 이번 실행이 만든 것만 골라 지울 수 있다는 전제를 버렸다. 25, 26차에는 이번 실행만 쓰는 임시 폴더에 만들어 이름 바꾸기와 하드 링크로 놓았다. 27차에 그 구조에서 셋이 더 나왔다. 하드 링크의 실패를 까닭을 가리지 않고 복사로 넘겼고, 복사하다 실패하면 덜 찬 파일을 남긴 채 지웠다고 알렸고, 하위 폴더에서 만들어 옮긴 파일에는 폴더가 한 세대만 물려주는 ACL 이 붙지 않았다. 마지막 것은 옮겨 놓는 구조로는 고칠 수 없다. 파일이 물려받는 것은 만든 자리에서 정해진다(macOS 에서 `chmod +a "everyone deny chown,file_inherit"` 로 재현했다. 그 폴더에 바로 만든 파일에는 붙고 하위 폴더에서 만들어 하드 링크로 놓은 파일에는 붙지 않는다). 그래서 Python 판처럼 만들 자리에 바로 만든다. 없는 폴더는 위에서부터 `create_dir` 로, 파일은 `create_new` 로 만들어 있던 것을 덮어쓰지 않는다. 남는 것은 셋이다. 첫째, 만드는 도중에 실패하면(한 폴더만 쓸 수 없다, 공간이 없다, 그 사이에 누가 같은 이름을 만들었다) 앞서 만든 것이 남는다. 그 자리를 알리고 1 로 끝난다. 같은 입력으로 다시 돌리면 남은 것만 만든다. Python 판은 이 경우 만든 것을 경로로 지운다. 둘째, 파일을 새로 연 뒤 쓰다가 실패하면 덜 찬 파일이 남는다. 그 자리를 따로 알린다. 지워야 다시 돌릴 수 있다(내용이 다른 파일로 보인다). 셋째, 새 레포의 폴더가 한 번에 나타나지 않는다. 만드는 동안 다른 프로세스가 덜 만들어진 폴더를 볼 수 있다. Windows 에서는 돌려 보지 않았다(`x86_64-pc-windows-msvc` 대상 clippy 까지).
-- **CI 는 이 장비에서 돌려 보지 못했다.** `test.yml` 에 세 운영체제 러너의 fmt, clippy, test, 자기 검사와 동등성 비교를 넣었지만 결과를 보지 못했다. 동등성 비교는 Python 3.15.0 을 고정해 쓴다. 러너에 그 버전이 없으면 그 작업은 시작하지 못한다(미확인). Linux 러너에서 권한 000 테스트는 root 로 돌면 건너뛴다(테스트가 스스로 확인한다).
+- **Windows 와 Linux 에서 테스트하지 않는다.** 2026-12-24 에 GitHub 의 테스트를 없앴다. 그 두 곳에서만 나는 결함은 쓰는 사람이 먼저 만난다.
 
 ## 부록 A. 1차 독립 리뷰 지적 23건 처리
 

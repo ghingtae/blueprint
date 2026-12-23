@@ -24,6 +24,13 @@ def publish_steps() -> list[tuple[str, str]]:
 
 
 class ReleaseOrder(unittest.TestCase):
+    def test_github_builds_a_release_but_tests_nothing(self):
+        """테스트는 .githooks 가 로컬에서 한다. GitHub 는 소스 태그를 밀었을 때 실행 파일을 만들기만 한다."""
+        started_by_a_pr = [f.name for f in WORKFLOW.parent.glob("*.yml") if re.search(r"^  pull_request", f.read_text(encoding="utf-8"), re.M)]
+        self.assertEqual([], started_by_a_pr)
+        jobs = re.findall(r"^  ([a-z]+):$", WORKFLOW.read_text(encoding="utf-8").split("\njobs:\n")[1], re.M)
+        self.assertEqual(["preflight", "build", "selector", "publish"], jobs)
+
     def position(self, needle: str) -> int:
         found = [i for i, (_, body) in enumerate(publish_steps()) if needle in body]
         self.assertTrue(found, f"{needle!r} 를 쓰는 단계가 없다")
@@ -123,19 +130,13 @@ class Integrity(unittest.TestCase):
 
     def test_every_built_file_has_a_hash_that_travels_as_a_job_output(self):
         build, selector, step = job("build"), job("selector"), self.check_step()
-        pairs = re.findall(r"- \{ target: (\S+), os: \S+, name: (\S+) \}", build)
+        pairs = [tuple(binary.split("=")) for row in re.findall(r'binaries: "([^"]+)"', build) for binary in row.split()]
         self.assertEqual(6, len(pairs))
         for target, name in pairs:
             self.assertIn(f"      {target}: ${{{{ steps.sha256.outputs.{target} }}}}\n", build)
             self.assertIn(f"${{{{ needs.build.outputs.{target} }}}}  {name}\n", step)
         self.assertIn("      sha256: ${{ steps.sha256.outputs.sha256 }}\n", selector)
         self.assertIn("${{ needs.selector.outputs.sha256 }}  bcode.exe\n", step)
-
-    def test_the_rebuild_is_compared_with_the_same_hash_not_with_a_download(self):
-        reproduce = job("reproduce")
-        self.assertNotIn("download-artifact", reproduce)
-        self.assertIn("needs.build.outputs[matrix.target]", reproduce)
-        self.assertIn("sha256sum --check", reproduce)
 
     def run_check(self, files: dict[str, bytes], expected: dict[str, str], broken_find: str = "") -> subprocess.CompletedProcess:
         """broken_find 는 그 인자가 든 find 호출을 아무것도 내지 않고 실패하게 한다."""
@@ -192,7 +193,7 @@ class Retry(unittest.TestCase):
     """23차 리뷰 10번. 태그를 민 뒤 Release 가 실패하면 publish 를 다시 돌려도 새 커밋이 기존 태그와 부딪혔다."""
 
     def test_the_release_commit_is_the_same_commit_on_every_run(self):
-        commit = [body for _, body in publish_steps() if "git commit" in body]
+        commit = [body for _, body in publish_steps() if "git commit-tree" in body]
         self.assertEqual(1, len(commit))
         script = script_of(commit[0])
         with tempfile.TemporaryDirectory() as tmp:
@@ -206,6 +207,8 @@ class Retry(unittest.TestCase):
                 when = {"GIT_AUTHOR_DATE": "2026-01-02T03:04:05+00:00", "GIT_COMMITTER_DATE": "2026-01-02T03:04:05+00:00"}
                 git("add", "-A")
                 git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "src", env={**os.environ, **when})
+                git("branch", "stable")
+                git("remote", "add", "origin", str(repo))
                 (repo / "bin").mkdir()
                 (repo / "bin" / "bcode").write_bytes(b"built")
                 runner_temp = Path(tmp) / f"temp-{attempt}"
@@ -216,7 +219,39 @@ class Retry(unittest.TestCase):
                 r = run_step(script, env, str(repo))
                 self.assertEqual(0, r.returncode, r.stderr)
                 hashes.append(git("rev-parse", "refs/tags/v9.9.9").stdout.strip())
+                self.assertEqual(git("rev-parse", "stable").stdout, git("rev-parse", "v9.9.9^").stdout, "stable 을 이 커밋으로 앞으로만 옮길 수 있어야 한다")
             self.assertEqual(hashes[0], hashes[1])
+
+    def test_the_commit_stays_the_same_when_stable_moved_after_the_tag_was_pushed(self):
+        script = script_of(next(body for _, body in publish_steps() if "git commit-tree" in body))
+        with tempfile.TemporaryDirectory() as tmp:
+            origin, repo, env = Path(tmp) / "origin.git", Path(tmp) / "repo", {**os.environ, "RUNNER_TEMP": tmp, "GITHUB_REF_NAME": "src-v9.9.9"}
+
+            def git(*args):
+                return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+            subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+            (repo / ".claude-plugin").mkdir(parents=True)
+            (repo / ".claude-plugin/marketplace.json").write_text('{"plugins": [{"source": "x"}]}', encoding="utf-8")
+            git("init", "-q")
+            git("add", "-A")
+            git("commit", "-qm", "src")
+            git("remote", "add", "origin", origin.as_uri())
+            git("push", "-q", "origin", "HEAD:refs/heads/stable")
+            env["GITHUB_SHA"] = git("rev-parse", "HEAD")
+            made = []
+            for _ in range(2):
+                (repo / "bin").mkdir(exist_ok=True)
+                (repo / "bin/bcode").write_bytes(b"built")
+                r = run_step(script, env, str(repo))
+                self.assertEqual(0, r.returncode, r.stderr)
+                made.append(git("rev-parse", "refs/tags/v9.9.9"))
+                git("push", "-q", "origin", "refs/tags/v9.9.9")
+                git("tag", "-d", "v9.9.9")
+                git("reset", "-q", "--hard", env["GITHUB_SHA"])
+                moved = git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "stable 이 움직였다")
+                git("push", "-q", "-f", "origin", f"{moved}:refs/heads/stable")
+            self.assertEqual(made[0], made[1])
 
     def test_the_release_is_made_as_a_draft_filled_and_only_then_published(self):
         steps = [body for _, body in publish_steps() if "gh api --method PATCH" in body]
@@ -558,6 +593,124 @@ class UploadAnswer(unittest.TestCase):
         """34차 리뷰. 표준 입력을 로케일로 풀면 잘못된 UTF-8 이 대리 문자로 바뀌어 JSON 검사를 통과할 수 있었다."""
         out = subprocess.run(["python3", str(self.SCRIPT), "a"], input=b'{"id":7,"name":"a","x":"' + bytes([0xFF]) + b'"}', capture_output=True, check=True)
         self.assertEqual(b"", out.stdout.strip())
+
+
+class VerifyRelease(unittest.TestCase):
+    """scripts/verify_release.sh --local 을 가짜 배포에 돌린다. 출처 증명(gh)만 가짜로 통과시킨다."""
+
+    FILES = ("bcode-Darwin-arm64", "bcode-Darwin-x86_64", "bcode-Linux-aarch64", "bcode-Linux-x86_64", "bcode-Windows-arm64.exe", "bcode-Windows-x64.exe", "bcode.exe")
+
+    def verify(self, tamper=lambda repo: None, gh_exit=0, source=lambda repo: None):
+        root = WORKFLOW.parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}"}
+
+            def git(*args):
+                out = subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True, text=True, env=env)
+                return out.stdout.strip()
+
+            for name in ("launcher/bcode.sh", "scripts/verify_release.sh", "rules/rules.toml", ".claude-plugin/marketplace.json"):
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(root / name, repo / name)
+            source(repo)
+            git("init", "-q")
+            git("add", "-A")
+            git("commit", "-qm", "src")
+            git("tag", "src-v9.9.9")
+            said = {"version": "9.9.9", "commit": git("rev-parse", "HEAD"), "rules_sha256": hashlib.sha256((repo / "rules/rules.toml").read_bytes()).hexdigest()}
+            (repo / "bin").mkdir()
+            shutil.copy(root / "launcher/bcode.sh", repo / "bin/bcode")
+            for name in self.FILES:
+                (repo / "bin" / name).write_text(f"#!/bin/sh\necho '{json.dumps(said)}'\n", encoding="utf-8")
+                (repo / "bin" / name).chmod(0o644 if name.endswith(".exe") else 0o755)
+            path = repo / ".claude-plugin/marketplace.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for plugin in data["plugins"]:
+                plugin["source"] = "./"
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            tamper(repo)
+            git("add", "-A", "--force")
+            git("commit", "-qm", "release")
+            git("tag", "v9.9.9")
+            gh = Path(tmp) / "gh"
+            gh.write_text(f"#!/bin/sh\nexit {gh_exit}\n", encoding="utf-8")
+            gh.chmod(0o755)
+            return subprocess.run([str(repo / "scripts/verify_release.sh"), "--local", "v9.9.9"], capture_output=True, text=True, env=env)
+
+    def test_an_honest_release_passes(self):
+        r = self.verify()
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+
+    def test_every_kind_of_tampering_fails(self):
+        def append(name, text):
+            def tamper(repo):
+                path = repo / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text((path.read_text(encoding="utf-8") if path.exists() else "") + text, encoding="utf-8")
+            return tamper
+
+        def says(key, value):
+            def tamper(repo):
+                for name in self.FILES:
+                    path = repo / "bin" / name
+                    path.write_text(re.sub(rf'"{key}": "[^"]*"', f'"{key}": "{value}"', path.read_text(encoding="utf-8")), encoding="utf-8")
+            return tamper
+
+        for why, tamper in {
+            "선택 스크립트": append("bin/bcode", "# x\n"),
+            "bin 에 더한 파일": append("bin/extra", "x"),
+            "bin 에서 뺀 파일": lambda repo: (repo / "bin/bcode.exe").unlink(),
+            "규칙": append("rules/rules.toml", "# x\n"),
+            "bin 밖에 더한 파일": append("hooks/x.py", "x"),
+            "marketplace 의 다른 값": lambda repo: append(".claude-plugin/marketplace.json", " ")(repo),
+            "다른 커밋": says("commit", "0" * 40),
+            "다른 규칙 해시": says("rules_sha256", "0" * 64),
+            "다른 버전": says("version", "9.9.8"),
+        }.items():
+            with self.subTest(why):
+                self.assertEqual(1, self.verify(tamper).returncode)
+
+    def test_a_file_without_an_attestation_fails_before_it_is_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ran = Path(tmp) / "ran"
+
+            def leaves_a_mark(repo):
+                for name in self.FILES:
+                    path = repo / "bin" / name
+                    path.write_text(path.read_text(encoding="utf-8") + f"touch '{ran}'\n", encoding="utf-8")
+
+            self.assertEqual(0, self.verify(leaves_a_mark).returncode)
+            self.assertTrue(ran.exists(), "통과할 때는 실행해 버전을 묻는다")
+            ran.unlink()
+            self.assertEqual(1, self.verify(leaves_a_mark, gh_exit=1).returncode)
+            self.assertFalse(ran.exists())
+
+    def test_a_tree_that_still_points_at_another_version_fails(self):
+        def old_ref(repo):
+            path = repo / ".claude-plugin/marketplace.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for plugin in data["plugins"]:
+                plugin["source"] = {"source": "github", "repo": "x/y", "ref": "v0.0.1"}
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+        self.assertEqual(1, self.verify(old_ref, source=old_ref).returncode)
+
+
+class Launcher(unittest.TestCase):
+    def test_nothing_is_looked_up_on_the_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            uname = os.uname()
+            for folder, says in (("bin", "mine"), ("planted", "planted")):
+                (Path(tmp) / folder).mkdir()
+                file = Path(tmp) / folder / f"bcode-{uname.sysname}-{uname.machine}"
+                file.write_text(f"#!/bin/sh\necho {says}\n", encoding="utf-8")
+                file.chmod(0o755)
+            shutil.copy(WORKFLOW.parents[2] / "launcher/bcode.sh", Path(tmp) / "bin/bcode")
+            env = {**os.environ, "PATH": f"{tmp}/planted{os.pathsep}{os.environ['PATH']}"}
+            r = subprocess.run(["sh", "bcode"], cwd=Path(tmp) / "bin", env=env, capture_output=True, text=True)
+            self.assertEqual("mine\n", r.stdout, r.stderr)
+
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-contexts = ["structure", "guard", "scaffold"]
+contexts = ["structure", "guard", "scaffold", "docs", "update"]
 
 [[root]]
 path = "crates"

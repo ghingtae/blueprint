@@ -18,11 +18,21 @@ members = [
     "crates/scaffold/adapter/inbound",
     "crates/scaffold/adapter/outbound",
     "crates/scaffold/infrastructure",
+    "crates/docs/domain",
+    "crates/docs/application",
+    "crates/docs/adapter/inbound",
+    "crates/docs/adapter/outbound",
+    "crates/docs/infrastructure",
+    "crates/update/domain",
+    "crates/update/application",
+    "crates/update/adapter/inbound",
+    "crates/update/adapter/outbound",
+    "crates/update/infrastructure",
     "crates/app",
 ]
 
 [workspace.package]
-version = "0.3.0-dev"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -45,6 +55,16 @@ scaffold-application = { path = "crates/scaffold/application" }
 scaffold-inbound = { path = "crates/scaffold/adapter/inbound" }
 scaffold-outbound = { path = "crates/scaffold/adapter/outbound" }
 scaffold-infrastructure = { path = "crates/scaffold/infrastructure" }
+docs-domain = { path = "crates/docs/domain" }
+docs-application = { path = "crates/docs/application" }
+docs-inbound = { path = "crates/docs/adapter/inbound" }
+docs-outbound = { path = "crates/docs/adapter/outbound" }
+docs-infrastructure = { path = "crates/docs/infrastructure" }
+update-domain = { path = "crates/update/domain" }
+update-application = { path = "crates/update/application" }
+update-inbound = { path = "crates/update/adapter/inbound" }
+update-outbound = { path = "crates/update/adapter/outbound" }
+update-infrastructure = { path = "crates/update/infrastructure" }
 
 # 외부 crate. 파서는 내부 API 라 `=` 로 고정한다. 올릴 때마다 Parity/compare.py 를 돌린다.
 toml = "1.2"
@@ -57,8 +77,9 @@ caseless = "0.2"
 lexopt = "0.3"
 # derive: TypeScript 컴파일러의 출력을 약속한 꼴로만 읽는다.
 serde = { version = "1", features = ["derive"] }
-# preserve_order: 템플릿 settings.json 의 키 순서를 지킨다. raw_value: TypeScript 컴파일러의 결과를 파일마다 따로 읽는다.
-serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+# preserve_order: 템플릿 settings.json 과 OpenAPI 명세의 키 순서를 지킨다. raw_value: TypeScript 컴파일러의 결과를 파일마다 따로 읽는다.
+# arbitrary_precision: 명세의 큰 정수를 소수로 바꾸지 않고 적힌 대로 읽는다.
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "raw_value"] }
 tempfile = "3"
 sha2 = "0.10"
 ruff_python_parser = "=0.0.25"

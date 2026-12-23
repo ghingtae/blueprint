@@ -1,13 +1,20 @@
 //! 도구 호출 전 보호 판정(A09, A10, A13)의 domain. 업무 규칙. 표준 라이브러리와 core 만 쓴다. 파일시스템, 파서, 직렬화 crate 를 쓰지 않는다(A08).
 //!
+//! 병합 명령 읽기(`merge.rs`)와 리뷰 보고서의 꼴(`report.rs`)도 여기 있다.
+//!
 //! 판정은 값만 받는다. 경로를 디스크 표기로 바꾸고 설정을 읽는 일은 application 과 outbound 가 먼저 한다.
 
 mod locked;
+mod merge;
+mod report;
+mod scan;
 mod shell;
 
 use core_types::{Pattern, ReportPath, RuleId, Violation};
 
 pub use locked::{locked_files, locked_words};
+pub use merge::{Destination, IsWord, MergeCommand, merge_command};
+pub use report::Report;
 pub use shell::Dialect;
 
 /// 도구 호출 하나. 셸 명령이거나 파일 하나를 다루는 호출이다.
@@ -80,20 +87,45 @@ pub enum Generated {
 ///
 /// `**/` 로 시작하는 패턴은 그 앞부분을 뗀 것도 같은 세 가지로 견준다. Python 판이 뗀 패턴을 `fnmatch` 에 다시 넘기기 때문이다.
 /// 구분자를 바꾼 뒤에는 `**\` 가 되어 떼어지지 않으므로 여기서 먼저 뗀다. 떼는 것은 한 번이다(`**/**/*.ts` 는 `**/*.ts` 까지).
-fn matches(pattern: &str, path: &str) -> bool {
-    let either_case = |pattern: &str, path: &str| {
-        Pattern::as_written(pattern).matches(path) || Pattern::as_written(&pattern.to_lowercase()).matches(&path.to_lowercase())
-    };
-    let any_separator = |pattern: &str| {
-        either_case(pattern, path)
-            || either_case(&pattern.replace('\\', "/"), &path.replace('\\', "/"))
-            || either_case(&pattern.replace('/', "\\"), &path.replace('/', "\\"))
-    };
-    any_separator(pattern) || pattern.strip_prefix("**/").is_some_and(any_separator)
+///
+/// 명령 하나에 낱말이 수만 개일 수 있다. 패턴은 한 번만 해석해 두고 쓴다.
+struct Matcher {
+    /// `spelled` 가 내는 여섯 꼴의 차례로.
+    patterns: Vec<[Pattern; 6]>,
 }
 
-fn any_matches(patterns: &[impl AsRef<str>], path: &str) -> bool {
-    patterns.iter().any(|pattern| matches(pattern.as_ref(), path))
+impl Matcher {
+    fn new(patterns: &[impl AsRef<str>]) -> Self {
+        let patterns = patterns.iter().map(AsRef::as_ref);
+        Self {
+            patterns: patterns
+                .flat_map(|pattern| [Some(pattern), pattern.strip_prefix("**/")])
+                .flatten()
+                .map(|pattern| spelled(pattern).map(|text| Pattern::as_written(&text)))
+                .collect(),
+        }
+    }
+
+    fn matches(&self, path: &str) -> bool {
+        let paths = spelled(path).map(|path| path.chars().collect::<Vec<char>>());
+        self.patterns
+            .iter()
+            .any(|forms| forms.iter().zip(&paths).any(|(pattern, path)| pattern.matches_chars(path)))
+    }
+}
+
+/// 적힌 그대로, `/` 로 모은 것, `\` 로 모은 것과 그 각각을 소문자로 접은 것.
+fn spelled(text: &str) -> [String; 6] {
+    let slash = text.replace('\\', "/");
+    let backslash = text.replace('/', "\\");
+    [
+        text.to_lowercase(),
+        slash.to_lowercase(),
+        backslash.to_lowercase(),
+        text.to_owned(),
+        slash,
+        backslash,
+    ]
 }
 
 /// 막을 이유를 찾은 순서대로 돌려준다. 비어 있으면 도구 호출을 그대로 둔다.
@@ -101,8 +133,8 @@ pub fn judge(call: &ToolCall, protected: &[&str]) -> Vec<Violation> {
     match call {
         ToolCall::Shell { dialect, command } => {
             // 같은 파일을 가리키는 다른 표기(`.claude/./settings.json`)도 걸려야 한다. 보고에는 명령에 적힌 낱말을 쓴다.
-            let names_protected =
-                |word: &&shell::Word| any_matches(protected, &word.text) || any_matches(protected, &shell::tidy(&word.text));
+            let protected = Matcher::new(protected);
+            let names_protected = |word: &&shell::Word| protected.matches(&word.text) || protected.matches(&shell::tidy(&word.text));
             let words = shell::words(*dialect, command);
             // 한 자리를 다르게 읽은 낱말은 한 번만 보고한다. 이미 걸린 낱말과 자리가 겹치지 않을 때만 더한다.
             // PowerShell 의 `-Path:값` 은 값과 낱말 전체가 같은 자리에서 나온다(28차 리뷰 9번).
@@ -126,16 +158,19 @@ pub fn judge(call: &ToolCall, protected: &[&str]) -> Vec<Violation> {
                 .map(|word| Violation::new(RuleId::A10, ReportPath::new(word.text.clone()), 0, "셸 명령이 보호된 파일을 다룬다"))
                 .collect()
         }
-        ToolCall::File { access, targets } => targets
-            .iter()
-            .filter_map(|target| target.spellings.iter().find_map(|at| judge_spelling(*access, at, protected)))
-            .collect(),
+        ToolCall::File { access, targets } => {
+            let protected = Matcher::new(protected);
+            targets
+                .iter()
+                .filter_map(|target| target.spellings.iter().find_map(|at| judge_spelling(*access, at, &protected)))
+                .collect()
+        }
     }
 }
 
-fn judge_spelling(access: Access, at: &Spelling, protected: &[&str]) -> Option<Violation> {
+fn judge_spelling(access: Access, at: &Spelling, protected: &Matcher) -> Option<Violation> {
     let hit = |rule, detail: &str| Some(Violation::new(rule, ReportPath::new(at.rel.clone()), 0, detail));
-    if any_matches(protected, &at.rel) || any_matches(protected, &at.full) {
+    if protected.matches(&at.rel) || protected.matches(&at.full) {
         return hit(RuleId::A10, "보호된 파일이다");
     }
     if access == Access::Read {
@@ -148,7 +183,7 @@ fn judge_spelling(access: Access, at: &Spelling, protected: &[&str]) -> Option<V
             RuleId::A09,
             "archcheck.toml 을 읽을 수 없어 생성 파일인지 판정할 수 없다. archcheck.toml 을 먼저 고친다",
         ),
-        Generated::Known(patterns) if any_matches(patterns, &at.rel) => hit(RuleId::A09, "스키마에서 생성한 파일이다"),
+        Generated::Known(patterns) if Matcher::new(patterns).matches(&at.rel) => hit(RuleId::A09, "스키마에서 생성한 파일이다"),
         Generated::NoConfig | Generated::Known(_) | Generated::Unreadable { .. } => None,
     }
 }

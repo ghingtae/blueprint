@@ -176,7 +176,7 @@ createRoot(root).render(<CheckoutScreen placeOrder={placeOrder} />);
 
 ## 잘못된 의존을 막는 방법
 
-TypeScript 컴파일러는 폴더 사이의 import를 막지 않습니다. 그래서 bcode가 `import` 문을 읽어 막습니다. 화면이 `httpOrderApi`를 바로 import하면 [A05](../harness/rules.md#a05), domain이 `react`를 import하면 [A08](../harness/rules.md#a08) 위반입니다.
+TypeScript 컴파일러는 폴더 사이의 import를 막지 않습니다. 그래서 bcode가 `import` 문을 읽어 막습니다. 화면이 `httpOrderApi`를 바로 import하면 [A05](../harness/rules.md#a05), domain이 `react`를 import하면 [A08](../harness/rules.md#a08) 위반입니다. 빌드도 실패하게 하려면 [설치 문서](../harness/install.md)의 "빌드에서도 막기"를 따릅니다.
 
 ## bcode 설정
 

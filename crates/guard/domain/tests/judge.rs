@@ -410,6 +410,7 @@ fn a_locked_file_is_asked_about_only_when_edited_in_a_governed_repo() {
         "archcheck.toml",
         "package.json",
         "web/vite.config.ts",
+        "crates/app/build.rs",
         ".github/workflows/arch.yml",
         ".github/CODEOWNERS",
     ] {

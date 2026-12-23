@@ -42,17 +42,27 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 
 # git 은 pre-push 에 원격 이름과 주소를 넘기고, 올릴 것을 표준 입력으로 준다.
 if [ "$stage" = pre-push ] && [ $# -gt 1 ]; then
-  # 브랜치를 지우기만 하는 푸시는 검사할 코드가 없다.
-  kept=0 other=0
-  head="$(git rev-parse -q --verify HEAD)"
+  # 브랜치를 지우거나, 이미 올린 커밋에 태그를 붙이는 푸시는 새로 검사할 코드가 없다.
+  fresh=0
   while read -r _ sha _ _; do
     [ "$sha" = "$zero" ] && continue
-    kept=1
-    [ "$(git rev-parse -q --verify "$sha^{commit}")" = "$head" ] || other=1
+    [ -n "$(git rev-list -n 1 "$sha" --not --remotes="$2")" ] || continue
+    # 원격에 태그로만 있는 커밋(배포 도구가 만든 것)과 주소로 하는 푸시는 원격에 물어야 안다.
+    git ls-remote --heads --tags "$3" </dev/null 2>/dev/null | grep -q "^$(git rev-parse "$sha^{commit}")" && continue
+    fresh=1
+    if [ "$(git rev-parse -q --verify "$sha^{tree}")" != "$(git rev-parse -q --verify "HEAD^{tree}")" ]; then
+      echo "bcode: 지금 꺼내 둔 커밋이 아닌 것을 올리려 해서 멈췄다. 검사는 지금 폴더에서 한다. 올릴 브랜치를 git switch 로 꺼내고, 하나씩 올린다." >&2
+      exit 1
+    fi
   done
-  [ "$kept" = 0 ] && exit 0
-  if [ "$other" = 1 ] || ! git diff --quiet HEAD -- 2>/dev/null; then
-    echo "bcode: 올리는 커밋과 지금 폴더의 파일이 다르다. 검사하는 것은 지금 폴더다." >&2
+  [ "$fresh" = 0 ] && exit 0
+  # 폴더에만 있는 파일로 검사를 통과하면 깨진 커밋이 올라간다.
+  left="$(git -c core.quotePath=false status --porcelain --untracked-files=normal -- . ':(exclude,glob)**/.DS_Store')" || exit 1
+  if [ -n "$left" ]; then
+    echo "bcode: 커밋하지 않은 파일이 있어 멈췄다. 검사하는 것과 올라가는 것이 달라진다." >&2
+    printf '%s\n' "$left" | head -n 10 >&2
+    echo "함께 올릴 것이면 커밋하고, 아니면 git stash -u 로 잠시 치우거나 .gitignore 에 적는다." >&2
+    exit 1
   fi
 fi
 
@@ -90,7 +100,12 @@ structure() {
     plugin="${plugin%/scripts/git_hooks.sh}"
   fi
   if [ -z "$plugin" ]; then
-    echo "bcode: 이 컴퓨터에 bcode 0.2.9 이상이 없어 구조 검사를 하지 못했다. PR 의 검사가 본다." >&2
+    echo "bcode: 이 컴퓨터에 bcode 0.2.9 이상이 없어 구조 검사를 하지 못했다." >&2
+    # PR 에서 같은 검사를 하는 레포가 아니면 여기가 마지막이다.
+    if [ "$stage" = pre-push ] && ! grep -qsE '^[^#]*/tool-rust-blueprint-bcode/\.github/workflows/arch\.yml@' .github/workflows/*; then
+      echo "claude plugin marketplace add ghingtae/tool-rust-blueprint-bcode#stable 과 claude plugin install bcode@blueprint 로 설치한다." >&2
+      failed "구조 검사"
+    fi
     return
   fi
   # 테스트가 부르는 git 에 새지 않게 이 단계에만 넘긴다.

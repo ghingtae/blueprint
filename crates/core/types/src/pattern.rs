@@ -59,8 +59,12 @@ impl Pattern {
     }
 
     pub fn matches(&self, path: &str) -> bool {
-        let chars: Vec<char> = path.chars().collect();
-        accepts(&self.whole, &chars) || self.without_prefix.as_ref().is_some_and(|tokens| accepts(tokens, &chars))
+        self.matches_chars(&path.chars().collect::<Vec<char>>())
+    }
+
+    /// 한 경로를 여러 패턴과 견줄 때 쓴다. 경로를 글자로 푸는 일을 한 번만 한다.
+    pub fn matches_chars(&self, path: &[char]) -> bool {
+        accepts(&self.whole, path) || self.without_prefix.as_ref().is_some_and(|tokens| accepts(tokens, path))
     }
 }
 

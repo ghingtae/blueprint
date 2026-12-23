@@ -19,10 +19,12 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "bcode"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
+ "docs-application",
+ "docs-infrastructure",
  "guard-infrastructure",
  "scaffold-application",
  "scaffold-infrastructure",
@@ -31,6 +33,7 @@ dependencies = [
  "structure-application",
  "structure-infrastructure",
  "tempfile",
+ "update-infrastructure",
 ]
 
 [[package]]
@@ -120,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "core-platform"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "caseless",
  "core-types",
@@ -134,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "core-types"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "sha2",
  "toml",
@@ -176,6 +179,53 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer",
  "crypto-common",
+]
+
+[[package]]
+name = "docs-application"
+version = "0.3.0"
+dependencies = [
+ "core-platform",
+ "core-types",
+ "docs-domain",
+ "thiserror",
+]
+
+[[package]]
+name = "docs-domain"
+version = "0.3.0"
+dependencies = [
+ "core-types",
+]
+
+[[package]]
+name = "docs-inbound"
+version = "0.3.0"
+dependencies = [
+ "core-platform",
+ "docs-application",
+]
+
+[[package]]
+name = "docs-infrastructure"
+version = "0.3.0"
+dependencies = [
+ "core-platform",
+ "docs-application",
+ "docs-inbound",
+ "docs-outbound",
+]
+
+[[package]]
+name = "docs-outbound"
+version = "0.3.0"
+dependencies = [
+ "core-platform",
+ "docs-application",
+ "docs-domain",
+ "regex",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -266,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "guard-application"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
@@ -276,14 +326,14 @@ dependencies = [
 
 [[package]]
 name = "guard-domain"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-types",
 ]
 
 [[package]]
 name = "guard-inbound"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
@@ -294,7 +344,7 @@ dependencies = [
 
 [[package]]
 name = "guard-infrastructure"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
@@ -306,12 +356,14 @@ dependencies = [
 
 [[package]]
 name = "guard-outbound"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
  "guard-application",
  "guard-domain",
+ "regex",
+ "serde_json",
  "toml",
 ]
 
@@ -643,7 +695,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "scaffold-application"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
@@ -653,14 +705,14 @@ dependencies = [
 
 [[package]]
 name = "scaffold-domain"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-types",
 ]
 
 [[package]]
 name = "scaffold-inbound"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
@@ -671,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "scaffold-infrastructure"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
@@ -683,7 +735,7 @@ dependencies = [
 
 [[package]]
 name = "scaffold-outbound"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
@@ -778,7 +830,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "structure-application"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
@@ -789,14 +841,14 @@ dependencies = [
 
 [[package]]
 name = "structure-domain"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-types",
 ]
 
 [[package]]
 name = "structure-inbound"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
@@ -808,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "structure-infrastructure"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
@@ -822,7 +874,7 @@ dependencies = [
 
 [[package]]
 name = "structure-outbound"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "core-platform",
  "core-types",
@@ -963,6 +1015,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
 dependencies = [
  "tinyvec",
+]
+
+[[package]]
+name = "update-application"
+version = "0.3.0"
+dependencies = [
+ "update-domain",
+]
+
+[[package]]
+name = "update-domain"
+version = "0.3.0"
+
+[[package]]
+name = "update-inbound"
+version = "0.3.0"
+dependencies = [
+ "update-application",
+ "update-domain",
+]
+
+[[package]]
+name = "update-infrastructure"
+version = "0.3.0"
+dependencies = [
+ "update-application",
+ "update-inbound",
+ "update-outbound",
+]
+
+[[package]]
+name = "update-outbound"
+version = "0.3.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "update-application",
+ "update-domain",
 ]
 
 [[package]]

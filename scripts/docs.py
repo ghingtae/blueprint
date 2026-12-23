@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -65,44 +66,63 @@ class Files:
 
     def git(self, *args: str, at: Path | None = None) -> bytes | None:
         env = os.environ | ({"GIT_INDEX_FILE": self.index} if self.index else {})
-        r = subprocess.run(["git", "-C", str(at or self.top), *args], capture_output=True, env=env)
+        r = subprocess.run(["git", "-C", str(at or self.top), *args], stdin=subprocess.DEVNULL, capture_output=True, env=env)
         return None if r.returncode else r.stdout
 
-    def tracked(self, folder: Path, *kinds: str) -> list[str]:
-        """folder 아래의 경로. git 이 준 이름을 그대로 쓴다. macOS 는 디스크의 한글 이름을 풀어 적기도 한다."""
+    @functools.cached_property
+    def nothing(self) -> str:
+        """빈 tree 의 이름. 레포의 해시 방식에 따라 다르다."""
+        return (self.git("hash-object", "-t", "tree", "--stdin") or b"").decode().strip()
+
+    def listed(self, folder: Path, *command: str) -> set[str] | None:
+        """git 이 준 이름을 그대로 쓴다. macOS 는 디스크의 한글 이름을 풀어 적기도 한다."""
+        out = self.git(*command, "-z", at=folder)
+        return None if out is None else set(out.decode("utf-8", "surrogateescape").split("\0")) - {""}
+
+    def tracked(self, folder: Path) -> list[str]:
+        """folder 아래에서 커밋에 들어가는 경로. ls-files 는 `git add -N` 으로 이름만 올린 파일도 내므로, 인덱스를 빈 tree 와 견준다."""
         if not folder.is_dir():
             return []
-        out = self.git("ls-files", "-z", *(kinds or ("--cached",)), at=folder)
-        if out is None:
+        found = self.listed(folder, "diff-index", "--cached", "--ita-invisible-in-index", "--ignore-submodules=none", "--relative", "--name-only", self.nothing)
+        if found is None:
             return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
-        return sorted(set(out.decode("utf-8", "surrogateescape").split("\0")) - {""})
+        return sorted(found)
+
+    def left_out(self, folder: Path) -> list[str]:
+        """folder 아래에 있지만 커밋에 들어가지 않는 경로. .gitignore 가 고른 것은 뺀다."""
+        named = self.listed(folder, "ls-files", "--cached", "--others", "--exclude-standard") or set()
+        return sorted(named - set(self.tracked(folder)))
 
     def under(self, folder: Path) -> list[Path]:
         if self.index:
             return [folder / name for name in self.tracked(folder)]
         return sorted(p for p in folder.rglob("*") if p.is_file())
 
+    def raw(self, path: Path) -> bytes | None:
+        if self.index:
+            return self.git("show", f":./{path.relative_to(self.top).as_posix()}")
+        return path.read_bytes() if path.is_file() else None
+
     def text(self, path: Path) -> str | None:
         try:
-            if self.index:
-                raw = self.git("show", f":./{path.relative_to(self.top).as_posix()}")
-            else:
-                raw = path.read_bytes() if path.is_file() else None
+            raw = self.raw(path)
             return None if raw is None else raw.decode("utf-8").replace("\r\n", "\n")
         except UnicodeDecodeError:
             raise DocsError(f"{path.relative_to(self.top)} 이 UTF-8 이 아니다")
 
     def ours(self, path: Path) -> bool:
-        return (self.text(path) or "").lstrip("\ufeff \n").startswith(MARK)
+        """UTF-8 이 아닌 파일은 사람이 쓴 것이다. 표시로 시작하면 만든 뒤에 깨진 것이라 여전히 bcode 의 것이다."""
+        text = (self.raw(path) or b"").decode("utf-8", "replace")
+        return text.replace("\r\n", "\n").lstrip("\ufeff \n").startswith(MARK)
 
 
-def sources(cfg: archcheck.Config, root: archcheck.Root, files: Files, *kinds: str) -> list[tuple[str, ...]]:
-    found = [root.path / name for name in files.tracked(root.path, *kinds)]
+def sources(cfg: archcheck.Config, root: archcheck.Root, names: list[str]) -> list[tuple[str, ...]]:
+    found = [root.path / name for name in names]
     return [p.relative_to(root.path).parts for p in found if archcheck.is_source(p, root) and not archcheck.skipped(p, root, cfg.contexts)]
 
 
 def code_contexts(cfg: archcheck.Config, files: Files) -> set[str]:
-    return {parts[0] for r in cfg.roots for parts in sources(cfg, r, files)} & cfg.contexts
+    return {parts[0] for r in cfg.roots for parts in sources(cfg, r, files.tracked(r.path))} & cfg.contexts
 
 
 def about_folder(folder: tuple[str, ...], contexts: frozenset[str]) -> str:
@@ -119,7 +139,7 @@ def structure(cfg: archcheck.Config, files: Files) -> str:
     out = [MARK, "", "# 구조", "", "소스 폴더에서 만든다. 폴더가 바뀌면 함께 바뀐다.", "", "## 업무 단위", ""]
     out += [f"- [{c}](domains/{c}.md)" for c in sorted(code_contexts(cfg, files))] or ["아직 코드가 없다."]
     for root in sorted(cfg.roots, key=lambda r: r.declared):
-        folders = {parts[:n] for parts in sources(cfg, root, files) for n in range(1, len(parts))}
+        folders = {parts[:n] for parts in sources(cfg, root, files.tracked(root.path)) for n in range(1, len(parts))}
         rows = [f"{'  ' * len(p) + p[-1] + '/':<34}{about_folder(p, cfg.contexts)}".rstrip() for p in sorted(folders)]
         out += ["", f"## `{root.declared}` ({root.lang})", "", "```text", f"{root.declared.rstrip('/')}/", *rows, "```"]
     return "\n".join(out) + "\n"
@@ -224,10 +244,11 @@ class Api:
             out.append(f"꼴 {code(schema['pattern'])}")
         if schema.get("default") is not None:
             out.append(f"기본값 {code(schema['default'])}")
-        if "$ref" not in (schema.get("items") or {}) and (item := self.limits(schema.get("items"))):
+        items = schema.get("items")
+        if isinstance(items, dict) and "$ref" not in items and (item := self.limits(items)):
             out.append(f"항목은 {item}")
         for key in ("anyOf", "oneOf", "allOf"):
-            out += [found for s in schema.get(key) or [] if "$ref" not in s and (found := self.limits(s))]
+            out += [found for s in schema.get(key) or [] if isinstance(s, dict) and "$ref" not in s and (found := self.limits(s))]
         return ", ".join(out)
 
     def fields(self, schema: dict | bool, prefix: str = "") -> list[tuple[str, ...]]:
@@ -411,7 +432,7 @@ def write(cfg: archcheck.Config, docs: Path, files: Files) -> list[str]:
             path.unlink()
             print(f"지움 {path.relative_to(top)} ({SPEC_FILE} 이 없다)")
     if files.git("rev-parse") is not None:
-        left = ["/".join(p) for r in cfg.roots for p in sources(cfg, r, files, "--others", "--exclude-standard")]
+        left = ["/".join(p) for r in cfg.roots for p in sources(cfg, r, files.left_out(r.path))]
         if left:
             print(f"docs: git add 하지 않은 {', '.join(left[:3])}{' 등' if len(left) > 3 else ''} 은 문서에 넣지 않았다. 더한 뒤 다시 만든다", file=sys.stderr)
     return domain_problems(cfg, docs, files)

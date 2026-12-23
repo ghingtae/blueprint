@@ -1,7 +1,19 @@
 {
-  "name": "blueprint",
+  "name": "bcode",
+  "version": "0.3.0",
   "private": true,
-  "description": "archcheck 가 TypeScript import 를 읽을 때 쓰는 컴파일러",
+  "description": "bcode 의 실행 파일과, 빌드할 때 구조를 검사하는 Vite 플러그인. typescript 는 TypeScript 의 import 를 읽을 때 쓴다",
+  "license": "MIT",
+  "exports": {
+    "./vite": {
+      "types": "./libraries/vite/index.d.mts",
+      "default": "./libraries/vite/index.mjs"
+    }
+  },
+  "files": [
+    "bin",
+    "libraries/vite"
+  ],
   "dependencies": {
     "typescript": "6.0.3"
   }
