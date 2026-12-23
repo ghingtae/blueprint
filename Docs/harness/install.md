@@ -49,15 +49,15 @@ Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 �
 
 서비스 레포에 설정을 두면 그 레포에서 일하는 모든 사람이 같은 bcode 를 씁니다. 각자의 플러그인은 `stable` 을 따라 새 버전으로 올라가고, CI 의 검사는 `arch.yml` 에 적은 버전으로 고정됩니다. 구조 검사는 레포 최상위의 `archcheck.toml` 을 보고 합니다. 이 파일이 없으면 저장 직후와 셸 명령 뒤의 구조 검사 훅은 아무것도 검사하지 않고 끝납니다. 생성 코드 보호(A09)도 생성 코드 위치를 이 파일에서 읽으므로 동작하지 않습니다. `.env` 같은 비밀 파일과 Claude Code 설정 보호(A10)만 이 파일과 상관없이 늘 동작합니다.
 
-**새 레포.** `scripts/new_service.py` 에 `--with-claude-settings` 를 붙여 실행합니다. `archcheck.toml`, `CLAUDE.md`, CI 워크플로, `.claude/settings.json` 이 함께 만들어집니다. 이어서 `git-hooks` 스킬이 커밋·푸시 전 검사를 붙입니다. 인자와 순서는 `new-service` 스킬에 있습니다.
+**새 레포.** `scripts/new_service.py` 에 `--with-claude-settings` 를 붙여 실행합니다. `archcheck.toml`, `CLAUDE.md`, CI 워크플로, `.claude/settings.json` 이 함께 만들어집니다. 이어서 `setup` 스킬이 커밋·푸시 전 검사를 붙입니다. 인자와 순서는 `new` 스킬에 있습니다.
 
 **이미 있는 레포.**
 
-1. `templates/archcheck.toml` 을 레포 최상위에 복사하고, 소스 루트(`[[root]]`)와 컨텍스트 목록(`contexts`)을 그 레포에 맞게 적습니다. 기존 코드를 구조에 맞게 옮기는 일은 `rebuild-service` 스킬이 안내합니다.
+1. `templates/archcheck.toml` 을 레포 최상위에 복사하고, 소스 루트(`[[root]]`)와 컨텍스트 목록(`contexts`)을 그 레포에 맞게 적습니다. 기존 코드를 구조에 맞게 옮기는 일은 `rebuild` 스킬이 안내합니다.
 2. `templates/settings.json` 을 `.claude/settings.json` 으로 복사하고 `<조직>` 을 `ghingtae` 로 바꿉니다.
 3. `templates/arch.yml` 을 `.github/workflows/arch.yml` 로 복사하고 `<조직>` 을 `ghingtae` 로 바꿉니다. 이것만으로는 검사가 돌기만 하고 머지를 막지는 않습니다. GitHub 레포 설정의 브랜치 보호 규칙(또는 ruleset)에서 `main`(과 `develop`)에 이 워크플로의 검사를 필수 상태 검사로 지정해야, 검사에 실패한 PR 을 머지할 수 없습니다.
 4. 레포 최상위에서 `python3 <blueprint>/archcheck/archcheck.py` 를 돌려 설정이 읽히는지 확인합니다.
-5. Claude 에게 "커밋 전에 검사하게 해 줘"라고 말합니다. `git-hooks` 스킬이 그 레포의 명령을 찾아 pre-commit 과 pre-push 를 만들고, 돌려서 통과하는지 확인합니다. 이미 bcode 를 쓰던 레포도 이 단계만 하면 됩니다.
+5. Claude 에게 "커밋 전에 검사하게 해 줘"라고 말합니다. `setup` 스킬이 그 레포의 명령을 찾아 pre-commit 과 pre-push 를 만들고, 돌려서 통과하는지 확인합니다. 이미 bcode 를 쓰던 레포도 이 단계만 하면 됩니다.
 
 **blueprint 를 포크해 쓰는 경우.** 포크에도 `stable` 브랜치를 만들고 다음을 모두 포크로 맞춥니다. 하나라도 원본을 가리키면 CI 와 각자의 Claude Code 가 서로 다른 검사기를 씁니다.
 
@@ -105,7 +105,7 @@ claude plugin install bcode@blueprint --scope project
 - **저장 직후 검사.** AI가 파일을 쓰거나 고친 직후, 그리고 셸 명령이 끝난 뒤 구조 검사기가 돌고 위반을 바로 알려 줍니다. 위반은 예외로 두지 않고 고칩니다.
 - **보호 파일 차단.** `.env`, 키 파일, 생성 코드처럼 AI가 읽거나 고치면 안 되는 파일을 막습니다.
 - **설정 변경은 사람에게 묻기.** `archcheck.toml` 이 있는 레포에서 AI가 `archcheck.toml`, `package.json`, `vite.config.*`, `.github/workflows/`, `.githooks/`, `CODEOWNERS` 를 고치려 하면 확인 창이 뜹니다. 규칙을 느슨하게 하는 변경인지 보고 승인합니다.
-- **커밋·푸시 전 검사.** `git-hooks` 스킬로 켠 레포에서는 커밋할 때 구조 검사, 린트, 테스트를, 푸시할 때 빌드까지 이 컴퓨터에서 먼저 합니다. GitHub 를 기다리지 않고 틀린 것을 알 수 있습니다. 레포를 새로 받은 컴퓨터에서는 한 번 켜야 하고, 꺼져 있으면 세션을 시작할 때 알려 줍니다. `git commit --no-verify` 로 건너뛸 수 있지만, 건너뛴 결과는 건너뛴 사람이 책임집니다.
+- **커밋·푸시 전 검사.** `setup` 스킬로 켠 레포에서는 커밋할 때 구조 검사, 린트, 테스트를, 푸시할 때 빌드까지 이 컴퓨터에서 먼저 합니다. GitHub 를 기다리지 않고 틀린 것을 알 수 있습니다. 레포를 새로 받은 컴퓨터에서는 한 번 켜야 하고, 꺼져 있으면 세션을 시작할 때 알려 줍니다. `git commit --no-verify` 로 건너뛸 수 있지만, 건너뛴 결과는 건너뛴 사람이 책임집니다.
 - **병합 전 확인.** `archcheck.toml` 이 있는 레포에서 AI가 PR 을 합치려 할 때, 그 코드를 실행해서 확인한 기록과 통과한 독립 리뷰 기록이 없으면 확인 창이 뜹니다. 코드가 바뀌면 옛 기록은 쓰이지 않습니다.
 - **스킬.** 판단이 필요한 절차를 스킬로 안내합니다. 진입점은 `mode` 이고, 나머지는 때가 되면 `mode` 가 부릅니다.
 
@@ -116,14 +116,13 @@ claude plugin install bcode@blueprint --scope project
 | `check` | 고치기 전에 다른 곳이 깨지는지 알고 싶을 때 |
 | `test` | 테스트만 따로 만들 때. 되풀이되는 실수를 막을 때도 씁니다 |
 | `status` | 하던 일, 열린 PR, 정할 것을 한눈에 보고 싶을 때 |
-| `new-service` | 새 서비스나 새 레포를 팀 공통 구조로 시작할 때 |
-| `rebuild-service` | 기존 서비스를 팀 공통 구조로 다시 만들 때 |
-| `independent-review` | 머지 전에 작성자가 아닌 모델에게 독립 리뷰를 맡길 때. 리뷰어도 직접 빌드하고 실행합니다. Codex 가 먼저이고, 한도 등으로 돌지 못하면 Claude Fable 이 대신합니다 |
-| `git-flow` | 브랜치를 따고, PR 을 올리고, 배포할 때. `feature` → `develop` → `main` 순서를 지킵니다 |
-| `git-hooks` | 커밋과 푸시 전에 이 컴퓨터에서 검사하게 할 때. 커밋이 막혔을 때도 씁니다 |
-| `workflow` | CI 와 dev, stg, prod 배포 워크플로를 만들 때. 이름과 순서는 [레포 이름과 워크플로](conventions.md)에 있습니다 |
+| `new` | 새 서비스나 새 레포를 팀 공통 구조로 시작할 때 |
+| `rebuild` | 기존 서비스를 팀 공통 구조로 다시 만들 때 |
+| `review` | 머지 전에 작성자가 아닌 모델에게 독립 리뷰를 맡길 때. 리뷰어도 직접 빌드하고 실행합니다. Codex 가 먼저이고, 한도 등으로 돌지 못하면 Claude Fable 이 대신합니다 |
+| `setup` | 커밋·푸시 전 검사, CI, dev·stg·prod 배포 워크플로를 만들 때. `new` 와 `rebuild` 가 끝에 스스로 부릅니다. 커밋이 막혔을 때도 씁니다. 이름과 순서는 [레포 이름과 워크플로](conventions.md)에 있습니다 |
+| `deploy` | 합쳐 둔 코드를 배포할 때. `develop` → `release` → `main` → 버전 태그 순서를 지킵니다 |
 
-읽기 전용 에이전트 `explorer` 와 `arch-reviewer`, Codex 를 대신하는 리뷰어 `independent-reviewer` 도 함께 들어 있습니다. 로컬 훅은 끌 수 있으므로 최종 관문은 CI 입니다. CI 설정은 [도구 안내](index.md)와 `new-service` 스킬에 있습니다.
+읽기 전용 에이전트 `explorer` 와 `arch-reviewer`, Codex 를 대신하는 리뷰어 `independent-reviewer` 도 함께 들어 있습니다. 로컬 훅은 끌 수 있으므로 최종 관문은 CI 입니다. CI 설정은 [도구 안내](index.md)와 `new` 스킬에 있습니다.
 
 ## 업데이트
 

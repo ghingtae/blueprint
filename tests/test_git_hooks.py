@@ -234,7 +234,7 @@ class GitHooks(unittest.TestCase):
         self.assertIn("commit-msg", self.install("--replace").stdout, "꺼지는 훅을 모두 알린다")
 
     def test_notice_speaks_only_in_a_service_without_hooks(self):
-        self.assertIn("git-hooks 스킬", self.script("notice", CLAUDE_PROJECT_DIR=str(self.repo)).stdout)
+        self.assertIn("setup 스킬", self.script("notice", CLAUDE_PROJECT_DIR=str(self.repo)).stdout)
         (self.repo / "archcheck.toml").unlink()
         self.assertEqual("", self.script("notice", CLAUDE_PROJECT_DIR=str(self.repo)).stdout)
         self.assertEqual("", self.script("notice", CLAUDE_PROJECT_DIR=str(self.home)).stdout)

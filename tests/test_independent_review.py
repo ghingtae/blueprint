@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills/independent-review/scripts/review.sh"
+SCRIPT = Path(__file__).resolve().parents[1] / "skills/review/scripts/review.sh"
 FAKE = """#!/bin/sh
 [ "$1" = login ] && exit 0
 while [ $# -gt 0 ]; do

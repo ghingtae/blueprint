@@ -153,7 +153,7 @@ setup() {
     switch_on "$top"
     return
   fi
-  [ -f "$top/archcheck.toml" ] || die "$top 에 archcheck.toml 이 없다. new-service 스킬로 먼저 만든다"
+  [ -f "$top/archcheck.toml" ] || die "$top 에 archcheck.toml 이 없다. new 스킬로 먼저 만든다"
   found="$(roots "$top")"
   [ -n "$found" ] || die "archcheck.toml 에서 [[root]] 의 path 와 lang 을 찾지 못했다"
   if ours "$top" && [ -f "$top/.githooks/commands.sh" ] && [ -n "$lint$test$build" ]; then
@@ -203,7 +203,7 @@ notice() {
   if ours "$top"; then
     echo "이 레포의 커밋·푸시 전 검사가 이 컴퓨터에서는 꺼져 있다. 사용자에게 알리고, 켜도 된다고 하면 다음을 실행한다: sh \"$home/scripts/git_hooks.sh\" on \"$top\""
   else
-    echo "이 레포에는 커밋·푸시 전 검사가 없다. 사용자에게 한 번 알리고, 원하면 git-hooks 스킬로 만든다."
+    echo "이 레포에는 커밋·푸시 전 검사가 없다. 사용자에게 한 번 알리고, 원하면 setup 스킬로 만든다."
   fi
 }
 

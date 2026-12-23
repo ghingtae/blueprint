@@ -929,7 +929,7 @@ def main(argv: list[str] | None = None) -> int:
     start = files[0].parent if files else Path.cwd()
     cfg_path = a.config.resolve() if a.config else find_config(start)
     if cfg_path is None:
-        print(f"archcheck: {CONFIG_NAME} 를 찾지 못했다. new-service 스킬로 설정 파일을 만든다.", file=sys.stderr)
+        print(f"archcheck: {CONFIG_NAME} 를 찾지 못했다. new 스킬로 설정 파일을 만든다.", file=sys.stderr)
         return 3
     try:
         cfg = load_config(cfg_path)

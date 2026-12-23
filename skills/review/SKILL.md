@@ -1,9 +1,9 @@
 ---
-name: independent-review
-description: 머지 전에 작성자가 아닌 모델로 독립 리뷰를 돌린다. 리뷰어도 직접 빌드하고 실행해 본다. 먼저 다른 회사 모델(Codex, GPT)에게 맡기고, 한도 등으로 돌지 못하면 Claude 의 상위 모델 Fable 이 대신한다. "독립 리뷰", "Codex 리뷰" 요청에도 쓴다.
+name: review
+description: 머지 전에 작성자가 아닌 모델로 독립 리뷰를 돌린다. 리뷰어도 직접 빌드하고 실행해 본다. 먼저 다른 회사 모델(Codex, GPT)에게 맡기고, 한도 등으로 돌지 못하면 Claude 의 상위 모델 Fable 이 대신한다. "리뷰해 줘", "독립 리뷰", "Codex 리뷰"에 쓰고, mode 가 PR 을 열기 전에 스스로 쓴다.
 ---
 
-# independent-review
+# review
 
 작성자가 혼자 맞다고 하고 끝내지 않는다. 다른 모델이 **직접 빌드하고 실행해서** 확인한다. 먼저 Codex 에게 맡긴다. 다른 회사 모델은 맹점을 덜 공유하기 때문이다.
 
@@ -13,7 +13,7 @@ description: 머지 전에 작성자가 아닌 모델로 독립 리뷰를 돌린
 2. 목표 파일을 쓴다. 무엇을 왜 바꿨는지, 무엇을 실행해서 무엇을 봤는지 몇 줄로 쓴다. 비밀 값과 고객 데이터는 넣지 않는다.
 3. 실행한다. 몇 분 걸리므로 백그라운드로 돌린다. 리뷰어는 커밋의 사본에서 일하므로 먼저 커밋한다.
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/skills/independent-review/scripts/review.sh" --repo <레포> --base <기준 커밋> [--head <커밋>] --goal-file <목표 파일> [--out <결과.json>]
+   "${CLAUDE_PLUGIN_ROOT}/skills/review/scripts/review.sh" --repo <레포> --base <기준 커밋> [--head <커밋>] --goal-file <목표 파일> [--out <결과.json>]
    ```
 4. 결과 JSON(`merge_ready`, `verdict_reason`, `findings[]`)을 읽는다. 발견마다 적힌 명령을 직접 돌려 확인한다. 맞으면 고치고, 아니면 돌려 본 결과를 이유로 붙여 기각한다.
 5. 고쳤으면 다시 돌린다. 같은 부류의 지적이 두 번 나오면 하나씩 막지 말고 그 고침들이 함께 기댄 전제를 바꾼다.

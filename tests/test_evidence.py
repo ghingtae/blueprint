@@ -1,4 +1,4 @@
-"""실행과 리뷰의 기록, 기록 없이 합치려 할 때 묻는 훅을 진짜 git 레포에서 돌려 본다. gh 는 가짜다."""
+"""실행과 리뷰의 기록, 기록이 있어야 합치는 명령, 그 명령을 거치지 않으면 묻는 훅을 진짜 git 레포에서 돌려 본다. gh 는 가짜다."""
 
 import json
 import os
@@ -10,6 +10,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/evidence.sh"
 GH = """#!/bin/sh
 echo "$*" >> "$GH_LOG"
+[ "$2" = merge ] && exit 0
 [ -n "$GH_HEAD" ] && echo "$GH_HEAD"
 """
 
@@ -65,76 +66,117 @@ class Evidence(unittest.TestCase):
         self.assertEqual("ask", answer["permissionDecision"])
         return answer["permissionDecisionReason"]
 
-    def test_merging_asks_until_both_records_exist_for_exactly_this_code(self):
+    def merged(self, *args, head):
+        """합쳤으면 gh 에 넘긴 인자, 합치지 않았으면 None."""
+        log = self.dir / "gh.log"
+        log.write_text("")
+        r = self.sh("merge", *args, GH_HEAD=head)
+        calls = log.read_text().splitlines()
+        done = [c for c in calls if c.startswith("pr merge")]
+        self.assertEqual(bool(done), r.returncode == 0, r.stderr)
+        self.said = r.stderr + calls[0]
+        return done[0] if done else None
+
+    def test_a_pr_is_merged_only_with_both_records_for_exactly_this_code(self):
         head = self.git("rev-parse", "HEAD")
-        merge = f"gh pr merge 7 --merge --match-head-commit {head}"
-        self.assertIn("실행해서 확인한 기록, 통과한 독립 리뷰", self.asked(merge))
+        self.assertIsNone(self.merged("7", "--merge", head=head))
+        self.assertIn("실행해서 확인한 기록, 통과한 독립 리뷰", self.said)
         self.ok("run", "echo", "됐다")
-        self.assertNotIn("실행해서", self.asked(merge))
+        self.assertIsNone(self.merged("7", "--merge", head=head))
+        self.assertNotIn("실행해서", self.said)
         self.ok("reviewed", "Claude Fable", self.review())
-        self.assertIsNone(self.asked(merge))
-        self.assertIsNone(self.asked("gh pr merge 7 --merge", GH_HEAD=head))
-        changed = self.commit("둘")
-        self.assertIsNotNone(self.asked("gh pr merge 7 --merge", GH_HEAD=changed), "코드가 바뀌면 옛 기록은 쓰지 않는다")
+        self.assertEqual(f"pr merge 7 --merge --match-head-commit {head}", self.merged("7", "--merge", head=head))
+        self.assertIsNone(self.merged("7", "--merge", head=self.commit("둘")), "코드가 바뀌면 옛 기록은 쓰지 않는다")
+        self.assertIsNone(self.merged("7", head="1" * 40), "받지 않은 커밋")
+        self.assertIsNone(self.merged("7", head=""))
 
     def test_records_survive_when_only_the_commit_changes(self):
         self.ok("saw", "화면을 열었다", "목록이 나온다")
         self.ok("reviewed", "Codex", self.review('{"merge_ready": true, "findings": []}'))
         self.git("commit", "-q", "--amend", "-m", "다른 글")
-        self.assertIsNone(self.asked("gh pr merge 7", GH_HEAD=self.git("rev-parse", "HEAD")))
+        self.assertIsNotNone(self.merged(head=self.git("rev-parse", "HEAD")))
 
-    def test_ways_to_write_the_same_merge(self):
-        head = self.git("rev-parse", "HEAD")
+    def test_the_right_pr_is_looked_up(self):
+        for args, looked in (
+            (["--squash", "--body", "고친 것 7 가지", "9"], "pr view 9 --json"),
+            (["-t", "제목 둘", "-R", "o/r", "feature/쿠폰"], "pr view feature/쿠폰 -R o/r --json"),
+            (["--squash", "--repo=o/r"], "pr view -R o/r --json"),
+        ):
+            with self.subTest(args=args):
+                self.merged(*args, head=self.git("rev-parse", "HEAD"))
+                self.assertIn(looked, self.said)
+
+    def test_a_merge_around_the_records_is_asked(self):
+        other = self.dir / "다른 곳"
+        other.mkdir()
         for command in (
             "gh pr merge",
             "gh  pr  merge 7 --squash",
+            "gh\tpr\tmerge 7",
+            "gh pr \\\n  merge 7",
+            "gh 'pr' merge 7",
             "gh -R o/r pr merge 7",
-            "git fetch && gh pr merge --merge 7 -R o/r",
-            "set -e\ngh pr merge https://github.com/o/r/pull/7 --merge",
-            "gh api -X PUT repos/o/r/pulls/7/merge",
-            'echo "합친다"; gh pr merge 7',
+            "gh pr -R o/r merge 7",
+            "git fetch && gh pr merge 7",
+            "set -e\ngh pr merge 7",
+            "bash -c 'gh pr merge 7'",
+            "GH_PAGER= gh pr merge 7",
+            "if true; then gh pr merge 7; fi",
+            "gh api -X PUT repos/o/r/pulls/$N/merge",
+            "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
         ):
             with self.subTest(command=command):
-                log = self.dir / "gh.log"
-                log.unlink(missing_ok=True)
-                self.assertIsNotNone(self.asked(command, GH_HEAD=head))
-                called = log.read_text()
-                self.assertEqual("7" in command, "7 " in called, called)
-                self.assertEqual("-R" in command, "-R o/r" in called, called)
-        log.write_text("")
-        self.asked("gh pr merge --subject 제목 feature/쿠폰 --merge", GH_HEAD=head)
-        self.assertIn("pr view feature/쿠폰 --json", log.read_text(), "브랜치 이름으로도 합친다")
-        self.ok("saw", "a", "b")
-        self.ok("reviewed", "Codex", self.review())
-        two = f"gh pr merge 7 --match-head-commit {head} && gh pr merge 8 --match-head-commit {self.commit('둘')}"
-        self.assertIsNotNone(self.asked(two), "하나라도 기록이 없으면 묻는다")
+                self.assertIsNotNone(self.asked(command))
+        for command in (f"cd '{self.repo}' && gh pr merge 7", "cd $REPO && gh pr merge 7", f"pushd \"{self.repo}\"; gh pr merge 7", "gh pr merge 7 -R o/r"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.asked(command, cwd=other), "어느 레포인지 모르면 묻는다")
 
     def test_other_commands_and_other_repos_are_left_alone(self):
-        for command in ("git merge main", "gh pr view 7 --json mergeCommit", "gh pr list; git merge x", "ls"):
-            self.assertIsNone(self.asked(command))
-        self.assertFalse((self.dir / "gh.log").exists())
-        self.assertIsNone(self.asked("gh pr merge 7", cwd=self.dir), "bcode 를 쓰지 않는 폴더")
-        plain = self.dir / "plain"
-        self.repo.rename(plain)
-        self.repo = plain
-        self.assertIsNotNone(self.asked(f"cd {plain} && gh pr merge 7", cwd=self.dir), "명령이 들어간 폴더를 본다")
+        for command in (
+            "git merge main",
+            "gh pr view 7 --json mergeCommit",
+            "gh pr list; git merge x",
+            "ls",
+            'grep -rn "gh pr merge" Docs',
+            'git commit -m "gh pr merge 앞에서 묻는다"',
+            'gh pr create --title "pr merge gate" --body x',
+            "sh /x/scripts/evidence.sh merge 7 --merge",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self.asked(command))
+        (self.repo / "archcheck.toml").unlink()
+        self.assertIsNone(self.asked("gh pr merge 7"), "bcode 를 쓰지 않는 레포")
+        self.assertEqual("pr merge 7", self.merged("7", head=""))
+        self.assertFalse((self.dir / "gh.log").read_text().startswith("pr view"))
 
-    def test_an_unknown_target_is_asked(self):
-        self.assertIn("찾지 못해", self.asked("gh pr merge 7"))
-        self.assertIn("찾지 못해", self.asked("gh pr merge 7", GH_HEAD="1" * 40))
+    def test_only_a_clear_pass_is_recorded(self):
+        for report in (
+            "머지해도 된다고 보기 어렵다\n고치고 머지\n",
+            "결함이 둘 있다\n\n머지해도 된다고 보기 어렵다\n",
+            '결론: "머지해도 된다" 가 아니라 "고치고 머지" 다.\n',
+            '"merge_ready": true 를 찾는다\n\n고치고 머지\n',
+            '{"merge_ready": false, "why": "\\"merge_ready\\": true"}',
+            "",
+        ):
+            with self.subTest(report=report):
+                self.assertEqual(1, self.sh("reviewed", "x", self.review(report)).returncode)
+        for report in ("**머지해도 된다**\n\n", "머지해도 된다."):
+            self.ok("reviewed", "x", self.review(report))
 
     def test_a_failure_or_a_dirty_folder_is_not_recorded(self):
         self.assertEqual(3, self.sh("run", "sh", "-c", "exit 3").returncode)
-        self.assertEqual(1, self.sh("reviewed", "Codex", self.review("머지해도 된다고 보기 어렵다\n고치고 머지\n")).returncode)
-        self.assertEqual(1, self.sh("reviewed", "Codex", self.review('{"merge_ready": false}')).returncode)
+        self.assertEqual(1, self.sh("run", "sh", "-c", "echo x >> a.txt").returncode, "무엇을 확인했는지 알 수 없다")
+        self.git("checkout", "-q", "a.txt")
         (self.repo / "a.txt").write_text("커밋하지 않음")
         self.assertEqual(1, self.sh("run", "true").returncode)
         self.assertEqual(1, self.sh("saw", "a", "b").returncode)
+        self.assertIn("git 레포가 아니", self.sh("run", "true", cwd=self.dir).stderr)
         shown = self.sh("show").stdout
         self.assertEqual(2, shown.count("- 없음"), shown)
 
     def test_what_was_run_and_seen_is_shown(self):
         self.ok("run", "echo", "263 passed")
+        self.assertEqual("쿠폰\n", self.ok("run", "WORD=쿠폰", "sh", "-c", 'echo "$WORD"').stdout)
         self.ok("saw", "주문 화면을 열었다", "합계가 3,000원이다")
         self.ok("reviewed", "Claude Fable", self.review())
         shown = self.sh("show").stdout
