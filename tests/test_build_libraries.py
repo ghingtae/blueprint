@@ -1,6 +1,7 @@
 """빌드를 막는 라이브러리를 진짜 빌드로 돌려 본다. AI 도 플러그인도 없이 구조를 어긴 코드가 빌드되지 않아야 한다."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -32,10 +33,10 @@ class BuildLibraries(unittest.TestCase):
         file.write_text(text, encoding="utf-8")
         return file
 
-    def vite(self):
+    def vite(self, root="."):
         entry = json.loads((HARNESS / "package.json").read_text(encoding="utf-8"))["exports"]["./vite"]["default"]
         code = CALL % json.dumps((HARNESS / entry).as_uri())
-        return subprocess.run(["node", "--input-type=module", "-e", code, str(self.repo)], capture_output=True, text=True)
+        return subprocess.run(["node", "--input-type=module", "-e", code, str(self.repo / root)], capture_output=True, text=True)
 
     def test_a_vite_build_stops_on_a_violation(self):
         self.write("archcheck.toml", CONFIG % "typescript")
@@ -47,31 +48,49 @@ class BuildLibraries(unittest.TestCase):
         self.assertEqual(1, r.returncode)
         self.assertIn("[A08]", r.stderr)
 
+    def test_a_vite_app_in_a_subfolder_uses_the_settings_above_it(self):
+        self.write("archcheck.toml", (CONFIG % "typescript").replace('"src"', '"web/src"'))
+        file = self.write("web/src/ordering/domain/order.ts", "export const a = 1;\n")
+        r = self.vite("web")
+        self.assertEqual(0, r.returncode, r.stderr)
+        file.write_text('import React from "react";\nexport const a = React;\n', encoding="utf-8")
+        self.assertIn("[A08]", self.vite("web").stderr)
+
     def test_a_vite_build_stops_when_nothing_can_be_checked(self):
         self.repo.mkdir()
         self.assertEqual(1, self.vite().returncode)
 
-    def cargo(self):
-        return subprocess.run(["cargo", "build", "--offline"], cwd=self.repo, capture_output=True, text=True)
-
     def test_a_cargo_build_stops_until_the_violation_is_gone(self):
-        self.write("archcheck.toml", CONFIG % "rust")
+        """cargo workspace 가 레포의 하위 폴더에 있어도, 빌드 폴더의 이름이 달라도 같다."""
+        for base, target in ((".", "target"), ("backend", "target"), ("backend", "out/build")):
+            with self.subTest(base=base, target=target):
+                shutil.rmtree(self.repo, ignore_errors=True)
+                self.check_cargo(base, target)
+
+    def check_cargo(self, base, target):
+        repo = self.repo
+        self.write("archcheck.toml", (CONFIG % "rust").replace('"src"', json.dumps(f"{base}/src".removeprefix("./"))))
+        self.repo = repo / base
+        self.addCleanup(setattr, self, "repo", repo)
+        env = os.environ | {"CARGO_TARGET_DIR": str(self.repo / target)}
+        cargo = lambda: subprocess.run(["cargo", "build", "--offline"], cwd=self.repo, env=env, capture_output=True, text=True)
         self.write("Cargo.toml", '[workspace]\nresolver = "3"\nmembers = ["src/app"]\n')
         self.write("src/app/Cargo.toml", '[package]\nname = "order-api"\nversion = "0.1.0"\nedition = "2024"\n'
                    f"[build-dependencies]\nbcode-build = {{ path = {json.dumps(str(HARNESS / 'libraries/rust'))} }}\n")
         self.write("src/app/build.rs", "fn main() { bcode_build::check(); }\n")
         self.write("src/app/src/main.rs", "fn main() {}\n")
-        r = self.cargo()
+        r = cargo()
         self.assertEqual(0, r.returncode, r.stderr)
         # 이 crate 밖의 파일이라 cargo 가 스스로는 다시 보지 않는다.
         self.write("src/billing/domain/src/lib.rs", "")
         for _ in range(2):
-            r = self.cargo()
+            r = cargo()
             self.assertNotEqual(0, r.returncode)
             self.assertIn("[A02]", r.stderr)
         shutil.rmtree(self.repo / "src/billing")
-        self.assertEqual(0, self.cargo().returncode)
-        self.assertNotIn("Compiling", self.cargo().stderr, "바뀐 것이 없으면 다시 돌지 않는다")
+        self.assertEqual(0, cargo().returncode)
+        self.assertNotIn("Compiling", cargo().stderr, "바뀐 것이 없으면 다시 돌지 않는다")
+        self.repo = repo
 
     def test_every_place_that_names_the_version_names_the_same_one(self):
         toml = lambda name: tomllib.loads((HARNESS / name).read_text(encoding="utf-8"))

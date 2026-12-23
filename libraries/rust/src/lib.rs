@@ -16,7 +16,8 @@ pub fn check() {
     let Some(repo) = package.ancestors().find(|dir| dir.join(CONFIG).is_file()) else {
         panic!("{} 에서 위로 올라가며 {CONFIG} 를 찾지 못했다", package.display());
     };
-    watch(repo);
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("build.rs 에서 부른다"));
+    watch(repo, &out);
     let bcode = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../bin")
         .join(if cfg!(windows) { "bcode.exe" } else { "bcode" });
@@ -33,14 +34,19 @@ pub fn check() {
 }
 
 /// 다른 crate 의 파일이 바뀌어도 다시 검사하게 한다. cargo 는 적힌 폴더의 안까지 본다.
-/// 빌드가 스스로 쓰는 폴더를 넣으면 바뀐 것이 없어도 빌드할 때마다 다시 돈다.
-fn watch(repo: &Path) {
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("build.rs 에서 부른다"));
-    let entries = fs::read_dir(repo).unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", repo.display()));
+/// 빌드가 스스로 쓰는 폴더를 넣으면 바뀐 것이 없어도 빌드할 때마다 다시 돈다. 그래서 그 폴더에 닿을 때까지만 한 단계씩 내려간다.
+fn watch(dir: &Path, out: &Path) {
+    let entries = fs::read_dir(dir).unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", dir.display()));
     for entry in entries {
-        let path = entry.unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", repo.display())).path();
+        let path = entry.unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", dir.display())).path();
         let hidden = path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.'));
-        if !hidden && !out.starts_with(&path) && !path.ends_with("target") && !path.ends_with("node_modules") {
+        // cargo 는 빌드 폴더에 이 표시를 둔다. 이름은 target 이 아닐 수 있다.
+        if hidden || path.ends_with("node_modules") || path.join("CACHEDIR.TAG").is_file() {
+            continue;
+        }
+        if out.starts_with(&path) {
+            watch(&path, out);
+        } else {
             println!("cargo:rerun-if-changed={}", path.display());
         }
     }
