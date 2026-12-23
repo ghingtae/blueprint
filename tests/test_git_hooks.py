@@ -65,7 +65,7 @@ class GitHooks(unittest.TestCase):
         log.unlink()
         r = self.git("push", "-q", str(self.home / "remote.git"), "main:other")
         self.assertEqual(0, r.returncode, r.stderr)
-        log.unlink()
+        self.assertFalse(log.exists(), "원격에 이미 있는 커밋은 다시 검사하지 않는다")
         r = self.git("push", "-q", str(self.home / "remote.git"), ":other")
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertFalse(log.exists(), "지우기만 하는 푸시는 검사하지 않는다")
@@ -113,6 +113,14 @@ class GitHooks(unittest.TestCase):
         (self.home / "log").unlink()
         for ref in ("refs/tags/v1.0.0", "v1.0.0^{}:refs/heads/stable"):
             r = self.push(ref)
+            self.assertEqual(0, r.returncode, r.stderr)
+        # 배포 도구가 태그로만 올린 커밋으로 stable 을 옮긴다. 주소로 올려도 같다.
+        remote = str(self.home / "remote.git")
+        made = self.git("commit-tree", "v1.0.0^{tree}", "-p", "v1.0.0", "-m", "배포", cwd=remote).stdout.strip()
+        self.git("tag", "v2.0.0", made, cwd=remote)
+        self.git("fetch", "-q", "--tags")
+        for to in ("origin", remote):
+            r = self.push("v2.0.0^{}:refs/heads/stable" if to == "origin" else "v2.0.0^{}:refs/heads/again", to)
             self.assertEqual(0, r.returncode, r.stderr)
         self.assertFalse((self.home / "log").exists())
 
@@ -314,6 +322,9 @@ class GitHooks(unittest.TestCase):
         self.assertNotEqual(0, self.push(remote=str(self.home / "remote.git")).returncode, "대신 보는 곳이 없으면 올리지 않는다")
         ci = self.repo / ".github/workflows/arch.yml"
         ci.parent.mkdir(parents=True)
+        ci.write_text("# uses: ghingtae/tool-rust-blueprint-bcode/.github/workflows/arch.yml@v0.2.9 는 지웠다\n")
+        self.commit("a.txt", "주석")
+        self.assertNotEqual(0, self.push(remote=str(self.home / "remote.git")).returncode)
         ci.write_text((HARNESS / "templates/arch.yml").read_text())
         self.commit("a.txt", "y")
         r = self.push(remote=str(self.home / "remote.git"))
