@@ -192,7 +192,7 @@ Python 검사기와 Rust 판이 둘 다 이 설정으로 레포를 검사한다.
 | `crates/structure/services/x.rs` | A01 |
 | `crates/hook/domain/src/lib.rs` (선언하지 않은 컨텍스트) | A02 |
 
-CI(`.github/workflows/test.yml`)에 자기 검사 단계를 더했다. 3단계부터는 같은 커밋에서 빌드한 `bcode check` 가 이 일을 한다. Rust 루트의 검사는 `Cargo.toml` 의 의존과 파일 자리를 본다. `.rs` 파일의 `use` 문은 읽지 않는다. 그 부분은 컴파일러가 맡는다.
+푸시 전 검사(`.githooks/commands.sh`)가 자기 검사를 한다. 3단계부터는 같은 커밋에서 빌드한 `bcode check` 가 이 일을 한다. Rust 루트의 검사는 `Cargo.toml` 의 의존과 파일 자리를 본다. `.rs` 파일의 `use` 문은 읽지 않는다. 그 부분은 컴파일러가 맡는다.
 
 ## 4. 핵심 타입
 
@@ -695,7 +695,7 @@ ruff 가 표준 라이브러리에서 다르게 본 파일 하나는 `test_lazy_
 - 인자의 따옴표. 스크립트에는 큰따옴표와 줄바꿈이 있다. Rust 표준 라이브러리의 `Command` 는 인자를 MSVC 런타임의 규칙으로 감싼다. Python 의 `subprocess` 도 같은 규칙이다(문서 지식).
 - `node` 찾기. `Command::new("node")` 는 Windows 에서 `.exe` 를 붙여 실행 파일의 폴더, 시스템 폴더, PATH 순으로 찾는다. `node.cmd` 같은 셸 래퍼만 있는 설치는 찾지 못한다. Python 판의 `subprocess.run(["node", ...])` 도 같다.
 - 출력의 인코딩. 두 판 모두 node 의 stdout 을 UTF-8 로 읽고, 읽지 못하면 꼴 오류다. stderr 는 두 판 모두 읽지 못한 바이트를 U+FFFD 로 바꿔 읽는다.
-- 확인은 CI 가 한다. `test.yml` 의 rust 작업이 windows-latest 에서 node 와 `npm ci` 를 준비하고 node 를 부르는 테스트(`crates/app/tests/check.rs`, `hooks.rs`, `structure-infrastructure` 의 fixture 계약)를 돌린다. 이 브랜치의 CI 는 아직 돌지 않았다.
+- Windows 에서는 확인하지 않는다. 2026-12-24 에 사용자가 GitHub 의 테스트를 모두 없애고 로컬(macOS)에서만 하기로 정했다. 그 전까지는 windows-latest 에서 node 를 부르는 테스트(`crates/app/tests/check.rs`, `hooks.rs`, `structure-infrastructure` 의 fixture 계약)를 포함한 `cargo test` 가 통과했다.
 
 **실측(macOS, Node 24.6.0, typescript 6.0.3, 릴리스 빌드).** 세 말뭉치를 TypeScript 루트의 `ordering/domain` 아래에 두고 두 판의 `check` 를 돌렸다. 외부 의존이 전부 A08 이 되므로 읽은 의존이 출력에 드러난다.
 
@@ -889,7 +889,7 @@ Windows 에서 더 할 일이다.
 
 - 훅의 matcher 에 `PowerShell` 을 더한다. Git Bash 가 없으면 셸 명령이 PowerShell 도구로 가므로, 지금의 `Bash` matcher 만으로는 guard 와 post-bash 가 돌지 않는다.
 - guard 의 명령 낱말 가르기(`shlex.split`)를 PowerShell 문법에서도 보호 경로가 드러나게 한다. 백슬래시 경로를 `/` 로 바꿔 패턴과 맞춘다.
-- 경로. 드라이브 문자, `\\?\` 접두사, 대소문자를 구분하지 않는 볼륨, 심볼릭 링크 대신 쓰이는 정션. `core-platform` 의 테스트를 Windows 러너에서 돌린다.
+- 경로. 드라이브 문자, `\\?\` 접두사, 대소문자를 구분하지 않는 볼륨, 심볼릭 링크 대신 쓰이는 정션. Windows 에서는 테스트하지 않는다(2026-12-24 부터).
 - post-bash 는 `git` 이 없을 수 있다. 그때는 계약대로 레포 전체를 검사한다.
 
 ### 8.4 바이너리와 리뷰한 소스의 대응
@@ -921,7 +921,7 @@ Windows 에서 더 할 일이다.
 
 사용자와 서비스 CI 가 쓰는 태그는 지금처럼 `v0.3.0` 이다. main 에 CI 가 커밋을 직접 넣는 일은 없다(PR 을 연다). 소스 브랜치에는 바이너리가 들어가지 않으므로 리뷰는 소스 diff 만 본다.
 
-재현 가능한 빌드는 보조 수단으로 둔다. Linux 두 대상은 `release.yml` 이 별도 작업에서 한 번 더 빌드해 해시가 같은지 본다. macOS 와 Windows 는 서명과 링커 때문에 같은 해시가 나오는지 모른다(미확인). 주된 보증은 4번의 증명이다.
+재현 가능한 빌드는 확인하지 않는다. 보증은 4번의 증명이다.
 
 비용도 있다. 배포 태그마다 바이너리 일곱 개가 git 저장소에 쌓인다. 크기는 7.6절의 값에 `toml`, `regex`, 유니코드 표가 더해진 만큼이다(재지 않았다). 배포 커밋은 `stable` 을 이으므로 `stable` 을 통째로 받으면 앞 배포의 실행 파일도 함께 받는다. Claude Code 가 플러그인을 받을 때 다른 태그의 객체까지 받는지는 모른다(미확인). 저장소가 무거워지면 마켓플레이스의 `archive` 소스(sha256 을 고정한 zip)로 바꿀 수 있다. 이 선택은 열린 결정이다(12절).
 
@@ -1115,23 +1115,23 @@ rust = [
 | 자기 검사 | `bcode check` 와 `python3 archcheck/archcheck.py` 둘 다 "위반 없음" |
 | Python 테스트 | 84개 통과. 3·4·5차 리뷰 뒤에 열아홉 늘었다(`tests/test_diff_cli.py` 열, `tests/test_release_workflow.py` 넷, `tests/test_compare.py` 다섯) |
 | `cargo test --workspace` | 233개 통과 |
-| CI | `test.yml` 이 macOS, Linux, Windows 에서 fmt, clippy, test, 자기 검사를 돌리고 macOS 와 Linux 에서 Python 테스트와 동등성 비교를 돌린다. **이 문서를 쓰는 시점에 CI 결과를 보지 못했다.** Windows 와 Linux 에서 통과하는지는 미확인이다 |
+| 테스트 | `.githooks/pre-push` 가 개발하는 컴퓨터(macOS)에서 fmt, clippy, test, 자기 검사, Python 테스트(3.11 과 지금 버전), 동등성 비교, 실행 시험을 돌린다. GitHub 는 테스트하지 않는다(2026-12-24 사용자 결정) |
 
 Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않았다.
 
 ### 2단계. 동등성
 
-- 할 일. `Parity/diff_cli.py` 와 `Parity/expected_diffs.toml` 을 9절대로 만든다(만들었다). 1층 비교기(`Parity/compare.py`)는 이미 `Parity/` 에 있고 새 구현을 부른다. CI 에서 macOS 와 Linux 로 돌린다(`test.yml` 의 `parity` 작업. 결과는 미확인). 팀 서비스 레포에서 4층 비교를 한다(하지 않았다).
+- 할 일. `Parity/diff_cli.py` 와 `Parity/expected_diffs.toml` 을 9절대로 만든다(만들었다). 1층 비교기(`Parity/compare.py`)는 이미 `Parity/` 에 있고 새 구현을 부른다. `.githooks/pre-push` 가 macOS 에서 돌린다. 팀 서비스 레포에서 4층 비교를 한다(하지 않았다).
 - 완료 조건.
-  - fixture 와 훅 시나리오에서 `expected_diffs.toml` 밖의 차이가 0건이고 쓰이지 않은 예외도 0건이다. macOS 와 Linux 둘 다에서다. macOS 에서는 통과한다(실측. 280개 시나리오를 바이트로 비교, 쓰인 예외 11). Linux 는 CI 가 본다.
+  - fixture 와 훅 시나리오에서 `expected_diffs.toml` 밖의 차이가 0건이고 쓰이지 않은 예외도 0건이다. macOS 에서는 통과한다(실측. 280개 시나리오를 바이트로 비교, 쓰인 예외 11). Linux 는 2026-12-24 까지 GitHub 에서 통과했고 그 뒤로는 보지 않는다.
   - 비교한 시나리오 수가 CI 에 적은 하한 이상이다.
-  - `expected_diffs.toml` 의 모든 항목이 9.3절의 분류 중 하나이고 사용자가 승인했다. **채워졌다.** 2026-12-23 에 사용자가 스물네 항목을 모두 승인했다. 승인하지 않은 항목이 새로 생기면 CI 의 "미승인 예외 수" 단계가 다시 실패한다(9.3절).
+  - `expected_diffs.toml` 의 모든 항목이 9.3절의 분류 중 하나이고 사용자가 승인했다. **채워졌다.** 2026-12-23 에 사용자가 스물네 항목을 모두 승인했다. 승인하지 않은 항목이 새로 생기면 푸시 전 검사가 실패한다(9.3절).
   - 팀 서비스 레포(백엔드, ML, 웹, iOS, Android 각 하나 이상)에서 두 판의 기록이 같거나, 다른 기록이 전부 승인된 예외다.
   - 표준 라이브러리 말뭉치에서 `compare.py --skip-dir site-packages --min-files 1900 --expect Parity/stdlib_expected.toml` 이 네 묶음(버전 지정 없음, 3.9, 3.11, 3.13) 모두 0 으로 끝난다. 표가 7.2절의 수치다. 지금 통과한다(실측).
 
 ### 3단계. 배포와 훅 교체
 
-- 2026-12-24 에 바꾼 것. 배포 커밋은 부모 없는 커밋이 아니라 지금의 `stable` 을 부모로 잇는다. 사용자가 `stable` 을 따라가므로 그 브랜치를 앞으로만 옮길 수 있어야 한다. `release.yml` 은 배포 태그와 Release 까지 만들고, `stable` 은 시험판을 확인한 사람이 옮긴다. Windows 선택기는 `IsWow64Process2` 대신 Windows 가 32비트 프로세스에 주는 환경 변수 `PROCESSOR_ARCHITEW6432` 로 고른다. 그 값을 바꿔도 함께 배포한 두 실행 파일 밖의 것은 실행하지 못한다. 배포에 쓰는 파일을 바꾼 PR 은 여섯 장비에서 `launcher/smoke.mjs` 를 돌린다.
+- 2026-12-24 에 바꾼 것. 배포 커밋은 부모 없는 커밋이 아니라 지금의 `stable` 을 부모로 잇는다. 사용자가 `stable` 을 따라가므로 그 브랜치를 앞으로만 옮길 수 있어야 한다. `release.yml` 은 배포 태그와 Release 까지 만들고, `stable` 은 시험판을 확인한 사람이 옮긴다. Windows 선택기는 `IsWow64Process2` 대신 Windows 가 32비트 프로세스에 주는 환경 변수 `PROCESSOR_ARCHITEW6432` 로 고른다. 그 값을 바꿔도 함께 배포한 두 실행 파일 밖의 것은 실행하지 못한다. `launcher/smoke.mjs` 는 푸시 전 검사가 개발하는 컴퓨터에서 돌린다. 장비별 실행 시험과 Linux 재빌드 대조는 2026-12-24 에 사용자 결정으로 없앴다. Windows 와 Linux 용 실행 파일은 만들기만 하고 돌려 보지 않는다.
 - 2026-12-23 에 더한 것. 새 버전 알림(`hooks/update_notice.py`)은 Python 판에만 있고 비교 대상이 아니다. 구조를 판정하지 않고 네트워크(`curl`)를 쓰기 때문이다. 이 단계에서 `bcode hook update-notice` 로 옮긴다. 플러그인 배포는 `stable` 브랜치로 하고(`Docs/contributing.md`), 아래의 배포 태그와 마켓플레이스 계획은 그 브랜치가 배포 트리를 가리키게 고쳐 다시 정한다.
 - 할 일. main 의 `marketplace.json` 이 지금의 배포 태그(`v0.2.x`)를 가리키게 먼저 바꾼다(8.4절. 그래야 훅을 바꾼 main 이 기본 설치로 나가지 않는다). `release.yml`, `scripts/verify_release.sh`, `scripts/dev_plugin.sh`, 선택 스크립트 `launcher/bcode.sh`, Windows 선택기를 만든다. `hooks/hooks.json` 의 다섯 명령을 exec form 으로 바꾸고 matcher 에 `PowerShell` 을 더한다. `templates/arch.yml` 과 `.github/workflows/arch.yml` 을 8.6절대로 바꾼다. `skills/new-service/SKILL.md` 가 `bcode new-service` 를 부르게 하고, `skills/arch/SKILL.md`, `templates/CLAUDE.md`, `scripts/new_service.py` 가 만드는 안내의 `python3 .../archcheck.py` 를 `bcode check` 로 바꾼다. `rules.toml` 의 A12 고치는 법("typescript 버전을 올린다")을 "bcode 를 올린다"로 바꾼다. Python 판 소스와 테스트는 남겨 2단계 비교를 CI 에서 계속 돌린다.
 - 완료 조건.
@@ -1193,16 +1193,16 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 
 - **ruff 는 내부 crate 다.** API 가 예고 없이 바뀐다. 버전을 고정하고, 올리는 주기는 새 Python 문법이 필요할 때로 한정한다.
 - **TypeScript 서비스의 검사는 node 와 `typescript` 패키지에 달려 있다(7.3절).** 없으면 의존을 검사하지 못하고 실패로 끝난다. 통과가 되지는 않는다. 서비스에 깔린 `typescript` 의 판이 다르면 같은 파일의 판정이 달라질 수 있다. Python 판도 같았다. 편집 뒤 훅은 파일 하나에 100 ms 쯤 든다(node 를 띄우고 패키지를 읽는 시간. 실측).
-- **Windows 에서 node 를 부르는 길은 돌려 보지 않았다(7.3절).** 명령줄 길이, 인자의 따옴표, `node.exe` 찾기는 문서 지식으로 적었다. CI 의 windows-latest 가 처음 확인한다. `node.cmd` 같은 셸 래퍼만 있는 설치에서는 node 를 찾지 못한다(Python 판도 같다).
+- **Windows 에서 node 를 부르는 길은 더 확인하지 않는다(7.3절).** 명령줄 길이, 인자의 따옴표, `node.exe` 찾기는 문서 지식으로 적었다. 2026-12-24 까지는 GitHub 의 windows-latest 에서 통과했다. `node.cmd` 같은 셸 래퍼만 있는 설치에서는 node 를 찾지 못한다(Python 판도 같다).
 - **CPython 만 거절하는 입력(7.2절).** 둘을 찾아 맞췄지만 범위를 모른다.
-- **경로 풀기를 직접 쓴다(4.2절).** 지난 리뷰의 결함이 몰린 곳이고 Windows 가 더해졌다. 테스트를 먼저 옮기고 세 운영체제 러너에서 돌린다.
+- **경로 풀기를 직접 쓴다(4.2절).** 지난 리뷰의 결함이 몰린 곳이고 Windows 가 더해졌다. 테스트를 먼저 옮겼다. 지금은 macOS 에서만 돌린다.
 - **파일시스템 오류가 실패가 된다(6절).** 정상 환경에서 새 실패가 나올 수 있다. 2단계에서 팀 장비로 확인한다.
 - **Windows 는 한 번도 실행하지 않았다.** 이 문서의 Windows 내용은 문서 인용과 추정이다. 훅 실행, 경로, PowerShell 명령의 보호 판정이 모두 3단계의 시험에 걸려 있다.
 - **musl 정적 빌드와 일곱 대상의 교차 빌드를 해 보지 않았다.**
 - **crate 18개의 빌드 시간.** 뼈대의 `cargo check` 는 1.7초였다(코드가 없을 때). 의존 crate 를 개발 빌드에서도 최적화하게 한 뒤(7.5절) 파서 crate 들을 다시 빌드하는 데 47초가 걸렸다(실측. `cargo test -p structure-outbound` 한 번). 그 뒤의 증분 빌드는 1초 안팎이다. 빈 target 에서 workspace 전체를 빌드하는 시간은 재지 않았다.
 - **PowerShell 명령의 낱말 가르기는 근사다(4.5절).** 따옴표와 백틱, 연산자 글자만 안다. Windows 에서 돌려 보지 않았다.
 - **`new-service` 가 쓰는 도중에 실패하는 경우는 실행 파일 수준에서 확인하지 못했다.** 파일을 연 뒤 `write` 가 실패하는 경우다. 그때 덜 찬 파일이 남고 그 자리를 알린다. 쓰기 실패를 넣어 보는 단위 테스트(`a_file_that_could_not_be_filled_is_reported_as_left_partial`)와 잠긴 폴더로 만드는 실제 실패(`a_folder_that_cannot_be_written_keeps_what_was_made_before_it`)로 나눠 확인했다(`Design/test-mapping.md`).
-- **`release.yml` 의 공개 단계는 한 번도 돌리지 않았다.** 빌드와 장비별 실행 시험은 PR 에서 돈다. 출처 증명과 Release 는 소스 태그를 밀어야 돈다.
+- **`release.yml` 의 공개 단계는 한 번도 돌리지 않았다.** 빌드, 출처 증명, Release 가 모두 소스 태그를 밀어야 돈다. Linux 와 Windows 빌드는 2026-12-24 에 GitHub 에서 통과했고, macOS 빌드는 장비를 배정받지 못해 GitHub 에서 확인하지 못했다.
 - **`toml` crate 는 TOML 1.1 을 읽는다.** Python 3.14 이하의 Python 판보다 느슨하다(7.7절, 열린 결정 15). Python 3.15.0 의 `tomllib` 도 1.1 을 읽는다(실측).
 - **guard 가 Python 판을 품는다는 것은 무작위 명령 6000개, 문자 범위가 든 무작위 패턴 6000개와 손으로 고른 시나리오로 본 것이다.** 증명이 아니다. 패턴 일치는 CPython 의 `fnmatch.translate` 를 따라 적은 것이라 CPython 이 그 변환을 바꾸면 어긋난다(잰 버전은 3.15.0. 부록 I 10번). 명령을 만드는 낱말 목록(`Parity/fuzz_guard.py` 의 `ATOMS`)에 없는 글자 조합은 보지 못했다. Bash 가 기준인 검사(부록 Y 4번)도 그 재료(`BASH_PATHS`, `BASH_DECOYS`, `BASH_JOINTS`)로 지은 명령만 본다. 값을 계산해야 아는 인자(변수와 명령 치환의 값, 와일드카드, `$'\x2e'` 같은 이스케이프 표기)는 guard 가 보지 않는다.
 - **`new-service` 는 같은 대상 경로를 다른 프로세스가 동시에 바꾸는 상황을 지원하지 않는다. 그런 경우의 결과는 정의하지 않는다(부록 Z).** 이 명령은 한 사용자가 한 번 실행하는 생성 명령이고 막는 검사가 아니다. Python 판에는 동시 작업자에 대한 보호가 없다. 22차부터 26차까지 "실행 중에 다른 프로세스가 임시 폴더나 중간 폴더를 바꿔치기한다"는 지적은 고칠 때마다 다음 지적을 낳았다. 26차의 셋도 이 부류였다. 27차 리뷰 뒤 임시 폴더가 없어져 남은 것은 하나다. 중간 폴더가 링크인지 본 뒤에 링크로 바뀌면 따라간다(26차 2번). 틈을 없애려면 폴더 핸들을 기준으로 여는 방식(`openat`)이 필요하고 표준 라이브러리에 없다. 이미 있는 단순한 보호는 그대로 둔다. 있던 파일은 덮어쓰지 않고, 링크인 중간 폴더는 거치지 않고, 제자리에 놓은 것은 다시 지우지 않는다.
@@ -1210,7 +1210,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 - **짝 없는 서로게이트가 든 모듈 이름은 파일을 막는다(7.3절).** tsc 가 읽은 모듈 이름에 `\uD800` 같은 값이 짝 없이 있으면 두 판 모두 그 파일을 A12 로 알린다(17차 리뷰 전에는 Rust 판만). tsc 가 의존으로 읽는 자리의 문자열만 해당한다. 설명 글이나 예제의 문자열은 걸리지 않는다. JS 라이브러리 말뭉치 12,113개 파일에서 두 판의 출력이 같았으므로 0건이다(실측).
 - **승인 기록은 형식만 검사한다(9.3절, 열린 결정 14).** 브랜치 보호와 CODEOWNERS 가 없는 동안에는 `approved` 를 누가 고쳐 적었는지 아무것도 확인하지 않는다.
 - **`new-service` 는 만든 것을 되돌리지 않는다(부록 Y 1번, 부록 AA 3, 4, 7번).** 22차부터 25차까지 차례마다 되돌리기가 다른 작업자의 파일을 지우는 경우가 나왔다. 여럿이 쓰는 폴더에서 이번 실행이 만든 것만 골라 지울 수 있다는 전제를 버렸다. 25, 26차에는 이번 실행만 쓰는 임시 폴더에 만들어 이름 바꾸기와 하드 링크로 놓았다. 27차에 그 구조에서 셋이 더 나왔다. 하드 링크의 실패를 까닭을 가리지 않고 복사로 넘겼고, 복사하다 실패하면 덜 찬 파일을 남긴 채 지웠다고 알렸고, 하위 폴더에서 만들어 옮긴 파일에는 폴더가 한 세대만 물려주는 ACL 이 붙지 않았다. 마지막 것은 옮겨 놓는 구조로는 고칠 수 없다. 파일이 물려받는 것은 만든 자리에서 정해진다(macOS 에서 `chmod +a "everyone deny chown,file_inherit"` 로 재현했다. 그 폴더에 바로 만든 파일에는 붙고 하위 폴더에서 만들어 하드 링크로 놓은 파일에는 붙지 않는다). 그래서 Python 판처럼 만들 자리에 바로 만든다. 없는 폴더는 위에서부터 `create_dir` 로, 파일은 `create_new` 로 만들어 있던 것을 덮어쓰지 않는다. 남는 것은 셋이다. 첫째, 만드는 도중에 실패하면(한 폴더만 쓸 수 없다, 공간이 없다, 그 사이에 누가 같은 이름을 만들었다) 앞서 만든 것이 남는다. 그 자리를 알리고 1 로 끝난다. 같은 입력으로 다시 돌리면 남은 것만 만든다. Python 판은 이 경우 만든 것을 경로로 지운다. 둘째, 파일을 새로 연 뒤 쓰다가 실패하면 덜 찬 파일이 남는다. 그 자리를 따로 알린다. 지워야 다시 돌릴 수 있다(내용이 다른 파일로 보인다). 셋째, 새 레포의 폴더가 한 번에 나타나지 않는다. 만드는 동안 다른 프로세스가 덜 만들어진 폴더를 볼 수 있다. Windows 에서는 돌려 보지 않았다(`x86_64-pc-windows-msvc` 대상 clippy 까지).
-- **CI 는 이 장비에서 돌려 보지 못했다.** `test.yml` 에 세 운영체제 러너의 fmt, clippy, test, 자기 검사와 동등성 비교를 넣었지만 결과를 보지 못했다. 동등성 비교는 Python 3.15.0 을 고정해 쓴다. 러너에 그 버전이 없으면 그 작업은 시작하지 못한다(미확인). Linux 러너에서 권한 000 테스트는 root 로 돌면 건너뛴다(테스트가 스스로 확인한다).
+- **Windows 와 Linux 에서 테스트하지 않는다.** 2026-12-24 에 GitHub 의 테스트를 없앴다. 그 두 곳에서만 나는 결함은 쓰는 사람이 먼저 만난다.
 
 ## 부록 A. 1차 독립 리뷰 지적 23건 처리
 

@@ -24,6 +24,13 @@ def publish_steps() -> list[tuple[str, str]]:
 
 
 class ReleaseOrder(unittest.TestCase):
+    def test_github_builds_a_release_but_tests_nothing(self):
+        """테스트는 .githooks 가 로컬에서 한다. GitHub 는 소스 태그를 밀었을 때 실행 파일을 만들기만 한다."""
+        started_by_a_pr = [f.name for f in WORKFLOW.parent.glob("*.yml") if re.search(r"^  pull_request", f.read_text(encoding="utf-8"), re.M)]
+        self.assertEqual([], started_by_a_pr)
+        jobs = re.findall(r"^  ([a-z]+):$", WORKFLOW.read_text(encoding="utf-8").split("\njobs:\n")[1], re.M)
+        self.assertEqual(["preflight", "build", "selector", "publish"], jobs)
+
     def position(self, needle: str) -> int:
         found = [i for i, (_, body) in enumerate(publish_steps()) if needle in body]
         self.assertTrue(found, f"{needle!r} 를 쓰는 단계가 없다")
@@ -130,12 +137,6 @@ class Integrity(unittest.TestCase):
             self.assertIn(f"${{{{ needs.build.outputs.{target} }}}}  {name}\n", step)
         self.assertIn("      sha256: ${{ steps.sha256.outputs.sha256 }}\n", selector)
         self.assertIn("${{ needs.selector.outputs.sha256 }}  bcode.exe\n", step)
-
-    def test_the_rebuild_is_compared_with_the_same_hash_not_with_a_download(self):
-        reproduce = job("reproduce")
-        self.assertNotIn("download-artifact", reproduce)
-        self.assertIn("needs.build.outputs[matrix.target]", reproduce)
-        self.assertIn("sha256sum --check", reproduce)
 
     def run_check(self, files: dict[str, bytes], expected: dict[str, str], broken_find: str = "") -> subprocess.CompletedProcess:
         """broken_find 는 그 인자가 든 find 호출을 아무것도 내지 않고 실패하게 한다."""
