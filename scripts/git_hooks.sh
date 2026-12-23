@@ -163,9 +163,12 @@ setup() {
   turned_off "$top"
   mkdir -p "$top/.githooks" || die ".githooks 를 만들지 못했다"
   if ! ours "$top"; then
+    # 하나라도 옮길 수 없으면 아무것도 옮기지 않는다.
+    for name in pre-commit pre-push pre-merge-commit run.sh commands.sh; do
+      [ -e "$top/.githooks/$name" ] && [ -e "$top/.githooks/$name.old" ] && die ".githooks/$name.old 가 이미 있어 옛 훅을 옮겨 두지 못했다. 그 파일을 치우고 다시 한다"
+    done
     for name in pre-commit pre-push pre-merge-commit run.sh commands.sh; do
       [ -e "$top/.githooks/$name" ] || continue
-      [ ! -e "$top/.githooks/$name.old" ] || die ".githooks/$name.old 가 이미 있어 옛 훅을 옮겨 두지 못했다"
       mv "$top/.githooks/$name" "$top/.githooks/$name.old" || die "옛 $name 을 옮기지 못했다"
       echo "옛 훅을 .githooks/$name.old 로 옮겨 두었다."
     done

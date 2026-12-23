@@ -107,6 +107,22 @@ class GitHooks(unittest.TestCase):
         self.package(self.repo, lint="true", test="true")
         self.assertEqual(0, self.commit("b.txt").returncode)
 
+    def test_settings_alone_are_not_code_whatever_the_root_is_called(self):
+        for root in (".", "소스"):
+            with self.subTest(root=root):
+                (self.repo / "archcheck.toml").write_text(f'contexts = ["ordering"]\n[[root]]\nlang = "typescript"\npath = "{root}"\n')
+                (self.repo / root).mkdir(exist_ok=True)
+                (self.repo / root / ".gitkeep").write_text("")
+                shutil.rmtree(self.repo / ".githooks", ignore_errors=True)
+                self.install()
+                r = self.commit(f"{root}.txt" if root != "." else "a.txt")
+                self.assertEqual(0, r.returncode, r.stderr)
+                self.assertIn("코드가 아직 없어", r.stderr)
+                r = self.commit(f"{root}/ordering/domain/a.ts", "export const a = 1;\n")
+                self.assertNotEqual(0, r.returncode)
+                self.assertIn("package.json 을 찾지 못해", r.stderr)
+                self.git("rm", "-q", "-f", "--", f"{root}/ordering/domain/a.ts")
+
     def test_a_project_in_a_subfolder_is_found_and_run_once_there(self):
         (self.repo / "archcheck.toml").write_text(
             'contexts = ["ordering"]\n' + "".join(f'[[root]]\nlang = "typescript"\npath = "{p}"\n' for p in ("web/src", "web/lib/", "admin/src"))
@@ -161,7 +177,15 @@ class GitHooks(unittest.TestCase):
                 self.assertEqual("", self.script("notice", CLAUDE_PROJECT_DIR=str(self.repo)).stdout)
                 self.assertEqual(1, self.script("install", str(self.repo)).returncode)
                 self.assertIn("내 훅", own.read_text())
-        self.install("--replace", "--lint", "true", "--test", "true", "--build", "true")
+        replace = ("--replace", "--lint", "true", "--test", "true", "--build", "true")
+        blocked = [own.with_name("pre-push"), own.with_name("pre-push.old")]
+        for path in blocked:
+            path.write_text("")
+        self.assertEqual(1, self.script("install", str(self.repo), *replace).returncode)
+        self.assertIn("내 훅", own.read_text(), "멈추면 아무것도 옮기지 않는다")
+        for path in blocked:
+            path.unlink()
+        self.install(*replace)
         self.assertIn("내 훅", (self.repo / ".githooks/pre-commit.old").read_text())
         self.assertEqual(0, self.commit().returncode)
 

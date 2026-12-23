@@ -11,7 +11,8 @@ in_project() {
   shift 2
   while [ ! -f "$dir/$marker" ]; do
     if [ "$dir" = . ]; then
-      if git ls-files -- "$root" | grep -qv '/\.gitkeep$'; then
+      # 설정 파일만 있는 새 레포는 막지 않는다. git 은 한글 경로를 따옴표로 감싸 낸다.
+      if git ls-files -- "$root" | grep -qE '\.(rs|pyi?|[cm]?[jt]sx?|kts?|java|swift)"?$'; then
         echo "bcode: $root 에 코드가 있는데 $marker 을 찾지 못해 무엇을 돌릴지 모른다. .githooks/commands.sh 에 이 레포의 명령을 적는다."
         return 1
       fi
