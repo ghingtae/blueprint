@@ -9,6 +9,8 @@ use serde_json::{Map, Value};
 use structure_application::port::ChangedFilesPort;
 use structure_application::{Checker, Outcome, in_service};
 
+use crate::FAILED;
+
 /// 훅의 종료 코드. Claude Code 는 2 의 stderr 를 Claude 에게 보여 준다.
 pub const QUIET: u8 = 0;
 pub const REPORTED: u8 = 2;
@@ -19,6 +21,7 @@ const TELL_THE_USER: &str = "이 사실을 사용자에게 알린다.";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hook {
     SessionStart,
+    Prompt,
     PostEdit,
     PostBash,
 }
@@ -28,9 +31,18 @@ impl Hook {
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "session-start" => Some(Self::SessionStart),
+            "prompt" => Some(Self::Prompt),
             "post-edit" => Some(Self::PostEdit),
             "post-bash" => Some(Self::PostBash),
             _ => None,
+        }
+    }
+
+    /// 돌리지 못했을 때의 종료 코드. 메시지를 보낼 때의 훅이 2 로 끝나면 사용자의 메시지가 지워지므로 1 로 끝난다.
+    pub fn failed(self) -> u8 {
+        match self {
+            Self::Prompt => FAILED,
+            Self::SessionStart | Self::PostEdit | Self::PostBash => REPORTED,
         }
     }
 }
@@ -48,11 +60,12 @@ pub fn hook(hook: Hook, event: &[u8], ports: &HookPorts<'_>, out: &mut dyn Write
         Ok(event) => event,
         Err(e) => {
             writeln!(err, "bcode: 훅 이벤트를 읽지 못했다({e}). 구조 검사를 하지 못했다. {TELL_THE_USER}")?;
-            return Ok(REPORTED);
+            return Ok(hook.failed());
         }
     };
     let outcomes = match hook {
         Hook::SessionStart => in_service(&event.cwd()).map(|inside| if inside { vec![Shown::Guidance] } else { Vec::new() }),
+        Hook::Prompt => in_service(&event.cwd()).map(|inside| if inside { vec![Shown::Mode] } else { Vec::new() }),
         Hook::PostEdit => match event.file() {
             Some(file) => ports
                 .checker
@@ -67,7 +80,10 @@ pub fn hook(hook: Hook, event: &[u8], ports: &HookPorts<'_>, out: &mut dyn Write
     };
     let outcomes = match outcomes {
         Ok(outcomes) => outcomes,
-        Err(e) => return unknown_path(&e, err),
+        Err(e) => {
+            unknown_path(&e, err)?;
+            return Ok(hook.failed());
+        }
     };
     let mut status = QUIET;
     for shown in outcomes {
@@ -76,14 +92,14 @@ pub fn hook(hook: Hook, event: &[u8], ports: &HookPorts<'_>, out: &mut dyn Write
     Ok(status)
 }
 
-fn unknown_path(error: &FsError, err: &mut dyn Write) -> io::Result<u8> {
-    writeln!(err, "bcode: 검사할 경로를 확인하지 못했다. {error}. {TELL_THE_USER}")?;
-    Ok(REPORTED)
+fn unknown_path(error: &FsError, err: &mut dyn Write) -> io::Result<()> {
+    writeln!(err, "bcode: 검사할 경로를 확인하지 못했다. {error}. {TELL_THE_USER}")
 }
 
 /// 훅 하나가 밖으로 내보낼 것.
 enum Shown {
     Guidance,
+    Mode,
     Edited(Outcome),
     AfterShell(Outcome),
 }
@@ -95,6 +111,13 @@ impl Shown {
                 writeln!(
                     out,
                     "이 레포는 팀 공통 아키텍처를 쓴다(bcode). 코드를 만들거나 고치는 일은 mode 스킬로 시작한다. 파일을 고치면 구조 검사가 자동으로 돌고, 위반은 예외로 두지 않고 고친다. 규칙 원천: {rules_source}"
+                )?;
+                return Ok(QUIET);
+            }
+            Self::Mode => {
+                writeln!(
+                    out,
+                    "이 메시지가 코드, 설정, 문서를 만들거나 고치는 일이면(하던 일을 이어 하는 것도 포함한다) 다른 도구보다 먼저 Skill 도구로 bcode:mode 를 부른다. 본문이 이미 문맥에 있으면 다시 부르지 않고 그 순서를 따른다. 묻는 말에 답만 하면 되는 일이면 부르지 않는다."
                 )?;
                 return Ok(QUIET);
             }

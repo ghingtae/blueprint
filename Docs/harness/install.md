@@ -102,6 +102,7 @@ claude plugin install bcode@blueprint --scope project
 ## 켜지면 일어나는 일
 
 - **세션 시작.** `archcheck.toml` 이 있는 레포에서 세션이 시작되면 팀 공통 구조를 쓴다는 안내와 규칙 원천이 나옵니다.
+- **말할 때마다 `mode` 확인.** 같은 레포에서 메시지를 보낼 때마다, 코드를 고치는 일이면 `mode` 스킬로 시작하라고 AI 에게 한 줄로 알립니다. 화면에는 나오지 않습니다. 대화가 길어져도 순서를 건너뛰지 않게 하려는 것입니다.
 - **저장 직후 검사.** AI가 파일을 쓰거나 고친 직후, 그리고 셸 명령이 끝난 뒤 구조 검사기가 돌고 위반을 바로 알려 줍니다. 위반은 예외로 두지 않고 고칩니다.
 - **보호 파일 차단.** `.env`, 키 파일, 생성 코드처럼 AI가 읽거나 고치면 안 되는 파일을 막습니다.
 - **설정 변경은 사람에게 묻기.** `archcheck.toml` 이 있는 레포에서 AI가 `archcheck.toml`, `package.json`, `vite.config.*`, `.github/workflows/`, `.githooks/`, `CODEOWNERS` 를 고치려 하면 확인 창이 뜹니다. 규칙을 느슨하게 하는 변경인지 보고 승인합니다.
@@ -124,7 +125,7 @@ claude plugin install bcode@blueprint --scope project
 | `setup` | 커밋·푸시 전 검사, CI, dev·stg·prod 배포 워크플로를 만들 때. `new` 와 `rebuild` 가 끝에 스스로 부릅니다. 커밋이 막혔을 때도 씁니다. 이름과 순서는 [레포 이름과 워크플로](conventions.md)에 있습니다 |
 | `deploy` | 합쳐 둔 코드를 배포할 때. `develop` → `release` → `main` → 버전 태그 순서를 지킵니다 |
 
-읽기 전용 에이전트 `explorer` 와 `arch-reviewer`, Codex 를 대신하는 리뷰어 `independent-reviewer` 도 함께 들어 있습니다. 로컬 훅은 끌 수 있으므로 최종 관문은 CI 입니다. CI 설정은 [도구 안내](index.md)와 `new` 스킬에 있습니다.
+읽기 전용 에이전트 `explorer` 와 `arch-reviewer`, Codex 를 대신하는 리뷰어 `reviewer` 도 함께 들어 있습니다. 로컬 훅은 끌 수 있으므로 최종 관문은 CI 입니다. CI 설정은 [도구 안내](index.md)와 `new` 스킬에 있습니다.
 
 ## 업데이트
 

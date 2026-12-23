@@ -95,7 +95,7 @@ blueprint/
 
 | 자리 | 하는 일 | 지금의 코드 |
 |---|---|---|
-| `structure` | 파일 자리와 의존 방향 검사. 명령 `check`, 훅 `post-edit`, `post-bash`, `session-start` | `archcheck.py`, `post_edit.py`, `post_bash.py`, `session_start.py` |
+| `structure` | 파일 자리와 의존 방향 검사. 명령 `check`, 훅 `post-edit`, `post-bash`, `session-start`, `prompt` | `archcheck.py`, `post_edit.py`, `post_bash.py`, `session_start.py`, `prompt.py` |
 | `guard` | 도구 호출 전에 보호 파일(A10)과 생성 파일(A09)을 판정. 훅 `guard` | `guard.py` |
 | `scaffold` | 새 서비스 레포의 설정, 안내 문서, CI 파일을 만든다. 명령 `new-service` | `scripts/new_service.py` |
 | `core` | 규칙 번호와 문구, 위반, 언어, 컨텍스트 이름, 경로 조각, 패턴 일치. I/O 없음 | `Violation`, `load_rules`, `glob_match`, `format_violation` |
@@ -157,7 +157,7 @@ crate 는 18개다. 866줄짜리 검사기에 비해 많다. 초판은 이 이�
 
 ```text
 bcode check [--config PATH] [FILE...]         종료 코드 0, 1, 3. 지금의 archcheck.py 와 같다
-bcode hook session-start|guard|post-edit|post-bash     stdin 으로 훅 이벤트 JSON. 종료 코드 0, 2
+bcode hook session-start|prompt|guard|post-edit|post-bash     stdin 으로 훅 이벤트 JSON. 종료 코드 0, 2(prompt 는 0, 1)
 bcode new-service DIR --name ... --lang ...   지금의 new_service.py 와 같은 인자
 bcode version [--json]                        버전, 빌드한 커밋, rules.toml 의 sha256, 대상
 ```

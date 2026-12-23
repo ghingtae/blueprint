@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -13,7 +14,7 @@ FX = HERE / "fixtures"
 
 def hook(name, tool, file_path, cwd=FX):
     event = {"hook_event_name": name, "tool_name": tool, "cwd": str(cwd), "tool_input": {"file_path": str(file_path)}}
-    script = {"PreToolUse": "guard.py", "PostToolUse": "post_edit.py", "SessionStart": "session_start.py"}[name]
+    script = {"PreToolUse": "guard.py", "PostToolUse": "post_edit.py", "SessionStart": "session_start.py", "UserPromptSubmit": "prompt.py"}[name]
     return subprocess.run([sys.executable, str(HOOKS / script)], input=json.dumps(event), capture_output=True, text=True)
 
 
@@ -291,6 +292,35 @@ class SessionStartTest(unittest.TestCase):
         outside = hook("SessionStart", "", "", cwd="/")
         self.assertIn("mode 스킬", inside.stdout)
         self.assertEqual("", outside.stdout)
+
+
+class PromptTest(unittest.TestCase):
+    def test_every_message_points_at_mode_only_inside_a_service(self):
+        inside = hook("UserPromptSubmit", "", "", cwd=FX / "clean")
+        outside = hook("UserPromptSubmit", "", "", cwd="/")
+        self.assertIn("bcode:mode", inside.stdout)
+        self.assertEqual((0, "", 0), (inside.returncode, outside.stdout, outside.returncode))
+
+    def test_a_failure_never_blocks_the_message(self):
+        """이 이벤트에서 2 로 끝나면 사용자의 메시지가 지워진다."""
+        for broken in ("", "{", "[]"):
+            r = subprocess.run([sys.executable, str(HOOKS / "prompt.py")], input=broken, capture_output=True, text=True)
+            self.assertNotEqual(2, r.returncode, broken)
+
+    def test_the_plugin_runs_it(self):
+        groups = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))["hooks"]["UserPromptSubmit"]
+        self.assertIn("hooks/prompt.py", groups[0]["hooks"][0]["command"])
+
+
+class AgentNameTest(unittest.TestCase):
+    def test_every_agent_a_skill_calls_exists_under_that_name(self):
+        """이름을 바꾸다 한쪽을 빠뜨리면 리뷰를 맡길 에이전트를 찾지 못한다."""
+        root = HERE.parent
+        names = {re.search(r"^name: (.+)$", p.read_text(encoding="utf-8"), re.M)[1] for p in (root / "agents").glob("*.md")}
+        self.assertEqual({p.stem for p in (root / "agents").glob("*.md")}, names)
+        called = {n for p in (root / "skills").rglob("*.md") for n in re.findall(r"`([a-z-]+)` 에이전트", p.read_text(encoding="utf-8"))}
+        self.assertIn("reviewer", called)
+        self.assertEqual(set(), called - names)
 
 
 # 공유 스크립트 ts_reader.js 를 읽으면 PermissionError 가 나는 환경에서 훅을 돌린다.

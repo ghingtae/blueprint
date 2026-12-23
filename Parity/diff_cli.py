@@ -67,7 +67,7 @@ CLASSES = {
     "shell-comment", "shell-operator", "guard-case-fold", "guard-path-spelling", "git-names-exact", "shell-flat",
 }
 
-HOOK_SCRIPTS = {"guard": "guard.py", "post-edit": "post_edit.py", "post-bash": "post_bash.py", "session-start": "session_start.py"}
+HOOK_SCRIPTS = {"guard": "guard.py", "post-edit": "post_edit.py", "post-bash": "post_bash.py", "session-start": "session_start.py", "prompt": "prompt.py"}
 NEW_SERVICE_ARGS = ["--name", "demo", "--summary", "시험 서비스", "--lang", "typescript", "--root", "src", "--context", "ordering=주문", "--alias", "@/=", "--org", "acme"]
 
 
@@ -475,6 +475,8 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
 
     add("session-start", "inside-a-service", {"cwd": str(FX / "clean")})
     add("session-start", "outside", {"cwd": str(sandbox / "lone")})
+    add("prompt", "inside-a-service", {"cwd": str(FX / "clean")})
+    add("prompt", "outside", {"cwd": str(sandbox / "lone")})
 
     svc = copy(sandbox, "python", "cli-link")
     (svc / "src/ordering/domain/notes.txt").symlink_to("order.py")
