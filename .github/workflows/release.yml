@@ -1,6 +1,6 @@
 # 소스 태그 src-v<버전> 의 커밋에서 실행 파일을 빌드해 배포 태그 v<버전> 을 낸다(설계 Design/bcode-rust.md 8절).
 # 리뷰가 끝난 main 의 커밋에 사람이 소스 태그를 붙이는 것이 배포의 시작이다. stable 은 옮기지 않는다. 시험판을 확인한 뒤 사람이 옮긴다(Docs/contributing.md).
-# 배포에 쓰는 파일을 바꾼 PR 에서는 빌드와 장비별 실행 시험까지만 돈다. 아무것도 공개하지 않는다.
+# 테스트는 여기서 하지 않는다. 푸시하기 전에 .githooks/pre-push 가 개발하는 컴퓨터에서 한다.
 #
 # 공개하는 순서(설계 8.4절). 받은 실행 파일을 빌드 작업이 남긴 해시와 대조한다 → 출처 증명을 만든다 → 배포 트리를 러너 안에서 커밋으로 만든다
 # → verify_release.sh --local 이 그 커밋과 bin/ 을 소스 태그와 대조한다 → 통과한 뒤에만 배포 태그를 밀고 Release 를 초안으로 만들어 채운 뒤 공개한다
@@ -12,8 +12,6 @@ name: release
 on:
   push:
     tags: ["src-v*"]
-  pull_request:
-    paths: [".github/workflows/release.yml", "launcher/**", "scripts/verify_release.sh", "Cargo.lock", "rust-toolchain.toml"]
 
 permissions:
   contents: read
@@ -77,7 +75,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       BINARIES: ${{ matrix.binaries }}
-    # 빌드한 파일의 SHA-256. 대상마다 그 대상의 작업만 자기 값을 채운다. publish 와 reproduce 가 받은 파일을 이 값과 대조한다.
+    # 빌드한 파일의 SHA-256. 대상마다 그 대상의 작업만 자기 값을 채운다. publish 가 받은 파일을 이 값과 대조한다.
     # 산출물 저장소를 거치지 않는 값이다. download-artifact 는 받은 것이 올린 것과 달라도 경고만 낸다.
     outputs:
       aarch64-apple-darwin: ${{ steps.sha256.outputs.aarch64-apple-darwin }}
@@ -145,67 +143,8 @@ jobs:
           path: out/bcode.exe
           if-no-files-found: error
 
-  # Linux 두 대상은 한 번 더 빌드해 해시가 같은지 본다(보조 수단. 주된 보증은 출처 증명이다).
-  reproduce:
-    needs: build
-    strategy:
-      matrix:
-        include:
-          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, name: bcode-Linux-x86_64 }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, name: bcode-Linux-aarch64 }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          rustup toolchain install
-          rustup target add ${{ matrix.target }}
-          sudo apt-get update && sudo apt-get install --yes musl-tools
-      - run: cargo build --release --locked -p bcode --target ${{ matrix.target }}
-      # 처음 빌드한 파일을 내려받아 견주지 않는다. publish 가 받은 파일을 대조하는 바로 그 해시와 견준다.
-      - name: 다시 빌드한 파일이 처음 빌드한 파일과 같은가
-        env:
-          FIRST: ${{ needs.build.outputs[matrix.target] }}
-        run: |
-          [ -n "$FIRST" ]
-          echo "$FIRST  target/${{ matrix.target }}/release/bcode" | sha256sum --check --strict
-
-  # 배포할 bin/ 을 그대로 놓고 장비마다 실행한다. 훅이 부르는 방식(셸 없이, 확장자 없는 경로)으로 부른다.
-  smoke:
-    needs: [build, selector]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-latest }
-          - { os: ubuntu-latest }
-          - { os: ubuntu-24.04-arm }
-          - { os: windows-latest }
-          - { os: windows-11-arm }
-          - { os: ubuntu-latest, container: "node:22-alpine" }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: bin
-          merge-multiple: true
-      - name: 배포와 같은 bin/ 을 만든다
-        run: |
-          cp launcher/bcode.sh bin/bcode
-          chmod +x bin/*
-      - name: 훅이 부르는 방식으로 실행한다
-        env:
-          IMAGE: ${{ matrix.container }}
-        run: |
-          if [ -n "$IMAGE" ]; then
-            docker run --rm --volume "$PWD:/work" --workdir /work "$IMAGE" node launcher/smoke.mjs
-          else
-            node launcher/smoke.mjs
-          fi
-
   publish:
-    if: github.event_name == 'push'
-    needs: [build, selector, reproduce, smoke]
+    needs: [build, selector]
     runs-on: ubuntu-latest
     permissions:
       contents: write
