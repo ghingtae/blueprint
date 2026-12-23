@@ -2,7 +2,7 @@
 
 작성일 2026-12-21. `Design/bcode-rust.md` 11절 1단계의 완료 조건("`tests/test_hooks.py` 와 `tests/test_new_service.py` 의 시나리오마다 대응하는 Rust 테스트가 있고 통과한다")을 확인하는 표다.
 
-Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅은 `crates/app/tests/hooks.rs`, `new-service` 는 `crates/app/tests/new_service.rs` 에 있다. 아래 표의 Rust 이름은 그 파일 안의 함수 이름이다. `links::` 로 시작하는 것은 심볼릭 링크를 만드는 테스트라 `cfg(unix)` 이고 Windows 에서는 돌지 않는다.
+Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅은 `crates/app/tests/hooks.rs`(`merge-gate` 는 `merge_gate.rs`, 새 버전 알림은 `update.rs`), `new-service` 는 `crates/app/tests/new_service.rs` 에 있다. 아래 표의 Rust 이름은 그 파일 안의 함수 이름이다. `links::` 로 시작하는 것은 심볼릭 링크를 만드는 테스트라 `cfg(unix)` 이고 Windows 에서는 돌지 않는다.
 
 세 번째 열은 `Parity/diff_cli.py` 가 같은 시나리오로 두 판의 출력을 직접 비교하는 이름이다. 비어 있으면 그 시나리오는 Rust 테스트만 있다.
 
@@ -14,7 +14,7 @@ Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅
 
 ## tests/test_hooks.py
 
-테스트 함수 25개(하위 사례까지 세면 32개) 전부에 대응하는 Rust 테스트가 있다. 빠진 것은 없다.
+아래 표의 테스트 함수 25개(하위 사례까지 세면 32개)에는 모두 대응하는 Rust 테스트가 있다. `LockedConfigTest` 와 `PromptTest` 의 대응은 표 뒤에 따로 적는다. `AgentNameTest`(스킬이 부르는 에이전트 이름)와 `UnreadableTsReaderTest`(Python 훅이 `ts_reader.js` 를 읽지 못하는 경우. Rust 판은 실행 파일에 넣어 둔다)는 Rust 테스트가 없다.
 
 | Python 테스트 | Rust 테스트 | diff_cli 시나리오 |
 |---|---|---|
@@ -70,6 +70,37 @@ Python 판에 없고 Rust 판에만 있는 훅 테스트다.
 | `an_unknown_hook_name_is_a_usage_error` | 모르는 훅 이름은 쓰는 법을 쓰고 2 로 끝난다 |
 | `a_structure_hook_reports_an_event_it_cannot_read` | 깨진 이벤트는 "검사하지 못했다"를 쓰고 2 로 끝난다 |
 
+`LockedConfigTest`(구조를 지키는 설정은 사람에게 묻는다, A13)의 대응이다. 도메인 판정은 `crates/guard/domain/tests/judge.rs` 의 `a_locked_file_is_asked_about_only_when_edited_in_a_governed_repo`, `common_shell_writes_to_a_locked_file_are_recognised` 도 본다.
+
+| Python 테스트 | Rust 테스트 | diff_cli 시나리오 |
+|---|---|---|
+| `test_editing_asks`, `test_shell_writes_ask` | `guard_asks_a_person_before_the_structure_settings_change` | `hook:guard:locked-edit-`, `locked-bash-` 로 시작하는 것들 |
+| `test_a_shell_outside_the_repo_asks_about_a_file_inside_it` | | `hook:guard:locked-bash-from-outside` |
+| `test_a_path_that_cannot_be_looked_at_does_not_break_the_guard` | | `hook:guard:locked-bash-unknowable-` 로 시작하는 것들 |
+| `test_reading_and_other_repos_do_not_ask` | `guard_does_not_ask_when_reading_or_outside_a_governed_repo` | `hook:guard:locked-read` |
+
+`PromptTest` 의 대응이다.
+
+| Python 테스트 | Rust 테스트 | diff_cli 시나리오 |
+|---|---|---|
+| `test_every_message_points_at_mode_only_inside_a_service` | `every_message_points_at_mode_only_inside_a_service_and_is_never_blocked` | `hook:prompt:inside-a-service`, `outside` |
+| `test_a_folder_that_cannot_be_read_says_nothing` | | `hook:prompt:link-loop`, `below-a-link-loop`, `name-too-long`, `path-too-long`, `not-there`, `a-file` |
+| `test_a_failure_never_blocks_the_message` | `every_message_points_at_mode_only_inside_a_service_and_is_never_blocked`(깨진 입력은 1) | |
+| `test_the_command_in_the_plugin_never_blocks_even_when_the_plugin_folder_is_gone` | 없다. `hooks.json` 은 아직 Python 판을 부른다 | |
+
+## tests/test_evidence.py
+
+`scripts/evidence.sh` 에서 Rust 로 옮긴 것은 병합 확인(`gate`, `bcode hook merge-gate`)과 리뷰 판정(`passed()`, `bcode review-verdict`) 둘이다. 기록을 남기고 보이고 합치는 `run`, `saw`, `reviewed`, `show`, `merge` 는 셸 스크립트에 남아 있어 Rust 테스트가 없다. Rust 테스트는 `crates/app/tests/merge_gate.rs` 에 있다.
+
+| Python 테스트 | Rust 테스트 | diff_cli 시나리오 |
+|---|---|---|
+| `test_a_merge_around_the_records_is_asked` | `a_merge_around_the_records_is_asked`, `a_command_that_may_concern_another_repo_is_asked` | `hook:merge-gate:used-<번호>`, `outside-<번호>` |
+| `test_other_commands_and_other_repos_are_left_alone` 의 훅 부분 | `other_commands_and_other_repos_are_left_alone`, `a_command_that_may_concern_another_repo_is_asked`, `an_unreadable_event_is_asked_only_when_it_mentions_gh` | `hook:merge-gate:used-<번호>`, `unused-<번호>`, `bare-gh`, `input-is-text`, `command-is-list` |
+| `test_only_a_clear_pass_is_recorded` 의 판정 | `only_a_clear_pass_passes` | `cli:review-verdict:<번호>` |
+| `test_a_pr_is_merged_only_with_both_records_for_exactly_this_code`, `test_records_survive_when_only_the_commit_changes`, `test_the_right_pr_is_looked_up`, `test_a_failure_or_a_dirty_folder_is_not_recorded`, `test_what_was_run_and_seen_is_shown`, 위 두 테스트의 `merge` 부분 | 없다(옮기지 않은 동작) | |
+
+Python 판에 없고 Rust 판에만 있는 테스트는 `long_commands_are_judged_within_a_second`(긴 명령도 1초 안에 판정한다)와 `a_wrong_call_is_2_and_a_missing_report_is_1`(`review-verdict` 의 잘못된 호출과 없는 보고서)이다.
+
 ## tests/test_new_service.py
 
 테스트 함수 12개(이번에 더한 둘 포함) 가운데 11개에 대응하는 Rust 테스트가 있다. 하나(`test_requires_the_github_org`)는 동작을 일부러 바꿨으므로 반대 방향의 테스트가 대신한다.
@@ -104,6 +135,49 @@ Python 판에 없고 Rust 판에만 있는 `new-service` 테스트다.
 | `the_harness_version_defaults_to_the_one_in_the_template` | `--harness-ref` 가 없으면 `templates/arch.yml` 에 적힌 값이고, 만든 워크플로가 템플릿에서 조직만 바꾼 것과 바이트까지 같다 |
 | `a_missing_required_option_is_a_usage_error_and_writes_nothing` | 꼭 필요한 옵션이 빠지면 쓰는 법을 쓰고 2 로 끝난다 |
 | `a_python_version_the_checker_does_not_support_is_rejected` | `--python 3.99` 는 설정 규칙에 맞지 않아 아무것도 만들지 않는다 |
+
+## tests/test_docs.py
+
+글이 같은지는 두 판을 직접 견주는 `docs:` 시나리오 35개와 무작위 명세(`Parity/fuzz_docs.py`)가 본다. Rust 테스트는 흐름과 종료 코드를 본다.
+
+| Python 테스트 | Rust 테스트 (`crates/app/tests/docs.rs`) | diff_cli 시나리오 |
+|---|---|---|
+| `test_a_repo_that_did_not_turn_it_on_is_left_alone`, `test_a_page_in_another_encoding_was_not_made_by_bcode` | `a_repo_that_did_not_turn_it_on_is_left_alone` | `docs:off`, `off-other-encoding`, `page-by-a-person` |
+| `test_structure_follows_the_folders_and_ignores_local_files`, `test_every_context_needs_its_own_page`, `test_api_documents_say_what_the_server_says` | `a_made_page_passes_until_the_code_changes` | `docs:structure`, `domain-pages`, `api` |
+| `test_a_rule_that_points_at_missing_code_is_caught` | `docs-domain` 의 `only_whole_code_spans_that_look_like_a_path_are_read` | `docs:domain-page-points-at-code`, `domain-page-other-encoding` |
+| `test_an_edited_page_a_changed_spec_or_a_removed_spec_is_caught` | | `docs:api-page-edited`, `api-spec-removed` |
+| `test_only_what_is_committed_counts` | `the_index_of_the_commit_being_made_decides_and_not_the_folder` | `docs:index`, `index-page-removed-from-folder`, `left-out` |
+| `test_a_file_whose_name_alone_was_added_is_not_in_the_commit` | `a_file_whose_name_alone_was_added_is_not_in_the_commit` | `docs:name-added-only` |
+| `test_folder_names_do_not_depend_on_the_computer` | | `docs:names-in-other-normalization` |
+| `test_one_of_several_shapes_is_not_merged_into_one` | | `docs:api` |
+| `test_a_true_schema_means_any_value` | `a_true_schema_means_any_value` | `docs:api` |
+| `test_breaking_the_mark_or_removing_the_page_does_not_turn_it_off`, `test_a_made_page_that_broke_later_does_not_turn_it_off` | `a_made_page_that_broke_later_does_not_turn_it_off` | `docs:made-page-broken-later`, `made-page-with-a-bom` |
+| `test_two_servers_in_one_repo_each_get_their_own` | | `docs:api-two-servers` |
+| `test_a_broken_spec_is_an_error_and_not_an_empty_page` | `a_broken_spec_is_an_error_and_makes_nothing` | `docs:api-spec-` 로 시작하는 것들 |
+| `test_windows_line_endings_and_a_lowercase_folder_do_not_matter` | | `docs:windows-line-endings`, `lowercase-folder` |
+
+## tests/test_update_notice.py
+
+Rust 테스트는 `crates/app/tests/update.rs` 에 있다. 가짜 curl 이 셸 스크립트라 Windows 에서는 돌지 않는다.
+
+| Python 테스트 | Rust 테스트 | diff_cli 시나리오 |
+|---|---|---|
+| `test_a_newer_version_is_announced_to_the_user` | `a_newer_version_is_announced_to_the_user` | `update:newer-then-older-then-offline` |
+| `test_the_same_or_an_older_version_says_nothing` | `the_same_or_an_older_version_says_nothing` | `update:same-and-older` |
+| `test_versions_are_compared_as_numbers` | `versions_are_compared_as_numbers` |  |
+| `test_an_unreadable_own_version_says_nothing` | `an_unreadable_own_version_says_nothing` | `update:own-version-unreadable` |
+| `test_failures_and_broken_answers_say_nothing` | `failures_and_broken_answers_say_nothing` | `update:broken-answers` |
+| `test_the_session_never_waits_for_the_network` | `the_session_never_waits_for_the_network` | `update:notice-without-a-record` |
+| `test_asks_once_a_day_even_when_offline` | `asks_once_a_day_even_when_offline` | `update:once-a-day` |
+| `test_a_later_failure_keeps_the_earlier_answer` | `a_later_failure_keeps_the_earlier_answer` | `update:newer-then-older-then-offline` |
+| `test_other_files_in_the_record_are_ignored` | `other_files_in_the_record_are_ignored` |  |
+| `test_a_late_older_answer_does_not_replace_a_newer_one` | `a_late_older_answer_does_not_replace_a_newer_one` | `update:newer-then-older-then-offline` |
+| `test_a_missing_manifest_says_nothing` | `a_missing_manifest_says_nothing` | `update:manifest-is-missing` |
+| `test_a_fork_asks_its_own_repository_even_right_after_the_original_failed` | `a_fork_asks_its_own_repository_even_right_after_the_original_failed` |  |
+| `test_windows_runs_only_the_system_curl` | `windows_runs_only_the_system_curl` (`crates/update/adapter/outbound/tests/curl.rs`) |  |
+| `test_ignores_the_users_curl_settings` | `asks_with_fixed_arguments_and_without_the_users_curl_settings` |  |
+| `test_respects_the_setting_that_turns_off_extra_traffic` | `respects_the_setting_that_turns_off_extra_traffic` | `update:traffic-turned-off` |
+| `test_the_plugin_refreshes_in_the_background` | 없다. `hooks.json` 은 아직 Python 판을 부른다 |  |
 
 ## 계층별 테스트
 

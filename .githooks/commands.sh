@@ -29,7 +29,7 @@ lint() {
 }
 
 run_tests() {
-  cargo build --locked -p bcode
+  sh scripts/dev_bin.sh
   set -- "cargo test --workspace --locked"
   for file in tests/test_*.py; do
     name="${file##*/}"
@@ -38,23 +38,11 @@ run_tests() {
   together "$@"
 }
 
-# 배포할 때처럼 선택 스크립트 옆에 실행 파일을 두고, 훅이 부르는 방식으로 이 컴퓨터에서 실행한다.
-smoke() {
-  bin="$(mktemp -d)"
-  cp launcher/bcode.sh "$bin/bcode"
-  cp target/debug/bcode "$bin/bcode-$(uname -s)-$(uname -m)"
-  chmod +x "$bin/bcode"
-  result=0
-  node launcher/smoke.mjs "$bin/bcode" || result=1
-  rm -rf "$bin"
-  return "$result"
-}
-
 # GitHub 는 테스트하지 않는다. 테스트는 모두 여기서 한다. Windows 와 Linux 에서는 아무도 돌려 보지 않는다.
 build() {
   oldest="$(command -v python3.11 || uv python find 3.11)" || { echo "Python 3.11 이 없다. bcode 가 지원하는 가장 낮은 버전이라 테스트에 필요하다. uv python install 3.11 로 설치한다." >&2; return 1; }
   cargo build --locked --release -p structure-outbound --example probe
-  smoke
+  node launcher/smoke.mjs bin/bcode
   std="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')"
   corpus="python3 Parity/compare.py --py-corpus '$std' --skip-dir site-packages --min-files 1900 --expect Parity/stdlib_expected.toml"
   # 구문 해석기의 시험 자료. Rust 판이 Python 판보다 덜 막는 파일이 없어야 한다.

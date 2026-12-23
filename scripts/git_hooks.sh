@@ -212,6 +212,6 @@ command="${1:-}"
 case "$command" in
   install | on) setup "$command" "$@" ;;
   notice) notice ;;
-  structure) python3 "$home/archcheck/archcheck.py" && exec python3 "$home/scripts/docs.py" check ;;
+  structure) "$home/bin/bcode" check && exec "$home/bin/bcode" docs check ;;
   *) die "install, on, notice, structure 가운데 하나를 적는다" ;;
 esac

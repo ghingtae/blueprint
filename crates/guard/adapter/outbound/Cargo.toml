@@ -11,6 +11,8 @@ core-platform.workspace = true
 guard-domain.workspace = true
 guard-application.workspace = true
 toml.workspace = true
+regex.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

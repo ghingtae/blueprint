@@ -1,4 +1,4 @@
-//! 실행 파일 bcode. 명령(check, hook, new-service, version)을 컨텍스트의 조립 결과에 잇고, scaffold 의 포트를 structure 의 유스케이스에 잇는다. 업무 판단을 두지 않는다.
+//! 실행 파일 bcode. 명령(check, docs, hook, review-verdict, new-service, version)을 컨텍스트의 조립 결과에 잇고, scaffold 와 docs 의 포트를 structure 의 유스케이스에 잇는다. 업무 판단을 두지 않는다.
 
 mod version;
 
@@ -7,10 +7,11 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-use core_platform::DiskDir;
+use core_platform::{DiskDir, DiskFile};
 use core_types::CONFIG_NAME;
+use docs_application::port::{Layout, LayoutPort, Root};
 use scaffold_application::port::{ConfigRulePort, StructureCheckPort, Transcript};
-use structure_application::validate_config_text;
+use structure_application::{is_source, load, validate_config_text};
 use structure_infrastructure::{Structure, on_parser_stack};
 
 /// 실행하지 못했다.
@@ -20,7 +21,11 @@ const BAD_USAGE: u8 = 2;
 
 const USAGE: &str = "쓰는 법:
   bcode check [--config PATH] [FILE...]
+  bcode docs write|check
   bcode hook session-start|prompt|guard|post-edit|post-bash    (stdin 으로 훅 이벤트 JSON)
+  bcode hook merge-gate                                  (PreToolUse. 물을 때만 JSON 을 쓴다)
+  bcode hook update-notice|update-refresh
+  bcode review-verdict FILE
   bcode new-service DIR --name ... --summary ... --lang ... --root ... --context ...
   bcode version [--json]";
 
@@ -29,7 +34,9 @@ fn main() -> ExitCode {
     let command = args.next();
     let code = match command.as_deref().and_then(|c| c.to_str()) {
         Some("check") => structure_infrastructure::check_command(args.collect()),
+        Some("docs") => docs(&args.collect::<Vec<_>>()),
         Some("hook") => hook(args.next()),
+        Some("review-verdict") => guard_infrastructure::review_verdict_command(args.collect()),
         Some("new-service") => new_service(args.collect()),
         Some("version") => match version::shown(&args.collect::<Vec<_>>()) {
             // 쓰지 못한 실행을 성공이라고 하지 않는다.
@@ -58,6 +65,13 @@ fn hook(name: Option<OsString>) -> u8 {
     let Some(name) = name.as_deref().and_then(|n| n.to_str()) else {
         return usage();
     };
+    // 새 버전 알림의 두 훅은 이벤트를 쓰지 않는다. Python 판처럼 stdin 을 읽지 않는다.
+    match name {
+        "merge-gate" => return guard_infrastructure::merge_gate_command(),
+        "update-notice" => return update_infrastructure::notice_command(),
+        "update-refresh" => return update_infrastructure::refresh_command(),
+        _ => {}
+    }
     let mut event = Vec::new();
     if let Err(e) = std::io::stdin().lock().read_to_end(&mut event) {
         tell(format_args!("bcode: 훅 이벤트를 stdin 에서 읽지 못했다: {e}"));
@@ -86,6 +100,40 @@ fn new_service(args: Vec<OsString>) -> u8 {
             tell(format_args!("bcode: {e}"));
             FAILED
         }
+    }
+}
+
+fn docs(args: &[OsString]) -> u8 {
+    match Structure::new() {
+        Ok(structure) => docs_infrastructure::docs_command(args, &SourceLayout(&structure)),
+        Err(e) => {
+            tell(format_args!("bcode: {e}"));
+            FAILED
+        }
+    }
+}
+
+/// docs 의 "소스가 어디에 있는가"를 structure 의 설정 읽기와 소스 판정으로 답한다.
+struct SourceLayout<'s>(&'s Structure);
+
+impl LayoutPort for SourceLayout<'_> {
+    fn load(&self, config_file: &DiskFile) -> Result<Layout, String> {
+        let workspace = load(self.0.checker().config, config_file).map_err(|e| e.to_string())?;
+        let contexts = workspace.declared.contexts;
+        let roots = workspace.declared.roots.into_iter().zip(workspace.roots).map(|(declared, dir)| {
+            let contexts = contexts.clone();
+            Root {
+                dir,
+                declared: declared.path,
+                lang: declared.lang.lang(),
+                is_source: Box::new(move |file| is_source(&declared.lang, &contexts, file)),
+            }
+        });
+        Ok(Layout {
+            dir: workspace.config_dir,
+            roots: roots.collect(),
+            contexts,
+        })
     }
 }
 

@@ -1,0 +1,15 @@
+[package]
+name = "docs-infrastructure"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+core-platform.workspace = true
+docs-application.workspace = true
+docs-inbound.workspace = true
+docs-outbound.workspace = true
+
+[lints]
+workspace = true

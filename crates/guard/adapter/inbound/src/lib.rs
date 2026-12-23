@@ -1,4 +1,7 @@
-//! 도구 호출 전 보호 판정(A09, A10, A13)의 adapter/inbound. 바깥이 먼저 부르는 쪽. PreToolUse 훅 이벤트 JSON 을 유스케이스 입력으로 옮기고, 결과를 stdout, stderr, 종료 코드로 옮긴다.
+//! 도구 호출 전 보호 판정(A09, A10, A13)의 adapter/inbound. 바깥이 먼저 부르는 쪽. PreToolUse 훅 이벤트 JSON 을 유스케이스 입력으로 옮기고, 결과를 stdout, stderr, 종료 코드로 옮긴다. `hook merge-gate` 와 `review-verdict` 는 하위 모듈이 맡는다.
+
+mod merge_gate;
+mod review;
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -7,6 +10,9 @@ use core_platform::RawPath;
 use guard_application::{Guard, Request, Verdict};
 use guard_domain::{Access, Dialect};
 use serde_json::{Map, Value, json};
+
+pub use merge_gate::merge_gate;
+pub use review::review_verdict;
 
 /// `bcode hook guard` 의 종료 코드. Claude Code 는 2 를 "이 도구 호출을 막는다"로 읽는다.
 pub const ALLOWED: u8 = 0;

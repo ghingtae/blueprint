@@ -24,7 +24,7 @@ description: 새 프로젝트나 새 레포를 팀 공통 구조로 시작한다
 2. 첫 컨텍스트를 정한다. `../mode/references/placement.md` 의 기준을 쓴다. 처음에는 하나나 둘이면 충분하다.
 3. 스크립트로 설정 파일을 만든다. 손으로 복사하지 않는다.
    ```bash
-   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/new_service.py" <레포 경로> --name <레포 이름> --summary "<한 문장>" \
+   "${CLAUDE_PLUGIN_ROOT}/bin/bcode" new-service <레포 경로> --name <레포 이름> --summary "<한 문장>" \
      --lang <언어> --root <소스 루트> --context <이름>=<설명> [--context ...] [--org <blueprint 레포 소유자>] \
      [--python 3.12] [--alias @/=] [--generated "<생성 파일 glob>"] [--harness-ref <버전>]
    ```
@@ -34,6 +34,6 @@ description: 새 프로젝트나 새 레포를 팀 공통 구조로 시작한다
 4. 계층 폴더는 그 계층에 코드가 생길 때 만든다. 빈 폴더를 미리 만들지 않는다.
 5. Rust, Swift, Kotlin 은 빌드 단위로도 막는다. Rust 는 `<컨텍스트>-<계층>` crate 의 `Cargo.toml` 에 허용한 crate 만 적고, Swift 는 `<Context><Layer>` target 의 `dependencies` 에 허용한 target 만 적는다. 공통 target 이름은 `CoreTypes`(기본 타입)와 `CorePlatform`(공통 절차)으로 짓는다. Kotlin 은 domain 을 순수 JVM 모듈로 뗀다.
 6. React 가 TypeScript 7 을 쓰면 `npm install -D typescript6@npm:typescript@6` 을 하고 이어서 `npm rebuild typescript` 를 한다. 7 에는 검사기가 쓰는 파서가 없고, 별명을 더하면 `tsc` 가 6 으로 바뀐다. `npx tsc -v` 가 7 인지 확인한다. `@typescript/typescript6` 을 npm 으로 깔면 `tsc` 가 6 으로 바뀌므로 쓰지 않는다.
-7. docs 스킬의 "처음 켤 때"를 한다. 아직 코드가 없으면 `docs.py write` 로 `Docs/structure.md` 만 만들고, 도메인 문서와 API 문서는 첫 기능과 함께 만든다.
+7. docs 스킬의 "처음 켤 때"를 한다. 아직 코드가 없으면 `bcode docs write` 로 `Docs/structure.md` 만 만들고, 도메인 문서와 API 문서는 첫 기능과 함께 만든다.
 8. 설정을 다 고친 뒤 구조 검사를 다시 돌려 결과가 "위반 없음"인지 확인한다.
 9. **setup 스킬로 커밋·푸시 전 검사와 CI, 배포를 설정한다.** 새 레포면 `git init` 을 먼저 한다. 여기서 만든 `arch.yml` 은 구조와 문서만 검사한다. 빠뜨리지 않는다.

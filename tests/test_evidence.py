@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/evidence.sh"
+BCODE = SCRIPT.parents[1] / "bin/bcode"
 GH = """#!/bin/sh
 echo "$*" >> "$GH_LOG"
 [ "$2" = merge ] && exit 0
@@ -56,9 +57,12 @@ class Evidence(unittest.TestCase):
         report.write_text(text)
         return str(report)
 
+    def gate(self, event, **env):
+        return subprocess.run([str(BCODE), "hook", "merge-gate"], cwd=self.dir, env=self.env | env, input=event, capture_output=True, text=True)
+
     def asked(self, command, cwd=None, **env):
         event = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd or self.repo)}, ensure_ascii=False)
-        r = self.sh("gate", stdin=event, cwd=self.dir, **env)
+        r = self.gate(event, **env)
         self.assertEqual((0, ""), (r.returncode, r.stderr))
         if not r.stdout:
             return None
@@ -187,7 +191,7 @@ class Evidence(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNotNone(self.asked(command), "어느 레포인지 모르면 묻는다")
         for event in ("gh", '{"tool_input": "gh"}', '{"tool_input": {"command": ["gh"]}}'):
-            self.assertIn('"ask"', self.sh("gate", stdin=event).stdout, "읽지 못하면 묻는다")
+            self.assertIn('"ask"', self.gate(event).stdout, "읽지 못하면 묻는다")
         self.assertEqual(1, self.sh("merge", "7", "-R", "o/r").returncode, "기록을 볼 수 없는 다른 레포")
         self.assertEqual("pr merge 7", self.merged("7", head=""))
         self.assertFalse((self.dir / "gh.log").read_text().startswith("pr view"))

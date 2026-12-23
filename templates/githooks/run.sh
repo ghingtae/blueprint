@@ -47,6 +47,8 @@ if [ "$stage" = pre-push ] && [ $# -gt 1 ]; then
   while read -r _ sha _ _; do
     [ "$sha" = "$zero" ] && continue
     [ -n "$(git rev-list -n 1 "$sha" --not --remotes="$2")" ] || continue
+    # 원격에 태그로만 있는 커밋(배포 도구가 만든 것)과 주소로 하는 푸시는 원격에 물어야 안다.
+    git ls-remote --heads --tags "$3" </dev/null 2>/dev/null | grep -q "^$(git rev-parse "$sha^{commit}")" && continue
     fresh=1
     if [ "$(git rev-parse -q --verify "$sha^{tree}")" != "$(git rev-parse -q --verify "HEAD^{tree}")" ]; then
       echo "bcode: 지금 꺼내 둔 커밋이 아닌 것을 올리려 해서 멈췄다. 검사는 지금 폴더에서 한다. 올릴 브랜치를 git switch 로 꺼내고, 하나씩 올린다." >&2
@@ -100,7 +102,7 @@ structure() {
   if [ -z "$plugin" ]; then
     echo "bcode: 이 컴퓨터에 bcode 0.2.9 이상이 없어 구조 검사를 하지 못했다." >&2
     # PR 에서 같은 검사를 하는 레포가 아니면 여기가 마지막이다.
-    if [ "$stage" = pre-push ] && ! grep -qs '/tool-rust-blueprint-bcode/.github/workflows/arch.yml@' .github/workflows/*; then
+    if [ "$stage" = pre-push ] && ! grep -qsE '^[^#]*/tool-rust-blueprint-bcode/\.github/workflows/arch\.yml@' .github/workflows/*; then
       echo "claude plugin marketplace add ghingtae/tool-rust-blueprint-bcode#stable 과 claude plugin install bcode@blueprint 로 설치한다." >&2
       failed "구조 검사"
     fi

@@ -6,11 +6,13 @@
 #   evidence.sh reviewed [--commit <커밋>] "<리뷰어>" <보고서>   통과한 리뷰만 남긴다
 #   evidence.sh show                        지금 커밋의 기록을 보인다
 #   evidence.sh merge [PR] [인자...]         gh pr merge 와 같다. 기록이 다 있을 때만 합친다
-#   evidence.sh gate                        PreToolUse 훅. merge 를 거치지 않고 합치려 하면 사람에게 묻게 한다
+#
+# merge 를 거치지 않고 합치려 하면 `bcode hook merge-gate` 가 사람에게 묻게 한다.
 #
 # 기록은 커밋이 아니라 그 내용(tree)에 묶는다. 코드가 한 글자라도 바뀌면 옛 기록은 쓰이지 않고,
 # 커밋 글만 고치거나 병합 커밋이 생긴 것은 그대로 쓰인다. .git 안에 두므로 이 컴퓨터에만 남는다.
 set -u
+home="$(cd "$(dirname "$0")/.." && pwd)"
 
 die() {
   echo "evidence: $1" >&2
@@ -66,13 +68,9 @@ saw() {
   mkdir -p "$dir" && echo "- $1: $2" >>"$dir/run.md"
 }
 
-# 보고서 $1 의 판정이 통과인가. Codex 는 JSON 으로, 에이전트는 마지막 줄로 판정을 쓴다.
+# 보고서 $1 의 판정이 통과인가.
 passed() {
-  if [ "$(tr -d '[:space:]' <"$1" | cut -c1)" = "{" ]; then
-    python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1], encoding="utf-8")).get("merge_ready") is not True)' "$1" 2>/dev/null
-  else
-    [ "$(grep -v '^[[:space:]]*$' "$1" | tail -n 1 | tr -d '*.[:space:]')" = "머지해도된다" ]
-  fi
+  "$home/bin/bcode" review-verdict "$1"
 }
 
 reviewed() {
@@ -131,18 +129,9 @@ merge() {
   gh pr merge "$@"
 }
 
-gate() {
-  event="$(cat)"
-  case "$event" in *gh*) ;; *) exit 0 ;; esac
-  # Python 이 없어 보지 못했으면 병합이라는 말이 있을 때만 묻는다.
-  printf '%s' "$event" | python3 "$(dirname "$0")/merge_gate.py" || case "$event" in
-    *merge*) echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"PR 을 합치는 명령인지 확인하지 못했다. 그대로 돌릴지는 사람이 정한다."}}' ;;
-  esac
-}
-
 action="${1:-}"
 [ $# -gt 0 ] && shift
 case "$action" in
-  run | saw | reviewed | show | merge | gate) "$action" "$@" ;;
-  *) die "run, saw, reviewed, show, merge, gate 가운데 하나를 쓴다" ;;
+  run | saw | reviewed | show | merge) "$action" "$@" ;;
+  *) die "run, saw, reviewed, show, merge 가운데 하나를 쓴다" ;;
 esac

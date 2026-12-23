@@ -6,7 +6,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\""
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/bcode",
+            "args": [
+              "hook",
+              "session-start"
+            ]
           }
         ]
       },
@@ -25,12 +29,20 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/update_notice.py\"",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/bcode",
+            "args": [
+              "hook",
+              "update-notice"
+            ],
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/update_notice.py\" --refresh",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/bcode",
+            "args": [
+              "hook",
+              "update-refresh"
+            ],
             "async": true,
             "timeout": 30
           }
@@ -42,7 +54,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/prompt.py\" || exit 1",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/bcode",
+            "args": [
+              "hook",
+              "prompt"
+            ],
             "timeout": 5
           }
         ]
@@ -50,21 +66,29 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Bash",
+        "matcher": "Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.py\"",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/bcode",
+            "args": [
+              "hook",
+              "guard"
+            ],
             "onFailure": "block"
           }
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/evidence.sh\" gate",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/bcode",
+            "args": [
+              "hook",
+              "merge-gate"
+            ],
             "timeout": 20
           }
         ]
@@ -76,27 +100,39 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/post_edit.py\""
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/bcode",
+            "args": [
+              "hook",
+              "post-edit"
+            ]
           }
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/post_bash.py\""
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/bcode",
+            "args": [
+              "hook",
+              "post-bash"
+            ]
           }
         ]
       }
     ],
     "PostToolUseFailure": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/post_bash.py\""
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/bcode",
+            "args": [
+              "hook",
+              "post-bash"
+            ]
           }
         ]
       }
