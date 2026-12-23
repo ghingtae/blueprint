@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use core_platform::{FsError, RawPath};
 use core_types::{CONFIG_NAME, ReportPath, RuleId, Violation};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use structure_application::port::ChangedFilesPort;
 use structure_application::{Checker, Outcome, in_service};
 
@@ -17,6 +17,9 @@ pub const REPORTED: u8 = 2;
 
 /// 검사하지 못한 것은 통과가 아니다. Claude 가 사용자에게 알리게 한다.
 const TELL_THE_USER: &str = "이 사실을 사용자에게 알린다.";
+
+/// 메시지를 보낼 때마다 문맥에 넣는 글.
+const MODE_FIRST: &str = "이 메시지가 코드, 설정, 문서를 만들거나 고치는 일이면(하던 일을 이어 하는 것도 포함한다) 다른 도구보다 먼저 Skill 도구로 bcode:mode 를 부른다. 본문이 이미 문맥에 있으면 다시 부르지 않고 그 순서를 따른다. 묻는 말에 답만 하면 되는 일이면 부르지 않는다.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hook {
@@ -65,7 +68,11 @@ pub fn hook(hook: Hook, event: &[u8], ports: &HookPorts<'_>, out: &mut dyn Write
     };
     let outcomes = match hook {
         Hook::SessionStart => in_service(&event.cwd()).map(|inside| if inside { vec![Shown::Guidance] } else { Vec::new() }),
-        Hook::Prompt => in_service(&event.cwd()).map(|inside| if inside { vec![Shown::Mode] } else { Vec::new() }),
+        // 폴더를 읽지 못하는 문제는 세션을 열 때의 훅이 알린다. 여기서도 알리면 메시지마다 같은 오류가 나온다.
+        Hook::Prompt => Ok(match in_service(&event.cwd()) {
+            Ok(true) => vec![Shown::Mode],
+            Ok(false) | Err(_) => Vec::new(),
+        }),
         Hook::PostEdit => match event.file() {
             Some(file) => ports
                 .checker
@@ -115,10 +122,8 @@ impl Shown {
                 return Ok(QUIET);
             }
             Self::Mode => {
-                writeln!(
-                    out,
-                    "이 메시지가 코드, 설정, 문서를 만들거나 고치는 일이면(하던 일을 이어 하는 것도 포함한다) 다른 도구보다 먼저 Skill 도구로 bcode:mode 를 부른다. 본문이 이미 문맥에 있으면 다시 부르지 않고 그 순서를 따른다. 묻는 말에 답만 하면 되는 일이면 부르지 않는다."
-                )?;
+                let context = json!({ "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "additionalContext": MODE_FIRST } });
+                writeln!(out, "{context}")?;
                 return Ok(QUIET);
             }
             Self::Edited(outcome) => (outcome, "이 위반을 예외로 두지 말고 지금 고친다. 방법은 mode 스킬에 있다."),

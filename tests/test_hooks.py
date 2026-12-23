@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -298,7 +299,9 @@ class PromptTest(unittest.TestCase):
     def test_every_message_points_at_mode_only_inside_a_service(self):
         inside = hook("UserPromptSubmit", "", "", cwd=FX / "clean")
         outside = hook("UserPromptSubmit", "", "", cwd="/")
-        self.assertIn("bcode:mode", inside.stdout)
+        said = json.loads(inside.stdout)["hookSpecificOutput"]
+        self.assertEqual("UserPromptSubmit", said["hookEventName"])
+        self.assertIn("bcode:mode", said["additionalContext"])
         self.assertEqual((0, "", 0), (inside.returncode, outside.stdout, outside.returncode))
 
     def test_a_failure_never_blocks_the_message(self):
@@ -307,9 +310,16 @@ class PromptTest(unittest.TestCase):
             r = subprocess.run([sys.executable, str(HOOKS / "prompt.py")], input=broken, capture_output=True, text=True)
             self.assertNotEqual(2, r.returncode, broken)
 
-    def test_the_plugin_runs_it(self):
+    @unittest.skipIf(os.name == "nt", "훅 명령은 sh 로 돌린다")
+    def test_the_command_in_the_plugin_never_blocks_even_when_the_plugin_folder_is_gone(self):
+        """세션을 연 채 플러그인이 갱신되면 옛 폴더가 사라질 수 있다. Python 은 파일을 열지 못하면 2 로 끝난다."""
         groups = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))["hooks"]["UserPromptSubmit"]
-        self.assertIn("hooks/prompt.py", groups[0]["hooks"][0]["command"])
+        command = groups[0]["hooks"][0]["command"]
+        event = json.dumps({"cwd": str(FX / "clean")})
+        for root, expected in ((HERE.parent, 0), (HERE / "no-such-plugin", 1)):
+            r = subprocess.run(["sh", "-c", command], input=event, capture_output=True, text=True, env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(root)})
+            self.assertEqual(expected, r.returncode, r.stderr)
+            self.assertEqual(expected == 0, "bcode:mode" in r.stdout)
 
 
 class AgentNameTest(unittest.TestCase):

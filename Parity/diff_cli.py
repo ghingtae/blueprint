@@ -477,6 +477,10 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     add("session-start", "outside", {"cwd": str(sandbox / "lone")})
     add("prompt", "inside-a-service", {"cwd": str(FX / "clean")})
     add("prompt", "outside", {"cwd": str(sandbox / "lone")})
+    loop = sandbox / "prompt-loop"
+    loop.symlink_to(loop)
+    add("prompt", "folder-that-cannot-be-read", {"cwd": str(loop)})
+    add("prompt", "path-too-long", {"cwd": "/a" * 3000})
 
     svc = copy(sandbox, "python", "cli-link")
     (svc / "src/ordering/domain/notes.txt").symlink_to("order.py")
