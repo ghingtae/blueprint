@@ -6,14 +6,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# macOS 는 푸시하기 전에 .githooks/pre-push 가 개발하는 Mac 에서 검사한다. GitHub 의 Mac 장비는 모자라서 시작도 못 하고 취소되는 일이 잦다.
+# Mac 용 실행 파일은 배포할 때 release.yml 이 GitHub 의 Mac 에서 만들고 돌려 본다.
 jobs:
-  # Rust 판. Claude Code 가 도는 세 운영체제에서 같은 테스트를 돌린다. unix 전용 테스트(심볼릭 링크, 권한)는 cfg 로 가려져 있다.
-  # TypeScript 는 node 와 typescript 패키지로 읽는다(설계 7.3절). 테스트가 그 둘을 쓰므로 세 운영체제 모두 깐다.
+  # Rust 판. GitHub 에서는 두 운영체제에서 같은 테스트를 돌린다. unix 전용 테스트(심볼릭 링크, 권한)는 cfg 로 가려져 있다.
+  # TypeScript 는 node 와 typescript 패키지로 읽는다(설계 7.3절). 테스트가 그 둘을 쓰므로 모두 깐다.
   rust:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         python: ["3.11", "3.12"]
     runs-on: ${{ matrix.os }}
     steps:
@@ -59,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

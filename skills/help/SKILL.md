@@ -29,14 +29,16 @@ bcode 는 AI 가 우리 팀의 폴더 구조를 지키며 코드를 쓰게 합�
 | `/bcode:fix-violation` | 구조 위반을 고칩니다 | "구조 위반을 고쳐 줘" |
 | `/bcode:change-contract` | API 나 메시지의 모양을 바꿉니다 | "주문 응답에 배송일을 넣어 줘" |
 | `/bcode:rebuild-service` | 있던 서비스를 우리 구조로 옮깁니다 | "이 서비스를 우리 구조로 다시 만들어 줘" |
-| `/bcode:independent-review` | 병합 전에 Codex 에게 리뷰를 받습니다 | "독립 리뷰 돌려 줘" |
+| `/bcode:independent-review` | 병합 전에 다른 AI 가 직접 돌려 보고 리뷰합니다. Codex 가 먼저이고, 한도에 걸리면 Fable 이 합니다 | "독립 리뷰 돌려 줘" |
 | `/bcode:git-flow` | 브랜치를 나누고 PR 을 거쳐 배포합니다 | "PR 올려 줘", "배포해 줘" |
+| `/bcode:git-hooks` | 커밋과 푸시 전에 이 컴퓨터에서 검사하게 합니다 | "커밋 전에 검사하게 해 줘", "커밋이 막혔어" |
 | `/bcode:workflow` | CI 와 dev, stg, prod 배포 워크플로를 만듭니다 | "배포 워크플로 만들어 줘" |
 
 **저절로 되는 일**
 
 - AI 가 파일을 저장하면 구조를 검사하고 위반을 바로 알려 줍니다. `archcheck.toml` 이 있는 레포에서만 합니다.
 - `.env` 와 키 파일처럼 AI 가 보면 안 되는 파일을 막습니다. 모든 레포에서 합니다.
+- 커밋하면 린트와 테스트를, 푸시하면 빌드까지 이 컴퓨터에서 먼저 검사합니다. `git-hooks` 로 켠 레포에서 합니다.
 - PR 검사를 설정한 레포에서는 PR 에서도 같은 검사를 합니다.
 
 **더 보기**: [설치와 사용](https://ghingtae.github.io/blueprint-book/harness/install/) · [규칙 목록](https://ghingtae.github.io/blueprint-book/harness/rules/) · [언어별 폴더 구조](https://ghingtae.github.io/blueprint-book/languages/)
@@ -55,6 +57,7 @@ bcode 는 AI 가 우리 팀의 폴더 구조를 지키며 코드를 쓰게 합�
    | 언어와 컨텍스트 | `archcheck.toml` 의 `[[root]]` 와 `contexts` |
    | 지금 위반이 있는가 | `python3 "${CLAUDE_PLUGIN_ROOT}/archcheck/archcheck.py"` 를 레포 최상위에서 돌린다. 최상위에 `archcheck.toml` 이 있을 때만 돌린다. 없으면 검사기가 상위 폴더의 다른 레포 설정을 쓴다 |
    | PR 에서도 검사하는가 | `.github/workflows/` 에 `pull_request` 로 시작하고 blueprint 의 `arch.yml` 을 부르는(`uses:`) 워크플로가 있는가. 파일 이름만 보고 판단하지 않는다. 그 작업이 `if:` 로 PR 에서 빠지면 없는 것으로 본다. 파일로는 설정만 알 수 있으므로, 실제로 도는지는 PR 의 Checks 에서 확인하라고 덧붙인다 |
+   | 커밋·푸시 전에 검사하는가 | `.githooks/run.sh` 가 있고 `git config core.hooksPath` 가 `.githooks` 인가. 다른 훅을 쓰면 그 이름을 말한다 |
    | 팀원도 같은 버전을 쓰는가 | `.claude/` 폴더의 파일 목록에 `settings.json` 이 있는가. 보호 파일이라 내용은 읽지 못한다. 있으면 "파일은 있고, 내용은 확인하지 못했다"고 말한다 |
 
 2. 상태에 맞는 다음 할 일을 하나만 고른다. 위에서부터 처음 맞는 것이다.
@@ -67,6 +70,7 @@ bcode 는 AI 가 우리 팀의 폴더 구조를 지키며 코드를 쓰게 합�
    | `archcheck.toml` 이 없고, 코드가 다른 구조로 되어 있다 | "이 서비스를 우리 구조로 다시 만들어 줘"라고 말한다 (`rebuild-service`) |
    | 검사가 끝까지 돌지 못했다 | 검사기가 알린 원인을 쉬운 말로 옮긴다. 설치 명령이 적혀 있으면 그 명령을, 설정이 틀렸다고 하면 고칠 줄을 알려 준다. 없는 명령을 지어내지 않는다 |
    | 위반이 있다 | "위반을 고쳐 줘"라고 말한다 (`fix-violation`) |
+   | 커밋·푸시 전 검사가 없거나 꺼져 있다 | "커밋 전에 검사하게 해 줘"라고 말한다 (`git-hooks`) |
    | PR 검사나 `settings.json` 이 없다 | 빠진 것을 알려 준다. `.claude/settings.json` 은 보호 파일이라 사람이 만든다 |
    | 위의 어느 것도 아니다 | 만들고 싶은 기능을 그대로 말한다 |
 

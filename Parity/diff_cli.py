@@ -358,6 +358,7 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     for name, folder in {"long": "a" * 300, "nul": "\0"}.items():
         add("guard", f"locked-bash-unknowable-{name}", {"tool_name": "Bash", "cwd": str(sandbox), "tool_input": {"command": f"rm {folder}/package.json"}})
     locked_commands = {
+        "git-hooks": "echo x > .githooks/commands.sh", "git-hooks-folder": "rm -rf .githooks",
         "boundary-0": "cat <<< \"$x\"\nrm archcheck.toml",
         "boundary-1": "grep -n \"<<<<<<<\" src/a.ts\nrm archcheck.toml",
         "boundary-2": "echo \"a << b\"\nrm archcheck.toml",

@@ -15,7 +15,8 @@ description: 팀 공통 아키텍처를 쓰는 레포(archcheck.toml 이 있는 
 - 검사 실패를 숨기지 않는다. 훅이 위반을 돌려주면 다음 파일로 넘어가기 전에 고친다.
 - 생성된 계약 코드는 손으로 고치지 않는다. 스키마를 고친다.
 - 실패를 빈 값으로 삼키지 않는다(L01).
-- 머지 전 독립 리뷰는 Codex 가 한다. Codex 가 돌지 못하면 `BLOCKED: independent review` 로 두고 사람에게 알린다.
+- 추측으로 됐다고 하지 않는다. 빌드하고 실행해서 본 것만 말한다.
+- 혼자 맞다고 하고 끝내지 않는다. 머지 전 독립 리뷰는 Codex 가 하고, 한도 등으로 돌지 못하면 Fable 이 대신한다. 리뷰어도 직접 빌드하고 실행한다. 둘 다 돌지 못하면 `BLOCKED: independent review` 로 두고 사람에게 알린다.
 
 ## 작업 순서
 
@@ -28,7 +29,9 @@ description: 팀 공통 아키텍처를 쓰는 레포(archcheck.toml 이 있는 
    ```bash
    python3 <blueprint>/archcheck/archcheck.py
    ```
-7. independent-review 스킬로 리뷰를 받고, git-flow 스킬로 PR 을 연다.
+7. **실제로 빌드하고 실행해서 바꾼 동작을 확인한다.** 화면이면 열어서 눌러 보고, API 면 불러 보고, 명령이면 돌려 본다. 테스트 통과만으로 됐다고 말하지 않는다. 실행하지 못했으면 못 했다고 말한다.
+8. 리뷰를 두 번 받는다. `arch-reviewer` 에이전트로 배치를 보고, independent-review 스킬로 작성자가 아닌 모델의 리뷰를 받는다. 지적은 직접 확인하고, 고쳤으면 다시 받는다.
+9. git-flow 스킬로 PR 을 연다. 본문에 무엇을 실행해서 무엇을 봤는지 적는다.
 
 ## 언어 문서
 
@@ -53,6 +56,7 @@ Next.js, Node.js 서버, Java 는 아직 문서가 없다. 비슷한 언어의 �
 | 기존 서비스를 같은 구조로 다시 만든다 | rebuild-service |
 | 머지 전 독립 리뷰 | independent-review |
 | 브랜치를 따고, PR 을 올리고, 배포한다 | git-flow |
+| 커밋·푸시 전에 이 컴퓨터에서 검사한다 | git-hooks |
 | CI 와 배포 워크플로를 만든다 | workflow |
 | bcode 를 쓰는 법을 묻는다 | help |
 

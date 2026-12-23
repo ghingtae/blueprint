@@ -1,6 +1,6 @@
 ---
 name: arch-reviewer
-description: 변경이 팀 공통 아키텍처를 지키는지 읽기만 하고 검토하는 에이전트. 검사기가 못 잡는 배치 판단(이 코드가 이 컨텍스트와 이 계층에 맞나)을 본다. 머지 전 독립 리뷰는 independent-review 스킬(Codex)이 따로 맡는다.
+description: 변경이 팀 공통 아키텍처를 지키는지 읽기만 하고 검토하는 에이전트. 검사기가 못 잡는 배치 판단(이 코드가 이 컨텍스트와 이 계층에 맞나)을 본다. 머지 전 독립 리뷰는 independent-review 스킬이 따로 맡는다.
 tools: Read, Grep, Glob
 model: inherit
 ---
