@@ -1,10 +1,14 @@
 //! 설정을 디스크에 놓는다. archcheck.toml 이 선언한 것에 디스크 표기 경로와 루트 폴더의 모양을 붙인다.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use core_platform::{DiskDir, DiskFile, FsError, Presence, read_text};
-use core_types::Lang;
-use structure_domain::{ConfigError, Declared, RawConfig, RootPresence, RootShape, declare_head, declare_root, nested_roots, no_roots};
+use core_types::{ContextName, Lang, Segments};
+use structure_domain::{
+    ConfigError, Declared, RawConfig, RootLang, RootPresence, RootShape, classify, declare_head, declare_root, nested_roots, no_roots,
+    skipped,
+};
 
 use crate::port::ConfigPort;
 
@@ -77,6 +81,12 @@ impl Workspace {
             .filter(|(decl, _)| decl.lang.lang() == Lang::Rust);
         rust.map(|(_, dir)| dir.clone()).collect()
     }
+}
+
+/// 이 언어의 루트에서 이 파일(루트 기준 조각)을 소스로 보는가. 받아 온 코드와 도구가 만든 폴더의 파일은 아니다.
+pub fn is_source(lang: &RootLang, contexts: &BTreeSet<ContextName>, file: &Segments) -> bool {
+    let name = file.as_slice().last();
+    name.is_some_and(|name| classify(lang, name).is_some()) && !skipped(file.dirs(), contexts)
 }
 
 /// 설정 파일을 읽어 디스크에 놓는다. 실패는 전부 A11 이다.

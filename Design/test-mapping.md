@@ -105,6 +105,26 @@ Python 판에 없고 Rust 판에만 있는 `new-service` 테스트다.
 | `a_missing_required_option_is_a_usage_error_and_writes_nothing` | 꼭 필요한 옵션이 빠지면 쓰는 법을 쓰고 2 로 끝난다 |
 | `a_python_version_the_checker_does_not_support_is_rejected` | `--python 3.99` 는 설정 규칙에 맞지 않아 아무것도 만들지 않는다 |
 
+## tests/test_docs.py
+
+글이 같은지는 두 판을 직접 견주는 `docs:` 시나리오 35개와 무작위 명세(`Parity/fuzz_docs.py`)가 본다. Rust 테스트는 흐름과 종료 코드를 본다.
+
+| Python 테스트 | Rust 테스트 (`crates/app/tests/docs.rs`) | diff_cli 시나리오 |
+|---|---|---|
+| `test_a_repo_that_did_not_turn_it_on_is_left_alone`, `test_a_page_in_another_encoding_was_not_made_by_bcode` | `a_repo_that_did_not_turn_it_on_is_left_alone` | `docs:off`, `off-other-encoding`, `page-by-a-person` |
+| `test_structure_follows_the_folders_and_ignores_local_files`, `test_every_context_needs_its_own_page`, `test_api_documents_say_what_the_server_says` | `a_made_page_passes_until_the_code_changes` | `docs:structure`, `domain-pages`, `api` |
+| `test_a_rule_that_points_at_missing_code_is_caught` | `docs-domain` 의 `only_whole_code_spans_that_look_like_a_path_are_read` | `docs:domain-page-points-at-code`, `domain-page-other-encoding` |
+| `test_an_edited_page_a_changed_spec_or_a_removed_spec_is_caught` | | `docs:api-page-edited`, `api-spec-removed` |
+| `test_only_what_is_committed_counts` | `the_index_of_the_commit_being_made_decides_and_not_the_folder` | `docs:index`, `index-page-removed-from-folder`, `left-out` |
+| `test_a_file_whose_name_alone_was_added_is_not_in_the_commit` | `a_file_whose_name_alone_was_added_is_not_in_the_commit` | `docs:name-added-only` |
+| `test_folder_names_do_not_depend_on_the_computer` | | `docs:names-in-other-normalization` |
+| `test_one_of_several_shapes_is_not_merged_into_one` | | `docs:api` |
+| `test_a_true_schema_means_any_value` | `a_true_schema_means_any_value` | `docs:api` |
+| `test_breaking_the_mark_or_removing_the_page_does_not_turn_it_off`, `test_a_made_page_that_broke_later_does_not_turn_it_off` | `a_made_page_that_broke_later_does_not_turn_it_off` | `docs:made-page-broken-later`, `made-page-with-a-bom` |
+| `test_two_servers_in_one_repo_each_get_their_own` | | `docs:api-two-servers` |
+| `test_a_broken_spec_is_an_error_and_not_an_empty_page` | `a_broken_spec_is_an_error_and_makes_nothing` | `docs:api-spec-` 로 시작하는 것들 |
+| `test_windows_line_endings_and_a_lowercase_folder_do_not_matter` | | `docs:windows-line-endings`, `lowercase-folder` |
+
 ## 계층별 테스트
 
 실행 파일 수준 말고, 방법론 9.6절의 계층별 테스트가 본 것이다.

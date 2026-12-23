@@ -23,6 +23,8 @@ version = "0.3.0-dev"
 dependencies = [
  "core-platform",
  "core-types",
+ "docs-application",
+ "docs-infrastructure",
  "guard-infrastructure",
  "scaffold-application",
  "scaffold-infrastructure",
@@ -176,6 +178,53 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer",
  "crypto-common",
+]
+
+[[package]]
+name = "docs-application"
+version = "0.3.0-dev"
+dependencies = [
+ "core-platform",
+ "core-types",
+ "docs-domain",
+ "thiserror",
+]
+
+[[package]]
+name = "docs-domain"
+version = "0.3.0-dev"
+dependencies = [
+ "core-types",
+]
+
+[[package]]
+name = "docs-inbound"
+version = "0.3.0-dev"
+dependencies = [
+ "core-platform",
+ "docs-application",
+]
+
+[[package]]
+name = "docs-infrastructure"
+version = "0.3.0-dev"
+dependencies = [
+ "core-platform",
+ "docs-application",
+ "docs-inbound",
+ "docs-outbound",
+]
+
+[[package]]
+name = "docs-outbound"
+version = "0.3.0-dev"
+dependencies = [
+ "core-platform",
+ "docs-application",
+ "docs-domain",
+ "regex",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
