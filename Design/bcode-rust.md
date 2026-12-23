@@ -906,7 +906,11 @@ bin/
 for uname in /usr/bin/uname /bin/uname; do
   [ -x "$uname" ] && break
 done
-bin="$0-$("$uname" -s)-$("$uname" -m)"
+case "$0" in
+  */*) here="$0" ;;
+  *) here="./$0" ;;
+esac
+bin="$here-$("$uname" -s)-$("$uname" -m)"
 [ -x "$bin" ] || { echo "bcode: 이 장비용 실행 파일이 없다: ${bin##*/}" >&2; exit 2; }
 exec "$bin" "$@"
 ```
@@ -1198,14 +1202,14 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 - 2026-12-24 에 한 것. 훅, 스킬, `scripts/evidence.sh`, `scripts/git_hooks.sh`, `arch.yml` 이 모두 `bin/bcode` 를 부른다. main 의 `marketplace.json` 은 `stable` 을 가리킨다. 같은 커밋에 담아 순서가 어긋날 수 없다. `scripts/dev_bin.sh` 가 개발용 `bin/` 을 만든다. 실행 파일이 없는 장비에서 선택 스크립트와 Windows 선택기는 guard 만 2 로 끝나고 나머지는 1 로 끝난다. 시험판(`-rc.1`)은 두지 않는다. 배포 태그를 내도 `stable` 을 옮기기 전에는 아무에게도 가지 않으므로 그 태그로 설치해 확인한다. Python 판은 두 판을 견주는 데만 남았고 0.3.0 을 낸 뒤 지운다.
 - 2026-12-24 에 바꾼 것. 배포 커밋은 부모 없는 커밋이 아니라 지금의 `stable` 을 부모로 잇는다. 사용자가 `stable` 을 따라가므로 그 브랜치를 앞으로만 옮길 수 있어야 한다. `release.yml` 은 배포 태그와 Release 까지 만들고, `stable` 은 시험판을 확인한 사람이 옮긴다. Windows 선택기는 `IsWow64Process2` 대신 Windows 가 32비트 프로세스에 주는 환경 변수 `PROCESSOR_ARCHITEW6432` 로 고른다. 그 값을 바꿔도 함께 배포한 두 실행 파일 밖의 것은 실행하지 못한다. `launcher/smoke.mjs` 는 푸시 전 검사가 개발하는 컴퓨터에서 돌린다. 장비별 실행 시험과 Linux 재빌드 대조는 2026-12-24 에 사용자 결정으로 없앴다. Windows 와 Linux 용 실행 파일은 만들기만 하고 돌려 보지 않는다.
 - 2026-12-23 에 더한 것. 새 버전 알림(`hooks/update_notice.py`)은 Python 판에만 있고 비교 대상이 아니다. 구조를 판정하지 않고 네트워크(`curl`)를 쓰기 때문이다. 이 단계에서 `bcode hook update-notice` 로 옮긴다. 플러그인 배포는 `stable` 브랜치로 하고(`Docs/contributing.md`), 아래의 배포 태그와 마켓플레이스 계획은 그 브랜치가 배포 트리를 가리키게 고쳐 다시 정한다.
-- 할 일. main 의 `marketplace.json` 이 지금의 배포 태그(`v0.2.x`)를 가리키게 먼저 바꾼다(8.4절. 그래야 훅을 바꾼 main 이 기본 설치로 나가지 않는다). `release.yml`, `scripts/verify_release.sh`, `scripts/dev_plugin.sh`, 선택 스크립트 `launcher/bcode.sh`, Windows 선택기를 만든다. `hooks/hooks.json` 의 다섯 명령을 exec form 으로 바꾸고 matcher 에 `PowerShell` 을 더한다. `templates/arch.yml` 과 `.github/workflows/arch.yml` 을 8.6절대로 바꾼다. `skills/new-service/SKILL.md` 가 `bcode new-service` 를 부르게 하고, `skills/arch/SKILL.md`, `templates/CLAUDE.md`, `scripts/new_service.py` 가 만드는 안내의 `python3 .../archcheck.py` 를 `bcode check` 로 바꾼다. `rules.toml` 의 A12 고치는 법("typescript 버전을 올린다")을 "bcode 를 올린다"로 바꾼다. Python 판 소스와 테스트는 남겨 2단계 비교를 CI 에서 계속 돌린다.
+- 할 일. main 의 `marketplace.json` 이 지금의 배포 태그(`v0.2.x`)를 가리키게 먼저 바꾼다(8.4절. 그래야 훅을 바꾼 main 이 기본 설치로 나가지 않는다). `release.yml`, `scripts/verify_release.sh`, `scripts/dev_plugin.sh`, 선택 스크립트 `launcher/bcode.sh`, Windows 선택기를 만든다. `hooks/hooks.json` 의 다섯 명령을 exec form 으로 바꾸고 matcher 에 `PowerShell` 을 더한다. `templates/arch.yml` 과 `.github/workflows/arch.yml` 을 8.6절대로 바꾼다. `skills/new-service/SKILL.md` 가 `bcode new-service` 를 부르게 하고, `skills/arch/SKILL.md`, `templates/CLAUDE.md`, `scripts/new_service.py` 가 만드는 안내의 `python3 .../archcheck.py` 를 `bcode check` 로 바꾼다. `rules.toml` 의 A12 고치는 법("typescript 버전을 올린다")을 "bcode 를 올린다"로 바꾼다. Python 판 소스와 테스트는 남겨 2단계 비교를 푸시 전 검사에서 계속 돌린다.
 - 완료 조건.
   - 시험판 `src-v0.3.0-rc.1` 에서 `release.yml` 이 일곱 대상을 빌드하고 `verify_release.sh` 가 통과한다.
   - Python 이 없는 macOS, Linux 장비(또는 컨테이너)에 시험판을 새로 설치하고 세션을 열면 `.env` 읽기가 A10 으로 막히고, 위반을 만드는 편집이 PostToolUse 에서 알려진다. 네트워크를 끊어도 같다. Node 도 없는 장비에서는 Python, Rust, Kotlin, Swift 서비스가 그대로 돌고, TypeScript 서비스의 편집은 "node 를 찾지 못해" 로 알려진다.
   - Windows 장비 둘(Git for Windows 있음, 없음)에서 같은 확인을 한다. ARM64 장비(Windows 10 과 11)에서도 한다. 장비가 없으면 그 대상은 "빌드만 했고 실행은 확인하지 못했다"고 릴리스 노트에 적는다. exec form 이 `bcode.exe` 를 실행하는지 여기서 정해지고, 안 되면 8.3절의 둘째 방식으로 바꿔 다시 확인한다.
   - `bin/` 의 바이너리 하나를 다른 파일로 바꾸면 `verify_release.sh` 가 실패한다. 선택 스크립트 `bin/bcode` 를 한 글자 바꿔도 실패하고, `bin/` 에 파일을 하나 더해도 실패한다.
   - ref 없이 `/plugin install bcode --marketplace ghingtae/tool-rust-blueprint-bcode` 로 새로 설치한 장비에서 guard 가 실행 파일을 찾는다.
-  - `env -i PATH=/nonexistent` 로 선택 스크립트를 실행해도 맞는 실행 파일이 돈다. Linux 두 대상(glibc, Alpine)에서 확인한다.
+  - `env -i PATH=/nonexistent` 로 선택 스크립트를 실행해도 맞는 실행 파일이 돈다. macOS 에서만 확인한다.
   - 서비스 레포 하나의 CI 가 새 `arch.yml` 로 통과하고, 위반을 넣은 브랜치에서 실패한다.
   - 새 `new-service` 스킬로 만든 레포가 `bcode check` 를 통과한다.
   - 팀원 한 명 이상이 시험판을 한 주 쓴다.
