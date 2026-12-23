@@ -83,6 +83,7 @@ nav:
       - bcode 설치와 사용: harness/install.md
       - 도구 안내: harness/index.md
       - 규칙 목록: harness/rules.md
+      - 레포 이름과 워크플로: harness/conventions.md
   - 고치는 방법: contributing.md
 
 validation:

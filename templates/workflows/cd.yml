@@ -1,0 +1,16 @@
+name: cd
+
+# develop 에 합치면 저절로 개발 환경에 배포한다. 저절로 배포하는 파일은 이것뿐이다.
+on:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      environment: dev
+    secrets: inherit

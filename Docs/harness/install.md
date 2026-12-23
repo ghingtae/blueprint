@@ -116,6 +116,7 @@ claude plugin install bcode@blueprint --scope project
 | `rebuild-service` | 기존 서비스를 팀 공통 구조로 다시 만들 때 |
 | `independent-review` | 머지 전에 다른 회사 모델로 독립 리뷰를 돌릴 때 |
 | `git-flow` | 브랜치를 따고, PR 을 올리고, 배포할 때. `feature` → `develop` → `main` 순서를 지킵니다 |
+| `workflow` | CI 와 dev, stg, prod 배포 워크플로를 만들 때. 이름과 순서는 [레포 이름과 워크플로](conventions.md)에 있습니다 |
 
 읽기 전용 에이전트 `explorer` 와 `arch-reviewer` 도 함께 들어 있습니다. 로컬 훅은 끌 수 있으므로 최종 관문은 CI 입니다. CI 설정은 [도구 안내](index.md)와 `new-service` 스킬에 있습니다.
 

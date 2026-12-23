@@ -31,6 +31,7 @@ bcode 는 AI 가 우리 팀의 폴더 구조를 지키며 코드를 쓰게 합�
 | `/bcode:rebuild-service` | 있던 서비스를 우리 구조로 옮깁니다 | "이 서비스를 우리 구조로 다시 만들어 줘" |
 | `/bcode:independent-review` | 병합 전에 Codex 에게 리뷰를 받습니다 | "독립 리뷰 돌려 줘" |
 | `/bcode:git-flow` | 브랜치를 나누고 PR 을 거쳐 배포합니다 | "PR 올려 줘", "배포해 줘" |
+| `/bcode:workflow` | CI 와 dev, stg, prod 배포 워크플로를 만듭니다 | "배포 워크플로 만들어 줘" |
 
 **저절로 되는 일**
 

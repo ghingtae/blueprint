@@ -53,6 +53,7 @@ Next.js, Node.js 서버, Java 는 아직 문서가 없다. 비슷한 언어의 �
 | 기존 서비스를 같은 구조로 다시 만든다 | rebuild-service |
 | 머지 전 독립 리뷰 | independent-review |
 | 브랜치를 따고, PR 을 올리고, 배포한다 | git-flow |
+| CI 와 배포 워크플로를 만든다 | workflow |
 | bcode 를 쓰는 법을 묻는다 | help |
 
 ## 에이전트

@@ -1,0 +1,26 @@
+name: ci
+
+# PR 이 합쳐도 되는 코드인지 본다. 구조 검사는 arch.yml 이 따로 한다.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # <언어 준비>
+      - name: 린트와 타입 검사
+        run: <린트 명령>
+      - name: 테스트
+        run: <테스트 명령>
+      - name: 빌드
+        run: <빌드 명령>

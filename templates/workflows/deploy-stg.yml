@@ -1,0 +1,15 @@
+name: deploy-stg
+
+# 운영에 내보내기 전에 확인하는 환경. release 나 hotfix 브랜치를 골라 손으로 실행한다.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      environment: stg
+    secrets: inherit
