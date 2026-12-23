@@ -3,7 +3,7 @@
 
     new_service.py DIR --name shop-web --summary "온라인 상점 웹" --lang typescript --root src \
         --context academy=학원과 소속 --context report=리포트 [--alias @/=] [--python 3.12] \
-        [--generated "src/*/adapter/outbound/generated/**"] [--org ghingtae] [--harness-ref v0.2.7] \
+        [--generated "src/*/adapter/outbound/generated/**"] [--org ghingtae] [--harness-ref v0.2.8] \
         [--with-claude-settings]
 
 archcheck.toml, CLAUDE.md, .github/workflows/arch.yml 을 만들고 소스 루트에 .gitkeep 을 둔다.
@@ -95,7 +95,7 @@ SAFE_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$")
 
 def render_workflow(org: str, ref: str) -> str:
     text = (HARNESS / "templates" / "arch.yml").read_text(encoding="utf-8")
-    return text.replace("<조직>", org).replace("v0.2.7", ref)
+    return text.replace("<조직>", org).replace("v0.2.8", ref)
 
 
 def render_settings(org: str) -> str:
@@ -128,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--alias", action="append", default=[])
     ap.add_argument("--generated", action="append", default=[])
     ap.add_argument("--org", default="ghingtae", help="blueprint 레포를 가진 GitHub 계정. 포크해 쓸 때만 바꾼다")
-    ap.add_argument("--harness-ref", default="v0.2.7")
+    ap.add_argument("--harness-ref", default="v0.2.8")
     ap.add_argument("--with-claude-settings", action="store_true")
     a = ap.parse_args(argv)
     for stream in (s for s in (sys.stdout, sys.stderr) if hasattr(s, "reconfigure")):
