@@ -33,7 +33,7 @@ mkdocs serve
 
 `stable` 브랜치에 올라간 버전은 자동 업데이트를 켠 모든 사람에게 저절로 갑니다. 그래서 다음을 마친 뒤에만 올립니다.
 
-1. PR 에서 버전을 올립니다. `.claude-plugin/plugin.json` 의 `version`, `Cargo.toml` 의 `version`, `templates/arch.yml`, `scripts/new_service.py`, 1편의 CI 예제에 적힌 태그입니다.
+1. PR 에서 버전을 올립니다. `.claude-plugin/plugin.json` 의 `version`, `Cargo.toml` 과 `libraries/rust/Cargo.toml` 과 `package.json` 의 `version`, `templates/arch.yml`, `Docs/harness/install.md`, `scripts/new_service.py`, 1편의 CI 예제에 적힌 태그입니다.
 2. 독립 리뷰와 푸시 전 검사(`.githooks/pre-push`)를 통과하면 `main` 에 병합합니다. 책은 이때 바로 새 글로 바뀝니다. 새 버전의 설명이 `stable` 보다 먼저 보이므로 나머지 단계를 이어서 합니다.
 3. 병합 커밋에 소스 태그를 붙여 올립니다. GitHub 가 여섯 장비용 실행 파일을 만들고, 소스와 맞는지 확인한 뒤 배포 태그 `v<버전>` 과 Release 를 냅니다. 이때까지는 아무에게도 가지 않습니다.
 

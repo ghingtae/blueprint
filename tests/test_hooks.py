@@ -80,7 +80,7 @@ class LockedConfigTest(unittest.TestCase):
         self.assertIn("[A13]", decision["permissionDecisionReason"])
 
     def test_editing_asks(self):
-        for name in ("archcheck.toml", "package.json", "vite.config.ts", ".github/workflows/arch.yml", ".github/CODEOWNERS"):
+        for name in ("archcheck.toml", "package.json", "vite.config.ts", "src/app/build.rs", ".github/workflows/arch.yml", ".github/CODEOWNERS"):
             with self.subTest(name=name):
                 self.assert_asks(hook("PreToolUse", "Edit", FX / "clean" / name))
 

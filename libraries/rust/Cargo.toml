@@ -1,0 +1,10 @@
+[package]
+name = "bcode-build"
+version = "0.3.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "빌드할 때 구조를 검사하는 build.rs 용 라이브러리"
+
+# bcode 의 workspace 에 들지 않는다. 배포 태그의 실행 파일을 부르기만 한다.
+[workspace]

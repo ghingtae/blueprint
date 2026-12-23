@@ -62,6 +62,7 @@ blueprint/
 │       ├── Cargo.toml
 │       ├── src/main.rs
 │       └── tests/             실행 파일을 띄워 종료 코드와 출력을 확인하는 통합 테스트
+├── libraries/                 서비스의 빌드에서 bin/bcode 를 부르는 Vite 플러그인과 build.rs 용 crate. 규칙이 없어 소스 루트 밖에 둔다
 ├── rules/rules.toml           규칙 원천. 스킬과 문서가 읽고, core-types 가 빌드 때 포함한다
 ├── tests/fixtures/            계약. Python 판과 Rust 판이 같은 expect.toml 을 읽는다
 ├── tests/*.py                 Python 판 테스트(4단계에서 대응하는 Rust 테스트가 생긴 뒤 지운다)
@@ -1003,13 +1004,14 @@ Windows 에서 더 할 일이다.
 
 ### 8.6 서비스 CI 와 손으로 쓰는 명령
 
-초판은 "CI 도 같은 런처를 쓴다"고만 적었다. Claude Code 밖에는 `CLAUDE_PLUGIN_ROOT` 가 없고, 설치한 사용자가 `bcode check` 를 쳐도 PATH 에 없다(지적 8). 실행 경로를 넷으로 정한다.
+초판은 "CI 도 같은 런처를 쓴다"고만 적었다. Claude Code 밖에는 `CLAUDE_PLUGIN_ROOT` 가 없고, 설치한 사용자가 `bcode check` 를 쳐도 PATH 에 없다(지적 8). 실행 경로를 다섯으로 정한다.
 
 | 어디서 | 실행 파일 | 경로 |
 |---|---|---|
 | Claude Code 훅 | 설치된 플러그인의 바이너리 | `${CLAUDE_PLUGIN_ROOT}/bin/bcode` (exec form) |
 | Claude 가 Bash 도구로 | 같은 파일 | `bcode check`, `bcode new-service ...`. 플러그인의 `bin/` 이 Bash 도구의 PATH 에 든다(문서 확인). 스킬은 이 이름으로 부른다 |
 | 서비스 레포의 CI | 배포 태그를 checkout 한 트리의 바이너리 | `.blueprint/bin/bcode check`. 지금도 `harness_ref` 태그를 `.blueprint` 에 checkout 한다. 그 트리에 `bin/` 이 있으므로 내려받는 단계가 없다 |
+| 서비스 레포의 빌드 | 의존성으로 받은 배포 태그의 바이너리 | `package.json` 의 `bcode/vite`, `Cargo.toml` 의 `bcode-build`. 둘 다 같은 태그의 `bin/bcode` 를 부른다. npm 패키지의 진입점이라 이 레포의 `package.json` 은 4단계에도 남는다 |
 | 사람이 터미널에서 | Release 의 바이너리를 받아 PATH 에 둔 것 | `bcode check`. 설치 문서에 대상별 받는 명령과 `gh attestation verify` 를 적는다 |
 
 `templates/arch.yml` 에서 `setup-python` 이 없어진다. `setup-node` 와 `npm ci`(TypeScript, JavaScript 파일이 있는 서비스에서만 돈다)는 남는다. Rust 판도 그 서비스에서는 node 와 `typescript` 패키지를 쓴다(7.3절). CI 는 checkout 한 바이너리에 `gh attestation verify` 를 한 번 돌린 뒤 실행한다.

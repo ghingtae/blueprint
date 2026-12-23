@@ -26,6 +26,8 @@ lint() {
   cargo clippy --workspace --all-targets --locked -- -D warnings
   # workspace 밖의 crate 라 따로 본다. 여기서 보지 않으면 배포 태그를 민 뒤에야 깨진 것을 안다.
   cargo clippy --locked --manifest-path launcher/windows-selector/Cargo.toml -- -D warnings
+  cargo fmt --check --manifest-path libraries/rust/Cargo.toml
+  cargo clippy --locked --manifest-path libraries/rust/Cargo.toml -- -D warnings
 }
 
 run_tests() {
