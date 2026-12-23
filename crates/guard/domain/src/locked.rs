@@ -39,76 +39,82 @@ const EDITORS: [&str; 3] = ["sed", "perl", "ruby"];
 /// 명령 안에 적힌 스크립트가 파일을 쓴다는 표시.
 const SCRIPT_WRITES: [&str; 3] = ["write", "\"w\"", "'w'"];
 
-const INTERPRETERS: [&str; 9] = ["python", "node", "ruby", "perl", "php", "deno", "bun", "pwsh", "powershell"];
-/// 뒤에 오는 낱말이 명령인 것.
-const PREFIXES: [&str; 16] = [
-    "git",
-    "sudo",
-    "xargs",
-    "command",
-    "env",
-    "then",
-    "do",
-    "else",
-    "exec",
-    "time",
-    "nohup",
-    "sh",
-    "bash",
-    "zsh",
-    "pwsh",
-    "powershell",
+/// 읽기만 한다고 아는 명령. 이 조각의 낱말은 리다이렉트만 본다. 모르는 명령은 쓴다고 의심한다.
+const READERS: [&str; 16] = [
+    "cat", "head", "tail", "less", "grep", "egrep", "rg", "wc", "diff", "ls", "stat", "file", "jq", "echo", "printf", "gh",
 ];
+const GIT_READERS: [&str; 9] = ["add", "commit", "log", "diff", "show", "status", "grep", "blame", "push"];
 const SPACES: [char; 6] = [' ', '\t', '\n', '\r', '\u{b}', '\u{c}'];
+const WRAPPERS: [char; 7] = ['"', '\'', '(', ')', '`', '{', '}'];
 
-/// 이 조각이 부르는 명령들. `sudo rm` 은 둘 다다. 인자와 커밋 메시지에 적힌 이름은 넣지 않는다.
-fn commands_of(words: &[&str]) -> Vec<String> {
-    let mut out = Vec::new();
-    for word in words.iter().filter(|word| !word.starts_with('-') && !word.contains('=')) {
-        let name = word.rsplit('/').next().unwrap_or_default().to_lowercase();
-        let more = PREFIXES.contains(&name.as_str());
-        out.push(name);
-        if !more {
-            break;
-        }
-    }
-    out
+fn only_reads(words: &[&str]) -> bool {
+    let mut called = words.iter().filter(|word| !word.contains('='));
+    let name = called.next().and_then(|word| word.rsplit('/').next()).unwrap_or_default();
+    READERS.contains(&name) || (name == "git" && called.next().is_some_and(|sub| GIT_READERS.contains(sub)))
+}
+
+/// `<<'EOF'` 의 EOF. 읽기만 하는 명령에 딸린 글(커밋 메시지 같은 것)은 명령이 아니다.
+fn heredoc_end<'w>(words: &[&'w str]) -> Option<&'w str> {
+    words.windows(3).find_map(|three| match three {
+        ["<", "<", end] => Some(end.trim_start_matches('-').trim_matches(['"', '\''])),
+        _ => None,
+    })
 }
 
 /// 셸 명령이 고치는 잠근 파일. 적힌 순서대로이고 같은 글은 한 번만 낸다.
 pub fn locked_words(command: &str, locked: &[&str]) -> Vec<Violation> {
     let is_locked = |word: &str| any_matches(locked, word.trim_end_matches('/'));
     let mut found: Vec<&str> = Vec::new();
-    let mut runs_script = false;
+    let mut suspects: Vec<&str> = Vec::new();
+    let mut until: Option<&str> = None;
     let spaced = command
         .replace(">|", ">")
         .replace(">&", ">")
         .replace('>', " > ")
         .replace('<', " < ");
-    for part in spaced.split([';', '&', '|', '\n']) {
-        let words: Vec<&str> = part
-            .split(SPACES)
-            .map(|word| word.trim_matches(['"', '\'', '(', ')', '`', '{', '}']))
-            .filter(|word| !word.is_empty())
-            .collect();
-        let names = commands_of(&words);
-        let runs = |known: &[&str]| names.iter().any(|name| known.contains(&name.as_str()));
-        runs_script = runs_script || names.iter().any(|name| INTERPRETERS.iter().any(|known| name.starts_with(known)));
-        let in_place =
-            |word: &&str| word.starts_with("--in-place") || (word.starts_with('-') && !word.starts_with("--") && word.contains('i'));
-        let writes_all = runs(&WRITERS) || (runs(&EDITORS) && words.iter().any(in_place));
-        let writes_last = runs(&COPIERS);
-        let mut before = "";
-        for (i, word) in words.iter().copied().enumerate() {
-            let written = before == ">" || (before != "<" && (writes_all || (writes_last && i + 1 == words.len())));
-            if written && is_locked(word) {
-                found.push(word);
+    for line in spaced.split('\n') {
+        if let Some(end) = until {
+            if line.trim() == end {
+                until = None;
             }
-            before = word;
+            continue;
+        }
+        for part in line.split([';', '&', '|']) {
+            let words: Vec<&str> = part
+                .split(SPACES)
+                .map(|word| word.trim_matches(WRAPPERS))
+                .filter(|word| !word.is_empty())
+                .collect();
+            let reads = only_reads(&words);
+            if reads {
+                until = until.or_else(|| heredoc_end(&words));
+            } else {
+                suspects.push(part);
+            }
+            let runs = |known: &[&str]| {
+                !reads
+                    && words
+                        .iter()
+                        .any(|word| known.contains(&word.rsplit('/').next().unwrap_or_default().to_lowercase().as_str()))
+            };
+            let in_place =
+                |word: &&str| word.starts_with("--in-place") || (word.starts_with('-') && !word.starts_with("--") && word.contains('i'));
+            let writes_all = runs(&WRITERS) || (runs(&EDITORS) && words.iter().any(in_place));
+            let writes_last = runs(&COPIERS);
+            let mut before = "";
+            for (i, word) in words.iter().copied().enumerate() {
+                let written = before == ">" || (before != "<" && (writes_all || (writes_last && i + 1 == words.len())));
+                if written && is_locked(word) {
+                    found.push(word);
+                }
+                before = word;
+            }
         }
     }
-    if runs_script && SCRIPT_WRITES.iter().any(|mark| command.contains(mark)) {
-        let names = command.split(|c: char| SPACES.contains(&c) || "\"'()`,;>".contains(c));
+    if suspects.iter().any(|part| SCRIPT_WRITES.iter().any(|mark| part.contains(mark))) {
+        let names = suspects
+            .iter()
+            .flat_map(|part| part.split(|c: char| SPACES.contains(&c) || "\"'()`,>".contains(c)));
         found.extend(names.filter(|name| is_locked(name)));
     }
     let mut hits: Vec<Violation> = Vec::new();

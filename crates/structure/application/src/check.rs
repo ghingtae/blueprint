@@ -341,7 +341,11 @@ impl<'c, 'p> Run<'c, 'p> {
             match self.workspace.config_dir.presence(candidate) {
                 Ok(Presence::File) => return true,
                 Ok(_) => {}
-                Err(e) => self.report.gaps.push(Gap::unknowable(&e)),
+                Err(e) => {
+                    // 후보마다 같은 까닭으로 실패한다. 한 번만 알린다.
+                    self.report.gaps.push(Gap::unknowable(&e));
+                    return false;
+                }
             }
         }
         false

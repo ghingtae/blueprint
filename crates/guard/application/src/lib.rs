@@ -60,12 +60,8 @@ impl Guard<'_> {
         let asked = match (request, &call) {
             (_, ToolCall::File { access, targets }) => locked_files(*access, targets, LOCKED_PATHS),
             (Request::Shell { command, cwd, .. }, _) => {
-                let mut asked = Vec::new();
-                for hit in locked_words(command, LOCKED_PATHS) {
-                    if governed(cwd, &hit.file.to_string())? {
-                        asked.push(hit);
-                    }
-                }
+                let mut asked = locked_words(command, LOCKED_PATHS);
+                asked.retain(|hit| governed(cwd, &hit.file.to_string()));
                 asked
             }
             (Request::File { .. }, ToolCall::Shell { .. }) => Vec::new(),
@@ -94,16 +90,19 @@ impl Guard<'_> {
     }
 }
 
-/// 명령을 부른 폴더나 명령이 가리키는 파일이 archcheck.toml 이 있는 레포에 드는가.
-fn governed(cwd: &Path, name: &str) -> Result<bool, FsError> {
-    for file in [cwd.join(CONFIG_NAME), cwd.join(name)] {
+/// 명령을 부른 폴더나 명령이 가리키는 파일이 archcheck.toml 이 있는 레포에 드는가. 볼 수 없는 자리는 들지 않는다고 본다.
+fn governed(cwd: &Path, name: &str) -> bool {
+    let inside = |file: PathBuf| -> Result<bool, FsError> {
         for at in RawPath::new(file).spellings()?.each() {
             if at.config_above()?.is_some() {
                 return Ok(true);
             }
         }
-    }
-    Ok(false)
+        Ok(false)
+    };
+    [cwd.join(CONFIG_NAME), cwd.join(name)]
+        .into_iter()
+        .any(|file| inside(file).unwrap_or(false))
 }
 
 /// `file` 의 표기 `at` 이 설정 파일 `config` 를 가리키는가. 깨진 설정 파일 자신은 고칠 수 있어야 한다.
