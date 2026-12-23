@@ -17,8 +17,10 @@ description: 브랜치를 나누고 PR 을 거쳐 배포한다. feature 브랜�
 
 ## 먼저 볼 것
 
+브랜치를 따거나 견주기 전, 그리고 PR 을 합친 뒤에는 그때마다 `git fetch --prune origin` 을 한다. `gh pr merge` 는 로컬의 `origin/...` 을 갱신하지 않는다.
+
 1. **레포의 규칙.** `CLAUDE.md` 와 배포 문서(`contributing.md`, `README.md`)에 브랜치나 배포 순서가 적혀 있으면 그것이 이 문서보다 먼저다. 태그 말고 함께 옮길 브랜치가 있는 레포도 있다.
-2. **기준 브랜치.** `git fetch origin` 뒤 `git branch -r` 로 `develop` 이 있는지 본다. 있으면 기준 브랜치는 `develop` 이다. 없으면 만들지 말고 사람에게 한 번 묻는다. 두지 않겠다고 하면 기준 브랜치는 `main` 이다. 정한 것을 `CLAUDE.md` 에 적자고 제안한다. 아래의 `<기준>` 에는 이 이름을 넣는다.
+2. **기준 브랜치.** `git fetch --prune origin` 뒤 `git branch -r` 로 `develop` 이 있는지 본다. 있으면 기준 브랜치는 `develop` 이다. 없으면 만들지 말고 사람에게 한 번 묻는다. 두지 않겠다고 하면 기준 브랜치는 `main` 이다. 정한 것을 `CLAUDE.md` 에 적자고 제안한다. 아래의 `<기준>` 에는 이 이름을 넣는다.
 3. **배포를 시작하는 것.** `.github/workflows/` 에서 `main` 푸시인지, `v*` 태그인지, 다른 것인지 본다. 아래 절차는 `main` 푸시나 버전 태그로 배포하고 병합 대기열(merge queue)을 쓰지 않는 레포에 맞는다. `release/*` 나 `feature/*` 푸시로 운영 배포가 시작되거나, 병합 대기열을 쓰거나, 워크플로가 없으면 푸시하기 전에 멈추고 배포 방법을 사람에게 묻는다.
 4. **운영 환경의 승인자.** 배포 작업에 `environment` 가 있으면 `gh api repos/<소유자>/<레포>/environments/<이름> --jq .protection_rules` 에 `required_reviewers` 가 있는지 본다. 없거나 `environment` 를 쓰지 않으면, GitHub 가 배포를 멈춰 주지 않는다고 배포 전에 알린다. 승인은 사람이 한다. 대신 누르지 않는다.
 
@@ -45,28 +47,28 @@ description: 브랜치를 나누고 PR 을 거쳐 배포한다. feature 브랜�
    ```bash
    gh pr merge <번호> --merge --match-head-commit <리뷰와 확인을 받은 커밋의 전체 SHA>
    ```
-   `gh pr view <번호> --json state,mergeCommit` 이 `MERGED` 인지 보고, 다음 단계에는 여기 나온 병합 커밋을 쓴다. squash 와 rebase 는 쓰지 않는다. 커밋이 새로 만들어져 `develop` 과 `main` 이 어긋난다.
+   `gh pr view <번호> --json state,mergeCommit` 이 `MERGED` 인지 본다. 다른 사람이 먼저 합쳤어도 위 명령은 성공으로 끝나므로, fetch 한 뒤 `git rev-parse <병합 커밋>^1 <병합 커밋>^2` 가 확인받은 대상 커밋(`baseRefOid`)과 PR 커밋인지 견준다. 둘째가 다르면 확인받지 않은 것이 들어간 것이다. 태그를 붙이지 말고 알린다. 대상이 `main` 이면 첫째도 같아야 한다. 다음 단계에는 이 병합 커밋을 쓴다. squash 와 rebase 는 쓰지 않는다. 커밋이 새로 만들어져 `develop` 과 `main` 이 어긋난다.
 5. 다 쓴 `feature`, `release`, `hotfix` 브랜치만 지운다. `develop` 과 `main` 은 지우지 않는다.
 
 ## 기능을 만들 때
 
-1. 이미 커밋을 쌓은 작업 브랜치에 있으면 새로 따지 않고 그 브랜치를 그대로 쓴다. 아니면 최신 기준 브랜치에서 딴다. 커밋하지 않은 변경은 따라온다. `main` 이나 `develop` 에 푸시하지 않은 커밋을 이미 했으면 `git switch -c feature/<이름>` 으로 그 자리에서 딴다.
+1. 지금 브랜치가 **이번 일을 하던** 작업 브랜치면 그대로 쓴다. 이름이 `feature/` 로 시작하지 않아도 바꾸지 않는다. 다른 일의 브랜치이거나 이미 합친 브랜치면 쓰지 않는다. 섞이면 남의 PR 에 이 변경이 들어간다. 쓰던 것이 없으면 최신 기준 브랜치에서 딴다. 커밋하지 않은 변경은 따라온다. `main` 이나 `develop` 에 푸시하지 않은 커밋을 이미 했으면 `git switch -c feature/<이름>` 으로 그 자리에서 딴다.
    ```bash
-   git fetch origin && \
+   git fetch --prune origin && \
    git switch -c feature/<이름> --no-track origin/<기준>
    ```
 2. 고치고, 구조 검사와 테스트를 돌리고, 커밋한다.
 3. independent-review 스킬로 리뷰를 받는다.
-4. 푸시하고 PR 을 연다. 본문에는 왜 바꿨는지, 무엇이 달라지는지, 무엇으로 확인했는지를 쓴다.
+4. 푸시하고 PR 을 연다. `<작업 브랜치>` 에는 `git branch --show-current` 로 본 이름을 넣는다. 본문에는 왜 바꿨는지, 무엇이 달라지는지, 무엇으로 확인했는지를 쓴다.
    ```bash
-   git push --no-follow-tags -u origin refs/heads/feature/<이름>:refs/heads/feature/<이름> && \
-   gh pr create --base <기준> --title "<제목>" --body-file <본문 파일>
+   git push --no-follow-tags -u origin refs/heads/<작업 브랜치>:refs/heads/<작업 브랜치> && \
+   gh pr create --base <기준> --head <작업 브랜치> --title "<제목>" --body-file <본문 파일>
    ```
 5. 사용자가 합치기까지 시켰으면 위의 "PR 을 합치는 법"대로 합친다. 아니면 PR 주소를 알리고 멈춘다. 기준 브랜치가 `main` 이면 합치는 것이 배포일 수 있으므로 배포의 확인을 받는다.
 
 ## 배포할 때
 
-1. **지난 배포가 끝났는지 먼저 본다.** `main` 의 마지막 커밋에 태그가 있어야 하는데 없거나, 배포 워크플로가 승인을 기다리거나 실패했으면 끝나지 않은 배포다. 새로 시작하지 말고 멈춘 단계(4번이나 5번)부터 잇는다. `develop` 이 있으면 `git log --no-merges --oneline origin/develop..origin/main` 에 커밋이 나오면 `main` 에만 있고 `develop` 으로 돌아가지 않은 수정이다. 그 커밋이 있던 `release` 나 `hotfix` 를 `develop` 으로 합치는 일(6번)부터 한다. 배포하는 사이 `main` 이 바뀌었을 때도 다시 본다.
+1. **지난 배포가 끝났는지 먼저 본다.** `main` 의 마지막 커밋에 태그가 있어야 하는데 없거나, 마지막 배포 워크플로가 성공으로 끝나지 않았으면(줄 서는 중, 도는 중, 승인 대기, 실패, 취소) 끝나지 않은 배포다. 새로 시작하지 말고 멈춘 단계(4번이나 5번)부터 잇는다. `develop` 이 있으면 `git log --no-merges --oneline origin/develop..origin/main` 에 커밋이 나오면 `main` 에만 있고 `develop` 으로 돌아가지 않은 수정이다. 그 커밋이 있던 `release` 나 `hotfix` 를 `develop` 으로 합치는 일(6번)부터 한다. 배포하는 사이 `main` 이 바뀌었을 때도 다시 본다. 이 확인을 마친 뒤에 2번으로 간다.
 2. **배포할 것을 고정한다.** 기준 브랜치가 `main` 이면 3번까지 건너뛴다. `git diff --stat origin/main origin/develop` 이 비어 있으면 내용이 같으므로 배포할 것이 없다. 병합 커밋만 다른 때가 있어 커밋 목록으로 판단하지 않는다. 다르면 `release` 브랜치를 딴다. `develop` 에서 `main` 으로 바로 PR 을 열지 않는다. 리뷰와 확인을 받는 동안 다른 기능이 섞이고, 합친 뒤 브랜치를 저절로 지우는 레포에서는 `develop` 이 지워진다.
    ```bash
    git switch -c release/<버전이나 날짜> --no-track origin/develop
