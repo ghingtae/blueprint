@@ -361,6 +361,8 @@ dependencies = [
  "core-types",
  "guard-application",
  "guard-domain",
+ "regex",
+ "serde_json",
  "toml",
 ]
 
