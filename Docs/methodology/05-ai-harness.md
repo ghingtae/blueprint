@@ -201,7 +201,8 @@ abstract: |
 blueprint/                      팀 공통 레포
   .claude-plugin/               플러그인과 마켓플레이스 정의, 버전
   rules/rules.toml              규칙 목록(ID, 규칙, 근거, 고치는 법)
-  archcheck/archcheck.py        구조 검사기
+  crates/                       구조 검사기와 훅의 소스(Rust)
+  bin/bcode                     위를 빌드한 실행 파일. 배포 태그에만 있다
   hooks/                        보호 파일 차단, 편집과 셸 명령 뒤 검사, 세션 안내
   agents/                       읽기 전용 탐색, 구조 검토 에이전트
   skills/                       판단이 필요한 절차(6.3절)

@@ -27,7 +27,7 @@ bcode 는 팀의 모든 서비스가 같은 클린 아키텍처를 쓰게 강제
 
 전자책 동기화 `Book/sync_book.py` 와 `docs_hooks.py` 는 레포 관리 도구이므로 Python 으로 남긴다. 사용자 장비에서 도는 코드가 아니다.
 
-0단계에서 한 일은 설계, crate 뼈대, 파서 시제품의 결함 수정과 재측정이다. 1단계의 구현은 끝났다. 세 컨텍스트와 `bcode check`, `bcode hook`, `bcode new-service`, `bcode version` 이 있다(11절). 2단계의 비교기(`Parity/diff_cli.py`)도 있고 fixture 와 훅 시나리오에서 통과한다. 팀 서비스 레포에서 하는 4층 비교와 예외의 사용자 승인이 남았다. 플러그인이 실제로 부르는 훅(`hooks/hooks.json`)과 서비스 CI 의 검사는 여전히 Python 판이다. 바꾸는 것은 3단계다.
+0단계에서 한 일은 설계, crate 뼈대, 파서 시제품의 결함 수정과 재측정이다. 1단계의 구현은 끝났다. 세 컨텍스트와 `bcode check`, `bcode hook`, `bcode new-service`, `bcode version` 이 있다(11절). 2단계의 비교기(`Parity/diff_cli.py`)도 있고 fixture 와 훅 시나리오에서 통과한다. 팀 서비스 레포에서 하는 4층 비교와 예외의 사용자 승인이 남았다. 플러그인이 부르는 훅(`hooks/hooks.json`)과 서비스 CI 의 검사는 3단계에서 실행 파일로 바꿨다.
 
 ## 2. 레포 폴더 배치
 
@@ -1218,10 +1218,10 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 
 ### 4단계. Python 삭제
 
-- 할 일. `archcheck/archcheck.py`, `hooks/*.py`, `scripts/new_service.py`, `package.json`, `package-lock.json`, `tests/test_archcheck.py`, `tests/test_hooks.py`, `tests/test_new_service.py`, `Parity/` 를 지운다. `README.md`, `Docs/harness/index.md`, `Docs/harness/install.md`, `Docs/methodology/05-ai-harness.md` 의 설치 조건과 명령을 고친다. `test.yml` 에서 Node 준비 단계를 뺀다(`sync_book` 테스트 때문에 Python 은 남는다).
+- 할 일. `archcheck/archcheck.py`, `hooks/*.py`, `scripts/new_service.py`, `tests/test_archcheck.py`, `tests/test_hooks.py`, `tests/test_new_service.py`, `Parity/` 를 지운다. `README.md`, `Docs/harness/index.md`, `Docs/harness/install.md`, `Docs/methodology/05-ai-harness.md` 의 설치 조건과 명령을 고친다. `test.yml` 에서 Node 준비 단계를 뺀다(`sync_book` 테스트 때문에 Python 은 남는다).
 - 완료 조건.
   - 2단계의 비교가 삭제 직전 커밋에서 통과했다.
-  - `grep -rn "archcheck.py\|new_service.py\|npm ci" .` 가 `Book/`, `Docs/` 의 과거 서술과 이 문서 밖에서 0건이다.
+  - `grep -rn "archcheck.py\|new_service.py" .` 가 `Book/`, `Docs/` 의 과거 서술과 이 문서 밖에서 0건이다.
   - `tests/test_sync_book.py` 가 `archcheck.py` 를 예시 파일로 쓰는 세 곳을 다른 파일로 바꾼 뒤 통과한다.
   - 설치 문서의 준비물에 Python 이 없다. Node 와 `typescript` 패키지는 TypeScript, JavaScript 서비스의 준비물로 남는다.
 
