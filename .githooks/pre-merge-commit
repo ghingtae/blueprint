@@ -1,0 +1,3 @@
+#!/bin/sh
+# 충돌 없는 병합 커밋은 pre-commit 을 부르지 않는다.
+exec sh "$(dirname "$0")/run.sh" pre-commit

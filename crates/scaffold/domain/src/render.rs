@@ -94,7 +94,7 @@ pub(crate) fn guide(service: &NewService, folder_names: &str) -> String {
 
 {summary}
 
-이 레포는 팀 공통 아키텍처를 쓴다. 코드를 쓰기 전에 bcode 의 arch 스킬을 읽는다.
+이 레포는 팀 공통 아키텍처를 쓴다. 코드를 만들거나 고치는 일은 bcode 의 mode 스킬로 시작한다.
 규칙은 서비스 크기와 관계없이 같고, 예외를 두지 않는다.
 
 ## 컨텍스트

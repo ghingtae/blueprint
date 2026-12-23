@@ -15,7 +15,7 @@ id = "A02"
 title = "컨텍스트는 선언한 것만 쓴다"
 rule = "최상위 폴더는 archcheck.toml 의 contexts 에 적은 컨텍스트, app, core, shared 뿐이다. 컨텍스트 이름은 영문 단수 소문자이고 두 단어 이상은 밑줄로 잇는다"
 doc = "1편 9.3절"
-fix = "새 업무 경계가 맞으면 archcheck.toml 의 contexts 에 이름을 더한다. 기존 컨텍스트의 일이면 그 컨텍스트 안으로 옮긴다. 판단이 서지 않으면 place-feature 스킬을 쓴다"
+fix = "새 업무 경계가 맞으면 archcheck.toml 의 contexts 에 이름을 더한다. 기존 컨텍스트의 일이면 그 컨텍스트 안으로 옮긴다. 판단이 서지 않으면 mode 스킬을 쓴다"
 enforced_by = "archcheck"
 
 [[rule]]
@@ -71,7 +71,7 @@ id = "A09"
 title = "생성된 계약 코드는 손으로 고치지 않는다"
 rule = "archcheck.toml 의 generated 에 적은 경로는 스키마에서 생성한다. 직접 고치지 않는다"
 doc = "1편 8.4절"
-fix = "스키마(OpenAPI, JSON Schema)를 고치고 생성 명령을 다시 돌린다. 순서는 change-contract 스킬을 따른다"
+fix = "스키마(OpenAPI, JSON Schema)를 고치고 생성 명령을 다시 돌린다. 순서는 mode 스킬을 따른다"
 enforced_by = "hook, ci"
 
 [[rule]]
@@ -142,6 +142,8 @@ paths = [
   "**/archcheck.toml",
   "**/package.json",
   "**/vite.config.*",
+  "**/.githooks",
+  "**/.githooks/*",
   "**/.github",
   "**/.github/workflows",
   "**/.github/workflows/*",

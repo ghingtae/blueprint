@@ -8,7 +8,7 @@ use std::process::Output;
 
 use common::{Check, bcode, committed_clean_repo, copy_fixture, file_event, fixture, hook, hook_with, repo, shell_event, stderr, stdout};
 
-const GUIDE_TO_FIX: &str = "fix-violation";
+const GUIDE_TO_FIX: &str = "mode 스킬";
 
 /// 링크를 따라가지 않고 그 이름이 있는지 본다. 없다는 답만 없는 것이고 그 밖의 오류는 테스트를 실패시킨다(28차 리뷰 11번).
 #[cfg(unix)]
@@ -595,7 +595,7 @@ fn session_start_gives_guidance_only_inside_a_service() -> Check {
     let inside = hook("session-start", &serde_json::json!({ "cwd": fixture("clean") }))?;
     assert_eq!(Some(0), inside.status.code());
     let shown = stdout(&inside);
-    assert!(shown.contains("arch 스킬"), "{shown}");
+    assert!(shown.contains("mode 스킬"), "{shown}");
     // Windows 의 canonicalize 는 `\\?\` 접두사를 붙여 글자로 견줄 수 없다.
     #[cfg(unix)]
     {

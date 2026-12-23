@@ -57,4 +57,4 @@ feature ──PR(ci)──▶ develop ──저절로──▶ dev
 
 GitHub 환경에 승인자를 두는 기능은 공개 레포이거나 GitHub Enterprise 일 때만 쓸 수 있습니다. 그 밖의 비공개 레포에서는 `deploy-prod` 를 사람이 직접 실행하는 것이 승인입니다.
 
-Claude Code 에서 "배포 워크플로 만들어 줘"라고 하면 bcode 의 `workflow` 스킬이 이 규칙대로 만듭니다. 원본은 `templates/workflows/` 에 있습니다.
+Claude Code 에서 "배포 워크플로 만들어 줘"라고 하면 bcode 의 `setup` 스킬이 이 규칙대로 만듭니다. 원본은 `templates/workflows/` 에 있습니다.

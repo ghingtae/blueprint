@@ -32,10 +32,7 @@ pub fn check(args: Vec<OsString>, cwd: PathBuf, checker: &Checker<'_>, out: &mut
     let mut report = match checker.check(&request) {
         Ok(report) => report,
         Err(CheckError::NoConfig) => {
-            writeln!(
-                err,
-                "archcheck: {CONFIG_NAME} 를 찾지 못했다. new-service 스킬로 설정 파일을 만든다."
-            )?;
+            writeln!(err, "archcheck: {CONFIG_NAME} 를 찾지 못했다. new 스킬로 설정 파일을 만든다.")?;
             return Ok(NO_CONFIG);
         }
         Err(CheckError::Config(e)) => {

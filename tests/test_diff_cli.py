@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import shutil
 import tempfile
 import threading
 import unittest
@@ -20,7 +21,9 @@ A10 = "위반 [A10] 비밀 파일과 하네스 설정은 AI가 고치지 않는�
 
 
 def written(text: str) -> Path:
-    path = Path(tempfile.mkdtemp()) / "expected_diffs.toml"
+    folder = tempfile.mkdtemp()
+    unittest.addModuleCleanup(shutil.rmtree, folder)
+    path = Path(folder) / "expected_diffs.toml"
     path.write_text(text, encoding="utf-8")
     return path
 
