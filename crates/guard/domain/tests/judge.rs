@@ -1,7 +1,7 @@
 //! 보호 판정. 값만 넣는다.
 
-use core_types::{PROTECTED_PATHS, RuleId};
-use guard_domain::{Access, Dialect, Generated, Spelling, Target, ToolCall, judge};
+use core_types::{LOCKED_PATHS, PROTECTED_PATHS, RuleId};
+use guard_domain::{Access, Dialect, Generated, Spelling, Target, ToolCall, judge, locked_files, locked_words};
 
 fn file(access: Access, rel: &str, generated: Generated) -> ToolCall {
     ToolCall::File {
@@ -395,4 +395,114 @@ fn a_powershell_named_argument_is_reported_once() {
         vec!["cert.pem", ".env"],
         shell(Dialect::PowerShell, "Get-Content -Path:cert.pem -Other:.env")
     );
+}
+
+#[test]
+fn a_locked_file_is_asked_about_only_when_edited_in_a_governed_repo() {
+    let ask = |access, rel: &str, generated| {
+        let targets = [Target {
+            spellings: vec![spelled(rel, generated)],
+        }];
+        !locked_files(access, &targets, LOCKED_PATHS).is_empty()
+    };
+    let governed = || Generated::Known(Vec::new());
+    for rel in [
+        "archcheck.toml",
+        "package.json",
+        "web/vite.config.ts",
+        ".github/workflows/arch.yml",
+        ".github/CODEOWNERS",
+    ] {
+        assert!(ask(Access::Edit, rel, governed()), "{rel}");
+        assert!(!ask(Access::Read, rel, governed()), "{rel}");
+        assert!(!ask(Access::Edit, rel, Generated::NoConfig), "{rel}");
+    }
+    assert!(ask(
+        Access::Edit,
+        "archcheck.toml",
+        Generated::Unreadable {
+            target_is_the_config: true
+        }
+    ));
+    assert!(!ask(Access::Edit, "src/package.ts", governed()));
+}
+
+#[test]
+fn common_shell_writes_to_a_locked_file_are_recognised() {
+    let asked = |command: &str| {
+        locked_words(command, LOCKED_PATHS)
+            .into_iter()
+            .map(|v| v.file.to_string())
+            .collect::<Vec<_>>()
+    };
+    for command in [
+        "echo x > archcheck.toml",
+        "echo x>>'archcheck.toml'",
+        "cat a 2>&1 | tee -a archcheck.toml",
+        "sed -i '' s/a/b/ archcheck.toml",
+        "/usr/bin/sed -Ei s/a/b/ archcheck.toml",
+        "cd x && rm archcheck.toml",
+        "git mv archcheck.toml old.toml",
+        "cp /tmp/a archcheck.toml",
+        "echo x >| archcheck.toml",
+        "cat <<< \"$x\"\nrm archcheck.toml",
+        "grep -n \"<<<<<<<\" src/a.ts\nrm archcheck.toml",
+        "echo \"a << b\"\nrm archcheck.toml",
+        "git commit -m \"shift << fix\"\necho x > archcheck.toml",
+        "cat <<\\EOF\nx\nEOF\nrm archcheck.toml",
+        "cat << \"EOF 2\"\nx\nEOF 2\nrm archcheck.toml",
+        "python3 - <<EOF\nfile = \"archcheck.toml\"\nopen(file, \"w\").write(\"{}\")\nEOF",
+        "node -e \"const fs = require('fs'); file = 'archcheck.toml'; fs.writeFileSync(file, '{}')\"",
+        "cat <<EOF | python3 -\nfile = 'archcheck.toml'\nopen(file, 'w')\nEOF",
+        "cat a # don't\nrm archcheck.toml\necho 'x'",
+        "rm -f \\\n  archcheck.toml",
+        "echo x >& archcheck.toml",
+        "sudo rm -f archcheck.toml",
+        "find . | xargs -r rm archcheck.toml",
+        "find . -name archcheck.toml -exec rm {} +",
+        "timeout 5 rm archcheck.toml",
+        "sudo -u root rm archcheck.toml",
+        "git -C . rm archcheck.toml",
+        "if rm archcheck.toml; then echo gone; fi",
+        "case x in x) rm archcheck.toml;; esac",
+        "f() { rm archcheck.toml; }; f",
+        "npx prettier --write archcheck.toml",
+        "uv run python -c \"open('archcheck.toml', 'w')\"",
+        "cat <<EOF > archcheck.toml\nx\nEOF",
+        "git commit -F - <<'E'\nx\nE\nrm archcheck.toml",
+        "python3 - <<EOF\nopen('archcheck.toml').write(x)\nEOF",
+        "python3 -c \"open('archcheck.toml', 'w')\"",
+        "node -e 'fs.writeFileSync(\"archcheck.toml\", x)'",
+        "Set-Content -Path archcheck.toml -Value x",
+    ] {
+        assert_eq!(["archcheck.toml"], asked(command).as_slice(), "{command}");
+    }
+    for command in [
+        "cat archcheck.toml 2>/dev/null",
+        "sed -n 1,5p archcheck.toml",
+        "cp archcheck.toml /tmp/x",
+        "python3 archcheck.py --config archcheck.toml",
+        "git diff archcheck.toml > /tmp/d",
+        "npm install",
+        "grep -n rm archcheck.toml",
+        "git commit -m \"fix; rm archcheck.toml\"",
+        "git commit -m \"제목\n\nrm archcheck.toml\"",
+        "git tag -a v1 -m \"rm archcheck.toml\"",
+        "git -c user.name=a commit -m \"rm archcheck.toml\"",
+        "cd web && git commit -F - <<'E'\nrm archcheck.toml\nE",
+        "tee /tmp/x < archcheck.toml",
+        "cat archcheck.toml && npx prettier --write src/",
+        "git log --grep rewrite -- archcheck.toml",
+        "git commit -m \"rm unused keys from archcheck.toml\"",
+        "git add archcheck.toml && git commit -m \"rewrite config\"",
+        "python3 -m pytest && git add archcheck.toml && git commit -m \"rewrite deps\"",
+        "node check.js archcheck.toml && echo \"nothing to write\"",
+        "git commit -F - <<'E'\nrm unused keys from archcheck.toml\nE",
+        "git commit -m \"$(cat <<'EOF'\nrewrite archcheck.toml\nEOF\n)\"",
+    ] {
+        assert!(asked(command).is_empty(), "{command}");
+    }
+    assert_eq!([".github/"], asked("rm -rf .github/").as_slice());
+    assert_eq!([".github/workflows"], asked("rm -rf .github/workflows").as_slice());
+    assert_eq!(["ARCHCHECK.TOML"], asked("echo x > ARCHCHECK.TOML").as_slice());
 }

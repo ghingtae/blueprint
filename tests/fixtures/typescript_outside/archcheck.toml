@@ -1,0 +1,10 @@
+contexts = ["ordering"]
+
+[[root]]
+path = "src"
+lang = "typescript"
+alias = { "@/" = "", "@lib/" = "../lib" }
+
+[[root]]
+path = "kit"
+lang = "typescript"

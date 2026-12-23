@@ -627,3 +627,44 @@ fn a_structure_hook_reports_an_event_it_cannot_read() -> Check {
     assert!(stderr(&output).contains("훅 이벤트를 읽지 못했다"));
     Ok(())
 }
+
+fn asks(output: &Output) -> Check {
+    assert_eq!(Some(0), output.status.code(), "{}", stderr(output));
+    let answer: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let said = |key: &str| {
+        answer
+            .pointer(&format!("/hookSpecificOutput/{key}"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+    };
+    assert_eq!("ask", said("permissionDecision"));
+    assert!(said("permissionDecisionReason").contains("[A13]"));
+    Ok(())
+}
+
+#[test]
+fn guard_asks_a_person_before_the_structure_settings_change() -> Check {
+    asks(&guard("Edit", &fixture("clean").join("archcheck.toml"))?)?;
+    asks(&guard("Write", &fixture("clean").join(".github/workflows/arch.yml"))?)?;
+    asks(&hook("guard", &shell_event("Bash", "echo x > archcheck.toml", &fixture("clean")))?)?;
+    let both = hook("guard", &shell_event("Bash", "cat .env > archcheck.toml", &fixture("clean")))?;
+    blocked_by(&both, "A10");
+    assert!(both.stdout.is_empty(), "막은 호출은 묻지 않는다");
+    Ok(())
+}
+
+#[test]
+fn guard_does_not_ask_when_reading_or_outside_a_governed_repo() -> Check {
+    let lone = tempfile::tempdir()?;
+    for output in [
+        guard("Read", &fixture("clean").join("archcheck.toml"))?,
+        hook("guard", &shell_event("Bash", "cat archcheck.toml", &fixture("clean")))?,
+        guard("Write", &lone.path().join("package.json"))?,
+        guard("Write", &lone.path().join("archcheck.toml"))?,
+        hook("guard", &shell_event("Bash", "rm package.json", lone.path()))?,
+    ] {
+        assert_eq!(Some(0), output.status.code(), "{}", stderr(&output));
+        assert!(output.stdout.is_empty(), "{}", stdout(&output));
+    }
+    Ok(())
+}

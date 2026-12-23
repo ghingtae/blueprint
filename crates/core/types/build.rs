@@ -73,6 +73,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         "pub const PROTECTED_PATHS: &[&str] = &{:?};",
         strings(protected, "protected.paths")?
     )?;
+    let locked = data.get("locked").and_then(Value::as_table).and_then(|t| t.get("paths"));
+    writeln!(out, "/// A13 이 사람에게 묻는 경로 패턴.")?;
+    writeln!(out, "pub const LOCKED_PATHS: &[&str] = &{:?};", strings(locked, "locked.paths")?)?;
 
     let digest: String = Sha256::digest(rules_text.as_bytes())
         .iter()

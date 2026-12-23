@@ -5,9 +5,9 @@
 [[rule]]
 id = "A01"
 title = "파일은 정해진 자리에만 둔다"
-rule = "소스 파일은 <컨텍스트>/<계층>/, app/, core/, shared/ui/ 아래에만 둔다. 계층은 domain, application, adapter/inbound, adapter/outbound, infrastructure 다섯 자리뿐이다"
+rule = "소스 파일은 <컨텍스트>/<계층>/, app/, core/, shared/ui/ 아래에만 둔다. 계층은 domain, application, adapter/inbound, adapter/outbound, infrastructure 다섯 자리뿐이다. 소스 루트 밖의 코드는 검사하지 못하므로 import 하지 않는다"
 doc = "1편 8.1절, 9.3절"
-fix = "파일이 하는 일로 자리를 정한다. 업무 규칙은 domain, 유스케이스와 포트는 application, 바깥이 먼저 부르는 코드는 adapter/inbound, 바깥을 부르는 코드는 adapter/outbound, 프레임워크 설정과 조립은 infrastructure 다"
+fix = "파일이 하는 일로 자리를 정한다. 업무 규칙은 domain, 유스케이스와 포트는 application, 바깥이 먼저 부르는 코드는 adapter/inbound, 바깥을 부르는 코드는 adapter/outbound, 프레임워크 설정과 조립은 infrastructure 다. 소스 루트 밖의 코드는 이 자리 가운데 하나로 옮긴다"
 enforced_by = "archcheck"
 
 [[rule]]
@@ -99,6 +99,14 @@ fix = "구문 오류를 고친다. 새 문법이라 해석하지 못한다면 bl
 enforced_by = "archcheck"
 
 [[rule]]
+id = "A13"
+title = "구조를 지키는 설정은 사람이 승인해야 바뀐다"
+rule = "locked_paths 에 적은 파일(구조 선언, 빌드 설정, 워크플로, 코드 소유자)은 archcheck.toml 이 있는 레포에서 AI가 혼자 고치지 않는다. 고치기 전에 사람에게 묻는다"
+doc = "5편 2.3절, 5.7절"
+fix = "무엇을 왜 바꾸는지 사람에게 설명하고 승인을 받는다. 승인받지 못하면 설정을 그대로 두고 코드를 고친다"
+enforced_by = "hook, review"
+
+[[rule]]
 id = "L01"
 title = "실패를 빈 값으로 삼키지 않는다"
 rule = "없음과 실패를 다른 값으로 돌려준다. 예외를 잡아 빈 값, 기본값, null 로 바꾸지 않는다"
@@ -126,4 +134,16 @@ paths = [
   "**/*.mobileprovision",
   "**/.claude/settings.json",
   "**/.claude/settings.local.json",
+]
+
+# archcheck.toml 이 있는 레포에서 AI가 고치려 할 때 사람에게 묻는 파일. 읽는 것은 막지 않는다.
+[locked]
+paths = [
+  "**/archcheck.toml",
+  "**/package.json",
+  "**/vite.config.*",
+  "**/.github",
+  "**/.github/workflows",
+  "**/.github/workflows/*",
+  "**/CODEOWNERS",
 ]

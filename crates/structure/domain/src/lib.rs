@@ -13,5 +13,5 @@ pub use config::{
 };
 pub use judge::judge;
 pub use place::{Layer, Misplaced, Place, locate_file, locate_target, rust_crate_dir};
-pub use resolve::{Import, RootShape, Scope, kotlin_prefix, resolve};
+pub use resolve::{Import, RootShape, Scope, code_behind, kotlin_prefix, resolve};
 pub use source::{RawImport, SourceFacts, SourceFile, SourceKind, Unparseable, classify, skipped};

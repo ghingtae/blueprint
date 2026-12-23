@@ -1,20 +1,29 @@
-//! 도구 호출 전 보호 판정(A09, A10)의 application. 유스케이스와 포트. domain 과 core 만 쓴다.
+//! 도구 호출 전 보호 판정(A09, A10, A13)의 application. 유스케이스와 포트. domain 과 core 만 쓴다.
 
 pub mod port;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use core_platform::{FsError, RawPath, Spelling, Spellings};
-use core_types::{PROTECTED_PATHS, Violation};
-use guard_domain::{Access, Dialect, Generated, Target, ToolCall, judge};
+use core_types::{CONFIG_NAME, LOCKED_PATHS, PROTECTED_PATHS, Violation};
+use guard_domain::{Access, Dialect, Generated, Target, ToolCall, judge, locked_files, locked_words};
 
 use crate::port::{GeneratedPatternsPort, GeneratedRead};
 
 /// 판정할 도구 호출. 경로는 밖에서 들어온 그대로다.
 #[derive(Debug)]
 pub enum Request {
-    Shell { dialect: Dialect, command: String },
+    Shell { dialect: Dialect, command: String, cwd: PathBuf },
     File { access: Access, path: RawPath },
+}
+
+/// 판정. 막을 이유가 하나라도 있으면 묻지 않고 막는다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    Allow,
+    /// 사람이 승인해야 간다.
+    Ask(Vec<Violation>),
+    Block(Vec<Violation>),
 }
 
 /// 포트를 꽂은 보호 판정.
@@ -23,10 +32,10 @@ pub struct Guard<'p> {
 }
 
 impl Guard<'_> {
-    /// 막을 이유를 돌려준다. 경로의 표기를 얻지 못하면 판정할 수 없다. 부르는 쪽은 그때도 막는다.
-    pub fn judge(&self, request: &Request) -> Result<Vec<Violation>, FsError> {
+    /// 경로의 표기를 얻지 못하면 판정할 수 없다. 부르는 쪽은 그때도 막는다.
+    pub fn judge(&self, request: &Request) -> Result<Verdict, FsError> {
         let call = match request {
-            Request::Shell { dialect, command } => ToolCall::Shell {
+            Request::Shell { dialect, command, .. } => ToolCall::Shell {
                 dialect: *dialect,
                 command: command.clone(),
             },
@@ -44,7 +53,20 @@ impl Guard<'_> {
                 ToolCall::File { access: *access, targets }
             }
         };
-        Ok(judge(&call, PROTECTED_PATHS))
+        let blocked = judge(&call, PROTECTED_PATHS);
+        if !blocked.is_empty() {
+            return Ok(Verdict::Block(blocked));
+        }
+        let asked = match (request, &call) {
+            (_, ToolCall::File { access, targets }) => locked_files(*access, targets, LOCKED_PATHS),
+            (Request::Shell { command, cwd, .. }, _) => {
+                let mut asked = locked_words(command, LOCKED_PATHS);
+                asked.retain(|hit| governed(cwd, &hit.file.to_string()));
+                asked
+            }
+            (Request::File { .. }, ToolCall::Shell { .. }) => Vec::new(),
+        };
+        Ok(if asked.is_empty() { Verdict::Allow } else { Verdict::Ask(asked) })
     }
 
     /// 표기 하나를 그 표기의 위에서 가장 가까운 archcheck.toml 기준으로 본다(guard.py 의 `check_path`).
@@ -66,6 +88,21 @@ impl Guard<'_> {
             generated,
         })
     }
+}
+
+/// 명령을 부른 폴더나 명령이 가리키는 파일이 archcheck.toml 이 있는 레포에 드는가. 볼 수 없는 자리는 들지 않는다고 본다.
+fn governed(cwd: &Path, name: &str) -> bool {
+    let inside = |file: PathBuf| -> Result<bool, FsError> {
+        for at in RawPath::new(file).spellings()?.each() {
+            if at.config_above()?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    [cwd.join(CONFIG_NAME), cwd.join(name)]
+        .into_iter()
+        .any(|file| inside(file).unwrap_or(false))
 }
 
 /// `file` 의 표기 `at` 이 설정 파일 `config` 를 가리키는가. 깨진 설정 파일 자신은 고칠 수 있어야 한다.

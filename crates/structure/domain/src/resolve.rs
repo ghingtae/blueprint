@@ -7,7 +7,7 @@ use core_types::{ContextName, Segments};
 use crate::config::{Declared, PythonMinor, RootLang};
 use crate::place::{LAYER_DIRS, Layer, locate_target};
 use crate::python_stdlib;
-use crate::source::{RawImport, skipped};
+use crate::source::{RawImport, SCRIPT_EXTENSIONS, skipped};
 
 /// 같은 언어의 루트들에 공통 폴더가 있는가. application 이 디스크에 물어 만든다.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -33,12 +33,14 @@ impl RootShape {
 pub struct Scope<'a> {
     pub declared: &'a Declared,
     pub root: &'a RootLang,
+    /// 이 루트를 archcheck.toml 에 적은 경로. 설정 폴더 기준이다.
+    pub root_path: &'a str,
     pub shape: RootShape,
     /// 모든 Kotlin 루트에서 모은 package 접두사. 긴 것부터다.
     pub kotlin_prefixes: &'a [Vec<String>],
 }
 
-/// 뜻을 붙인 import. 내부이거나 외부이거나 둘 중 하나다.
+/// 뜻을 붙인 import. 내부, 외부 라이브러리, 소스 루트 밖의 파일 가운데 하나다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Import {
     Internal {
@@ -52,6 +54,15 @@ pub enum Import {
         line: u32,
         raw: String,
         package: String,
+    },
+    /// 경로로 가리켰는데 어느 TypeScript 루트에도 들지 않는다.
+    Outside {
+        line: u32,
+        raw: String,
+        /// 가리킬 수 있는 경로. 설정 폴더 기준이다.
+        paths: Vec<String>,
+        /// 코드를 가리키는가. 자료 이름 뒤에 코드가 숨어 있는지는 application 이 디스크에 물어 더한다.
+        code: bool,
     },
 }
 
@@ -72,7 +83,7 @@ fn external(line: u32, raw: impl Into<String>, package: impl Into<String>) -> Op
     })
 }
 
-/// `from` 은 import 를 적은 파일의 루트 기준 조각이다. 루트 밖으로 나가는 import 는 `None` 이다(검사하지 않는다).
+/// `from` 은 import 를 적은 파일의 루트 기준 조각이다. 판정할 것이 없는 import 는 `None` 이다.
 pub fn resolve(raw: RawImport, from: &Segments, scope: &Scope<'_>) -> Option<Import> {
     match raw {
         RawImport::PythonAbsolute { line, dotted } => python_absolute(line, dotted, scope),
@@ -163,26 +174,73 @@ fn python_absolute(line: u32, dotted: Vec<String>, scope: &Scope<'_>) -> Option<
     external(line, raw, head)
 }
 
-/// 경로 조각을 이어 붙이며 `.` 과 `..` 을 정리한다. 루트 밖으로 나가면 `None`.
-fn normalize(base: &[String], parts: &[&str]) -> Option<Vec<String>> {
-    let mut out = base.to_vec();
+/// 경로 조각의 `.` 과 `..` 을 정리한다. 처음보다 위로 올라간 만큼은 `..` 로 남긴다.
+fn tidy<'p>(parts: impl IntoIterator<Item = &'p str>) -> Vec<&'p str> {
+    let mut out: Vec<&str> = Vec::new();
     for part in parts {
-        match *part {
-            ".." => {
-                out.pop()?;
+        match part {
+            ".." if out.last().is_some_and(|last| *last != "..") => {
+                out.pop();
             }
             "." | "" => {}
-            name => out.push(name.to_owned()),
+            name => out.push(name),
         }
     }
-    Some(out)
+    out
+}
+
+/// 소스 루트 밖에 있어도 되는 것. 코드가 아닌 자료다. 여기 없는 확장자와 확장자 없는 이름은 코드로 본다.
+const DATA_EXTENSIONS: [&str; 43] = [
+    "json", "json5", "yaml", "yml", "toml", "xml", "md", "txt", "csv", "html", "css", "scss", "sass", "less", "svg", "png", "jpg", "jpeg",
+    "gif", "webp", "avif", "ico", "woff", "woff2", "ttf", "otf", "mp3", "mp4", "webm", "wav", "ogg", "m4a", "flac", "pdf", "graphql",
+    "gql", "glsl", "vert", "frag", "wgsl", "glb", "gltf", "hdr",
+];
+
+fn without_query(specifier: &str) -> &str {
+    specifier.split(['?', '#']).next().unwrap_or_default()
+}
+
+fn names_code(specifier: &str) -> bool {
+    let name = without_query(specifier).rsplit('/').next().unwrap_or_default();
+    name.rsplit_once('.')
+        .is_none_or(|(_, extension)| !DATA_EXTENSIONS.contains(&extension.to_lowercase().as_str()))
+}
+
+/// `rate.json` 이라고 적어도 이 가운데 하나가 있으면 TypeScript 는 그 코드를 읽는다.
+pub fn code_behind(path: &str) -> impl Iterator<Item = String> {
+    ["", "/index"]
+        .into_iter()
+        .flat_map(move |tail| SCRIPT_EXTENSIONS.iter().map(move |extension| format!("{path}{tail}.{extension}")))
+}
+
+/// `paths` 는 설정 폴더 기준으로 가리킬 수 있는 경로다. 어느 TypeScript 루트의 안이면 그 루트의 자리이고, 아니면 소스 루트 밖이다.
+fn script_path(line: u32, text: &str, paths: &[Vec<&str>], declared: &Declared) -> Option<Import> {
+    let targets: Vec<Vec<&str>> = paths.iter().map(|parts| tidy(parts.iter().copied())).collect();
+    for target in &targets {
+        for root in &declared.roots {
+            if matches!(root.lang, RootLang::TypeScript { .. })
+                && let Some(inside) = target.strip_prefix(tidy(root.path.split('/')).as_slice())
+                && inside.first() != Some(&"..")
+            {
+                return internal(line, text, inside.iter().copied(), true);
+            }
+        }
+    }
+    Some(Import::Outside {
+        line,
+        raw: text.to_owned(),
+        paths: targets.iter().map(|target| target.join("/")).collect(),
+        code: names_code(text),
+    })
 }
 
 fn specifier(line: u32, text: String, from: &Segments, scope: &Scope<'_>) -> Option<Import> {
     let parts: Vec<&str> = text.split('/').collect();
+    let path = without_query(&text).split('/');
+    let root_parts = scope.root_path.split('/');
     if text.starts_with('.') {
-        let target = normalize(from.dirs(), &parts)?;
-        return internal(line, text.clone(), target, true);
+        let dirs = from.dirs().iter().map(String::as_str);
+        return script_path(line, &text, &[root_parts.chain(dirs).chain(path).collect()], scope.declared);
     }
     let aliases: &[(String, String)] = match scope.root {
         RootLang::TypeScript { alias } => alias,
@@ -190,8 +248,21 @@ fn specifier(line: u32, text: String, from: &Segments, scope: &Scope<'_>) -> Opt
     };
     if let Some((prefix, replacement)) = aliases.iter().find(|(prefix, _)| text.starts_with(prefix.as_str())) {
         let rest = format!("{}/{}", replacement.trim_matches('/'), text.get(prefix.len()..).unwrap_or_default());
-        let target = normalize(&[], &rest.split('/').collect::<Vec<_>>())?;
-        return internal(line, text.clone(), target, true);
+        return script_path(
+            line,
+            &text,
+            &[root_parts.chain(without_query(&rest).split('/')).collect()],
+            scope.declared,
+        );
+    }
+    if text.starts_with('/') {
+        // 번들러는 `/` 를 프로젝트 폴더로 읽는다. 소스 루트의 바로 위부터 설정 폴더까지 가운데 어느 것인지는 모른다.
+        let above = tidy(root_parts);
+        let paths: Vec<Vec<&str>> = (0..above.len().max(1))
+            .rev()
+            .map(|depth| above.iter().take(depth).copied().chain(path.clone()).collect())
+            .collect();
+        return script_path(line, &text, &paths, scope.declared);
     }
     let package = if text.starts_with('@') {
         parts.iter().take(2).copied().collect::<Vec<_>>().join("/")

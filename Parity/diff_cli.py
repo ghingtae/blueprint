@@ -349,6 +349,45 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
     for name, command in commands.items():
         add("guard", f"bash-{name}", {"tool_name": "Bash", "cwd": str(FX), "tool_input": {"command": command}})
 
+    # 구조를 지키는 설정은 막지 않고 사람에게 묻는다(A13). 답은 stdout 의 JSON 이다.
+    for name in ("archcheck.toml", "package.json", "web/vite.config.ts", ".github/workflows/arch.yml", ".github/CODEOWNERS"):
+        add("guard", f"locked-edit-{Path(name).name}", file_event("Edit", FX / "clean" / name))
+    add("guard", "locked-read", file_event("Read", FX / "clean/archcheck.toml"))
+    inside = str(FX / "clean/archcheck.toml")
+    add("guard", "locked-bash-from-outside", {"tool_name": "Bash", "cwd": str(sandbox), "tool_input": {"command": f"rm {inside}"}})
+    for name, folder in {"long": "a" * 300, "nul": "\0"}.items():
+        add("guard", f"locked-bash-unknowable-{name}", {"tool_name": "Bash", "cwd": str(sandbox), "tool_input": {"command": f"rm {folder}/package.json"}})
+    locked_commands = {
+        "boundary-0": "cat <<< \"$x\"\nrm archcheck.toml",
+        "boundary-1": "grep -n \"<<<<<<<\" src/a.ts\nrm archcheck.toml",
+        "boundary-2": "echo \"a << b\"\nrm archcheck.toml",
+        "boundary-3": "git commit -m \"shift << fix\"\necho x > archcheck.toml",
+        "boundary-4": "cat <<\\EOF\nx\nEOF\nrm archcheck.toml",
+        "boundary-5": "cat << \"EOF 2\"\nx\nEOF 2\nrm archcheck.toml",
+        "boundary-6": "python3 - <<EOF\nfile = \"archcheck.toml\"\nopen(file, \"w\").write(\"{}\")\nEOF",
+        "boundary-7": "node -e \"const fs = require('fs'); file = 'archcheck.toml'; fs.writeFileSync(file, '{}')\"",
+        "boundary-8": "cat <<EOF | python3 -\nfile = 'archcheck.toml'\nopen(file, 'w')\nEOF",
+        "boundary-9": "cat a # don't\nrm archcheck.toml\necho 'x'",
+        "boundary-10": "rm -f \\\n  archcheck.toml",
+        "boundary-11": "git commit -m \"fix; rm archcheck.toml\"",
+        "boundary-12": "git commit -m \"제목\n\nrm archcheck.toml\"",
+        "boundary-13": "git tag -a v1 -m \"rm archcheck.toml\"",
+        "boundary-14": "git -c user.name=a commit -m \"rm archcheck.toml\"",
+        "boundary-15": "cd web && git commit -F - <<'E'\nrm archcheck.toml\nE",
+        "find-exec": "find . -name package.json -exec rm {} +", "if": "if rm package.json; then echo gone; fi", "npx-write": "npx prettier --write package.json",
+        "git-folder": "git -C . rm package.json", "message-heredoc": "git commit -F - <<'E'\nrm package.json\nE\nrm archcheck.toml",
+        "test-then-commit": 'python3 -m pytest && git add package.json && git commit -m "rewrite deps"', "cat-heredoc": "cat <<EOF > archcheck.toml\nx\nEOF",
+        "folder": "rm -rf .github/", "other-case": "echo x > ARCHCHECK.TOML", "clobber": "echo x >| archcheck.toml", "sudo": "sudo rm -f archcheck.toml",
+        "word-in-a-search": "grep -n rm package.json", "read-into-tee": "tee /tmp/x < package.json", "commit": 'git add package.json && git commit -m "rewrite config"',
+        "heredoc": "python3 - <<EOF\nopen('archcheck.toml').write(x)\nEOF", "control-character": "rm\u001fpackage.json",
+        "redirect": "echo x > archcheck.toml", "append-glued": "echo x>>'archcheck.toml'", "tee": "cat a 2>&1 | tee -a archcheck.toml",
+        "sed-in-place": "sed -i '' s/a/b/ archcheck.toml", "sed-print": "sed -n 1,5p archcheck.toml", "remove-two": "rm archcheck.toml package.json",
+        "copy-over": "cp /tmp/a archcheck.toml", "copy-away": "cp archcheck.toml /tmp/a", "read": "cat archcheck.toml 2>/dev/null",
+        "script": "python3 -c \"open('archcheck.toml', 'w')\"", "with-a-secret": "cat .env > archcheck.toml",
+    }
+    for name, command in locked_commands.items():
+        add("guard", f"locked-bash-{name}", {"tool_name": "Bash", "cwd": str(FX / "clean"), "tool_input": {"command": command}})
+
     svc = copy(sandbox, "python", "guard-link-secret")
     (svc / ".env").write_text("X=1\n")
     (svc / "notes.txt").symlink_to(".env")

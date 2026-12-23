@@ -1,11 +1,13 @@
-//! 도구 호출 전 보호 판정(A09, A10)의 domain. 업무 규칙. 표준 라이브러리와 core 만 쓴다. 파일시스템, 파서, 직렬화 crate 를 쓰지 않는다(A08).
+//! 도구 호출 전 보호 판정(A09, A10, A13)의 domain. 업무 규칙. 표준 라이브러리와 core 만 쓴다. 파일시스템, 파서, 직렬화 crate 를 쓰지 않는다(A08).
 //!
 //! 판정은 값만 받는다. 경로를 디스크 표기로 바꾸고 설정을 읽는 일은 application 과 outbound 가 먼저 한다.
 
+mod locked;
 mod shell;
 
 use core_types::{Pattern, ReportPath, RuleId, Violation};
 
+pub use locked::{locked_files, locked_words};
 pub use shell::Dialect;
 
 /// 도구 호출 하나. 셸 명령이거나 파일 하나를 다루는 호출이다.

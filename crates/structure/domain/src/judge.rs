@@ -29,6 +29,12 @@ pub fn judge(place: &Place, imports: &[Import], file: &ReportPath, scope: &Scope
                     found.push(Violation::new(rule, file.clone(), *line, detail));
                 }
             }
+            Import::Outside { line, raw, code, .. } => {
+                if *code {
+                    let detail = format!("소스 루트 밖의 코드 {raw} 를 import 한다");
+                    found.push(Violation::new(RuleId::A01, file.clone(), *line, detail));
+                }
+            }
             Import::External { line, package, .. } => {
                 let in_domain = matches!(
                     place,

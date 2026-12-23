@@ -15,6 +15,7 @@ import fnmatch
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tomllib
@@ -81,6 +82,7 @@ class Import:
     segments: tuple[str, ...] | None
     external: str | None = None
     names_symbol: bool = True
+    outside: tuple[str, ...] = ()
 
 
 @dataclass
@@ -89,6 +91,7 @@ class Root:
     lang: str
     alias: dict[str, str] = field(default_factory=dict)
     python: tuple[int, int] | None = None
+    declared: str = ""
 
 
 @dataclass
@@ -211,7 +214,7 @@ def load_config_from_text(text: str, path: Path, require_roots: bool = True) -> 
             if r["lang"] != "python" or not m:
                 raise ConfigError("[[root]] python 은 Python 루트에만 \"3.12\" 같은 형식으로 적는다")
             python = (3, int(m.group(1)))
-        roots.append(Root(root_path, r["lang"], dict(r.get("alias", {})), python))
+        roots.append(Root(root_path, r["lang"], dict(r.get("alias", {})), python, r["path"]))
     if not roots:
         raise ConfigError(f"{path.name} 에 [[root]] 가 없다")
     for a in roots:
@@ -472,17 +475,59 @@ def load_typescript_imports(files: list[Path], cfg: Config, root: Root) -> None:
         cfg.ts_empty_catches[Path(f)] = result["emptyCatches"]
 
 
-def normalize(parts: list[str], spec_parts: tuple[str, ...]) -> tuple[str, ...] | None:
-    """경로를 정리한다. 소스 루트 밖으로 나가면 None 을 돌려준다."""
-    out = list(parts)
-    for p in spec_parts:
-        if p == "..":
-            if not out:
-                return None
+def tidy(parts: list[str]) -> tuple[str, ...]:
+    """경로 조각의 `.` 과 `..` 을 정리한다. 처음보다 위로 올라간 만큼은 `..` 로 남긴다."""
+    out: list[str] = []
+    for p in parts:
+        if p == ".." and out and out[-1] != "..":
             out.pop()
         elif p not in (".", ""):
             out.append(p)
     return tuple(out)
+
+
+def script_import(line: int, spec: str, paths: list[list[str]], cfg: Config) -> Import:
+    """paths 는 설정 폴더 기준으로 가리킬 수 있는 경로다. 어느 TypeScript 루트의 안이면 그 루트의 자리이고, 아니면 소스 루트 밖이다."""
+    targets = [tidy(parts) for parts in paths]
+    for target in targets:
+        for r in cfg.roots:
+            base = tidy(r.declared.split("/"))
+            inside = target[len(base):]
+            if r.lang == "typescript" and target[: len(base)] == base and inside[:1] != ("..",):
+                return Import(line, spec, inside)
+    return Import(line, spec, None, outside=tuple("/".join(target) for target in targets))
+
+
+# 소스 루트 밖에 있어도 되는 것. 코드가 아닌 자료다. 여기 없는 확장자와 확장자 없는 이름은 코드로 본다.
+DATA_EXTENSIONS = frozenset(
+    "json json5 yaml yml toml xml md txt csv html css scss sass less svg png jpg jpeg gif webp avif ico woff woff2 ttf otf mp3 mp4 webm wav ogg m4a flac pdf graphql gql glsl vert frag wgsl glb gltf hdr".split()
+)
+CODE_BEHIND = tuple(f"{tail}.{ext}" for tail in ("", "/index") for ext in "ts tsx js jsx mts cts mjs cjs".split())
+
+
+def without_query(spec: str) -> str:
+    return re.split(r"[?#]", spec)[0]
+
+
+def hides_code(imp: Import, cfg: Config) -> bool:
+    """`rate.json` 이라고 적어도 `rate.json.ts` 나 `rate.json/index.ts` 가 있으면 TypeScript 는 그 코드를 읽는다."""
+    for at in imp.outside:
+        for tail in CODE_BEHIND:
+            path = cfg.dir / f"{at}{tail}"
+            try:
+                if stat.S_ISREG(os.stat(path).st_mode):
+                    return True
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except (OSError, ValueError) as e:
+                cfg.tool_error = f"{at} 를 확인하지 못했다: {getattr(e, 'strerror', None) or e}"
+                break
+    return False
+
+
+def names_code(spec: str) -> bool:
+    name = without_query(spec).rsplit("/", 1)[-1]
+    return "." not in name or name.rsplit(".", 1)[-1].lower() not in DATA_EXTENSIONS
 
 
 def parse_typescript(text: str, file_segs: tuple[str, ...], cfg: Config, root: Root, path: Path) -> list[Import]:
@@ -494,23 +539,19 @@ def parse_typescript(text: str, file_segs: tuple[str, ...], cfg: Config, root: R
     aliases = sorted(root.alias, key=len, reverse=True)
     out = []
     for line, spec in specs:
+        root_parts = root.declared.split("/")
         if spec.startswith("."):
-            parts: list[str] = list(file_segs[:-1])
-            for p in PurePosixPath(spec).parts:
-                if p == "..":
-                    if not parts:
-                        break
-                    parts.pop()
-                elif p != ".":
-                    parts.append(p)
-            out.append(Import(line, spec, tuple(parts)))
+            out.append(script_import(line, spec, [[*root_parts, *file_segs[:-1], *without_query(spec).split("/")]], cfg))
             continue
         alias = next((a for a in aliases if spec.startswith(a)), None)
         if alias is not None:
             rest = root.alias[alias].strip("/") + "/" + spec[len(alias):]
-            segs = normalize([], tuple(rest.split("/")))
-            if segs is not None:
-                out.append(Import(line, spec, segs))
+            out.append(script_import(line, spec, [[*root_parts, *without_query(rest).split("/")]], cfg))
+            continue
+        if spec.startswith("/"):
+            # 번들러는 `/` 를 프로젝트 폴더로 읽는다. 소스 루트의 바로 위부터 설정 폴더까지 가운데 어느 것인지는 모른다.
+            above = tidy(root_parts)[:-1]
+            out.append(script_import(line, spec, [[*above[:n], *without_query(spec).split("/")] for n in range(len(above), -1, -1)], cfg))
             continue
         pkg = "/".join(spec.split("/")[:2]) if spec.startswith("@") else spec.split("/")[0]
         out.append(Import(line, spec, None, pkg))
@@ -745,7 +786,10 @@ def domain_allows(external: str, lang: str, allowed: list[str], python: tuple[in
 def check_imports(place: Place, imports: list[Import], rel: str, cfg: Config, root: Root, allowed: list[str]) -> list[Violation]:
     found = []
     for imp in imports:
-        if imp.segments is not None:
+        if imp.outside:
+            if names_code(imp.raw) or hides_code(imp, cfg):
+                found.append(Violation("A01", rel, imp.line, f"소스 루트 밖의 코드 {imp.raw} 를 import 한다"))
+        elif imp.segments is not None:
             dst = locate_target(imp.segments, cfg)
             if dst is None:
                 continue

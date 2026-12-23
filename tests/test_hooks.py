@@ -64,6 +64,59 @@ class BashGuardTest(unittest.TestCase):
                 self.assertEqual(0, self.bash(command).returncode)
 
 
+class LockedConfigTest(unittest.TestCase):
+    """구조를 지키는 설정은 사람에게 묻는다(A13). 막지 않는다."""
+
+    def shell(self, command, cwd=FX / "clean"):
+        event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": command}}
+        return subprocess.run([sys.executable, str(HOOKS / "guard.py")], input=json.dumps(event), capture_output=True, text=True)
+
+    def assert_asks(self, r):
+        self.assertEqual(0, r.returncode, r.stderr)
+        decision = json.loads(r.stdout)["hookSpecificOutput"]
+        self.assertEqual("ask", decision["permissionDecision"])
+        self.assertIn("[A13]", decision["permissionDecisionReason"])
+
+    def test_editing_asks(self):
+        for name in ("archcheck.toml", "package.json", "vite.config.ts", ".github/workflows/arch.yml", ".github/CODEOWNERS"):
+            with self.subTest(name=name):
+                self.assert_asks(hook("PreToolUse", "Edit", FX / "clean" / name))
+
+    def test_shell_writes_ask(self):
+        for command in ("echo x > archcheck.toml", "sed -i '' s/a/b/ archcheck.toml", "rm archcheck.toml", "rm -rf .github", "echo x > ARCHCHECK.TOML", "echo x >| archcheck.toml", "python3 -c \"open('archcheck.toml', 'w')\""):
+            with self.subTest(command=command):
+                self.assert_asks(self.shell(command))
+
+    def test_a_shell_outside_the_repo_asks_about_a_file_inside_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assert_asks(self.shell(f"echo x > {FX / 'clean/archcheck.toml'}", cwd=d))
+            shutil.copytree(FX / "clean", Path(d) / "clean")
+            self.assert_asks(self.shell("rm clean/package.json", cwd=d))
+
+    def test_a_path_that_cannot_be_looked_at_does_not_break_the_guard(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("a" * 300, "\0"):
+                r = self.shell(f"rm {name}/package.json", cwd=d)
+                self.assertEqual((0, "", ""), (r.returncode, r.stdout, r.stderr))
+                r = self.shell(f"cat .env > {name}/package.json", cwd=d)
+                self.assertEqual(2, r.returncode)
+                self.assertIn("[A10]", r.stderr)
+
+    def test_reading_and_other_repos_do_not_ask(self):
+        with tempfile.TemporaryDirectory() as d:
+            for r in (
+                hook("PreToolUse", "Read", FX / "clean/archcheck.toml"),
+                self.shell("cat archcheck.toml 2>/dev/null"),
+                self.shell("sed -n 1,5p archcheck.toml"),
+                hook("PreToolUse", "Write", Path(d) / "package.json", cwd=d),
+                self.shell("rm package.json", cwd=d),
+                self.shell("grep -n rm package.json"),
+                self.shell("tee /tmp/x < package.json"),
+                self.shell('git add package.json && git commit -m "rewrite config"'),
+            ):
+                self.assertEqual((0, ""), (r.returncode, r.stdout), r.stderr)
+
+
 class SymlinkGuardTest(unittest.TestCase):
     """심볼릭 링크는 놓인 자리와 가리키는 대상을 모두 검사한다."""
 
