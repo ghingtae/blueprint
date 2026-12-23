@@ -19,15 +19,16 @@ description: 팀 공통 아키텍처를 쓰는 레포(archcheck.toml 이 있는 
 
 ## 작업 순서
 
-1. `archcheck.toml` 의 `[[root]]` 에 적힌 `lang` 을 보고 아래 언어 문서를 읽는다. 폴더와 파일 배치, 계층마다 두는 코드의 예가 있다.
-2. 기능이 속할 컨텍스트와 계층을 정한다. 판단이 서지 않으면 place-feature 스킬을 쓴다.
-3. 안쪽부터 쓴다. domain, application(유스케이스와 포트), adapter, infrastructure(조립) 순서다.
-4. 파일을 저장하면 훅이 그 파일을 검사한다. 위반은 fix-violation 스킬로 고친다.
-5. 끝내기 전에 레포 전체를 검사하고 테스트를 돌린다.
+1. git-flow 스킬로 작업 브랜치를 정한다. `main` 과 `develop` 에서 바로 고치지 않는다.
+2. `archcheck.toml` 의 `[[root]]` 에 적힌 `lang` 을 보고 아래 언어 문서를 읽는다. 폴더와 파일 배치, 계층마다 두는 코드의 예가 있다.
+3. 기능이 속할 컨텍스트와 계층을 정한다. 판단이 서지 않으면 place-feature 스킬을 쓴다.
+4. 안쪽부터 쓴다. domain, application(유스케이스와 포트), adapter, infrastructure(조립) 순서다.
+5. 파일을 저장하면 훅이 그 파일을 검사한다. 위반은 fix-violation 스킬로 고친다.
+6. 끝내기 전에 레포 전체를 검사하고 테스트를 돌린다.
    ```bash
    python3 <blueprint>/archcheck/archcheck.py
    ```
-6. PR 전에 independent-review 스킬을 쓴다.
+7. independent-review 스킬로 리뷰를 받고, git-flow 스킬로 PR 을 연다.
 
 ## 언어 문서
 
@@ -51,6 +52,7 @@ Next.js, Node.js 서버, Java 는 아직 문서가 없다. 비슷한 언어의 �
 | 새 서비스나 새 레포를 만든다 | new-service |
 | 기존 서비스를 같은 구조로 다시 만든다 | rebuild-service |
 | 머지 전 독립 리뷰 | independent-review |
+| 브랜치를 따고, PR 을 올리고, 배포한다 | git-flow |
 | bcode 를 쓰는 법을 묻는다 | help |
 
 ## 에이전트
