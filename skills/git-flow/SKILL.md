@@ -68,14 +68,14 @@ description: 브랜치를 나누고 PR 을 거쳐 배포한다. feature 브랜�
 
 ## 배포할 때
 
-1. **지난 배포가 끝났는지 먼저 본다.** `main` 의 마지막 커밋에 태그가 있어야 하는데 원격에 없거나(`git ls-remote --tags origin` 으로 본다. 로컬 태그는 푸시에 실패하고 남은 것일 수 있다), 그 태그로 돈 운영 배포가 없거나, 마지막 배포 워크플로가 성공으로 끝나지 않았으면(줄 서는 중, 도는 중, 승인 대기, 실패, 취소) 끝나지 않은 배포다. 새로 시작하지 말고 멈춘 단계(4번이나 5번)부터 잇는다. `develop` 이 있으면 `git log --no-merges --oneline origin/develop..origin/main` 에 커밋이 나오면 `main` 에만 있고 `develop` 으로 돌아가지 않은 수정이다. 그 커밋이 있던 `release` 나 `hotfix` 를 `develop` 으로 합치는 일(6번)부터 한다. 배포하는 사이 `main` 이 바뀌었을 때도 다시 본다. 이 확인을 마친 뒤에 2번으로 간다.
+1. **지난 배포가 끝났는지 먼저 본다.** `main` 의 마지막 커밋에 태그가 있어야 하는데 원격에 없거나(`git ls-remote --tags origin` 으로 본다. 로컬 태그는 푸시에 실패하고 남은 것일 수 있다), `deploy-prod.yml` 이 있는데 그 태그로 돈 실행이 없거나, 마지막 배포 워크플로가 성공으로 끝나지 않았으면(줄 서는 중, 도는 중, 승인 대기, 실패, 취소) 끝나지 않은 배포다. 새로 시작하지 말고 멈춘 단계(4번이나 5번)부터 잇는다. `develop` 이 있으면 `git log --no-merges --oneline origin/develop..origin/main` 에 커밋이 나오면 `main` 에만 있고 `develop` 으로 돌아가지 않은 수정이다. 그 커밋이 있던 `release` 나 `hotfix` 를 `develop` 으로 합치는 일(6번)부터 한다. 배포하는 사이 `main` 이 바뀌었을 때도 다시 본다. 이 확인을 마친 뒤에 2번으로 간다.
 2. **배포할 것을 고정한다.** 기준 브랜치가 `main` 이면 3번까지 건너뛴다. `git diff --stat origin/main origin/develop` 이 비어 있으면 내용이 같으므로 배포할 것이 없다. 병합 커밋만 다른 때가 있어 커밋 목록으로 판단하지 않는다. 다르면 `release` 브랜치를 딴다. `develop` 에서 `main` 으로 바로 PR 을 열지 않는다. 리뷰와 확인을 받는 동안 다른 기능이 섞이고, 합친 뒤 브랜치를 저절로 지우는 레포에서는 `develop` 이 지워진다.
    ```bash
    git switch -c release/<버전이나 날짜> --no-track origin/develop
    ```
    같은 이름의 브랜치가 이미 있으면 지난 배포가 남긴 것인지 보고, 덮어쓰지 않는다. `git merge-base --is-ancestor origin/main HEAD` 가 1 로 끝나면 `git merge --no-edit origin/main` 으로 지난 배포의 병합 커밋을 받아 둔다. 최신 `main` 을 포함해야 합칠 수 있는 레포가 있다. 충돌이 나면 고친 것도 리뷰받을 커밋이다. 버전을 올리거나 마지막으로 고칠 것은 이 브랜치에 커밋한다.
-3. 커밋을 다 했으면 `git push --no-follow-tags -u origin refs/heads/release/<이름>:refs/heads/release/<이름>` 으로 올리고 `main` 으로 PR 을 연다. 뒤에 커밋을 더하면 그때마다 다시 푸시한다. 본문에 이번에 나가는 변경을 사용자가 알아볼 말로 적는다. `deploy-stg.yml` 이 있으면 합치기 전에 `gh workflow run deploy-stg.yml --ref release/<이름>` 으로 stg 에 올리고, 바뀐 동작을 직접 확인한 뒤 볼 곳과 바뀐 것을 사람에게 알린다. **사람이 검수를 마쳤다고 할 때까지 `main` 에 합치지 않는다.** 처음에 "배포해 줘"라고 했어도 검수를 마쳤다는 뜻은 아니다. 검수 뒤에 커밋을 더했으면 stg 에 다시 올려 다시 받는다. "PR 을 합치는 법"대로 합친다.
-4. 버전 태그를 쓰는 레포면 `main` 의 병합 커밋에 태그를 붙여 올린다. 태그를 쓰지 않던 레포에 새로 붙이지 않는다. 레포의 배포 문서에 태그를 올리는 명령이 있으면 그것을 쓴다. 없으면 아래를 쓴다.
+3. 커밋을 다 했으면 `git push --no-follow-tags -u origin refs/heads/release/<이름>:refs/heads/release/<이름>` 으로 올리고 `main` 으로 PR 을 연다. 뒤에 커밋을 더하면 그때마다 다시 푸시한다. 본문에 이번에 나가는 변경을 사용자가 알아볼 말로 적는다. `deploy-stg.yml` 이 있으면 합치기 전에 `gh workflow run deploy-stg.yml --ref release/<이름>` 으로 stg 에 올리고, 바뀐 동작을 직접 확인한 뒤 볼 곳과 바뀐 것을 사람에게 알린다. **사람이 검수를 마쳤다고 할 때까지 `main` 에 합치지 않는다.** 처음에 "배포해 줘"라고 했어도 검수를 마쳤다는 뜻은 아니다. 검수 뒤에 커밋을 더했으면 stg 에 다시 올려 다시 받는다. `deploy-stg.yml` 이 아직 기본 브랜치에 없으면 실행할 수 없다. 이번에는 stg 검수를 하지 못한다고 알리고 어떻게 할지 확인받는다. "PR 을 합치는 법"대로 합친다.
+4. 버전 태그를 쓰는 레포면 `main` 의 병합 커밋에 태그를 붙여 올린다. 태그를 쓰지 않던 레포에 새로 붙이지 않는다. `deploy-prod.yml` 이 있으면 태그를 쓰는 레포다. 첫 태그면 버전을 사람에게 확인받는다. 레포의 배포 문서에 태그를 올리는 명령이 있으면 그것을 쓴다. 없으면 아래를 쓴다.
    ```bash
    git fetch origin --tags && \
    git tag -a v<버전> <병합 커밋> -m "<바뀐 것>" && \

@@ -36,6 +36,15 @@ class WorkflowTemplates(unittest.TestCase):
         for name, target in {"cd": "dev", "deploy-dev": "dev", "deploy-stg": "stg", "deploy-prod": "prod"}.items():
             self.assertEqual([target], re.findall(r"^      environment: (\w+)$", text(name), re.M))
 
+    def test_only_develop_deploys_by_itself(self):
+        self.assertIn("on:\n  push:\n    branches: [develop]\n\n", text("cd"))
+
+    def test_production_waits_for_the_version_check(self):
+        self.assertIn("\n  deploy:\n    needs: version\n    uses:", text("deploy-prod"))
+
+    def test_a_running_deploy_is_not_cut_off(self):
+        self.assertIn("group: deploy-${{ inputs.environment }}\n      cancel-in-progress: false\n", text("_deploy"))
+
     def test_book_page_names_every_workflow(self):
         page = (HARNESS / "Docs/harness/conventions.md").read_text(encoding="utf-8")
         for name in WHEN:
