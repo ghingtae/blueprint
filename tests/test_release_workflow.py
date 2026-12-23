@@ -123,7 +123,7 @@ class Integrity(unittest.TestCase):
 
     def test_every_built_file_has_a_hash_that_travels_as_a_job_output(self):
         build, selector, step = job("build"), job("selector"), self.check_step()
-        pairs = re.findall(r"- \{ target: (\S+), os: \S+, name: (\S+) \}", build)
+        pairs = [tuple(binary.split("=")) for row in re.findall(r'binaries: "([^"]+)"', build) for binary in row.split()]
         self.assertEqual(6, len(pairs))
         for target, name in pairs:
             self.assertIn(f"      {target}: ${{{{ steps.sha256.outputs.{target} }}}}\n", build)
