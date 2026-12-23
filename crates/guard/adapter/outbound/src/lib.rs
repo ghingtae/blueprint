@@ -1,8 +1,16 @@
-//! 도구 호출 전 보호 판정(A09, A10)의 adapter/outbound. 바깥을 부르는 쪽. archcheck.toml 에서 `generated` 만 읽는다.
+//! 도구 호출 전 보호 판정(A09, A10), 병합 확인, 리뷰 판정의 adapter/outbound. 바깥을 부르는 쪽. archcheck.toml 의 `generated`, 폴더, 리뷰 보고서를 읽는다.
+
+mod folders;
+mod report;
+mod words;
 
 use core_platform::Spelling;
 use guard_application::port::{GeneratedPatternsPort, GeneratedRead};
 use toml::{Table, Value};
+
+pub use folders::DiskFolders;
+pub use report::ReportFile;
+pub use words::UnicodeWords;
 
 /// archcheck.toml 을 `toml` crate 로 읽는다.
 pub struct TomlGenerated;

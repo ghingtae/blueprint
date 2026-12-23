@@ -1,4 +1,4 @@
-//! 실행 파일 bcode. 명령(check, hook, new-service, version)을 컨텍스트의 조립 결과에 잇고, scaffold 의 포트를 structure 의 유스케이스에 잇는다. 업무 판단을 두지 않는다.
+//! 실행 파일 bcode. 명령(check, hook, review-verdict, new-service, version)을 컨텍스트의 조립 결과에 잇고, scaffold 의 포트를 structure 의 유스케이스에 잇는다. 업무 판단을 두지 않는다.
 
 mod version;
 
@@ -21,6 +21,8 @@ const BAD_USAGE: u8 = 2;
 const USAGE: &str = "쓰는 법:
   bcode check [--config PATH] [FILE...]
   bcode hook session-start|guard|post-edit|post-bash    (stdin 으로 훅 이벤트 JSON)
+  bcode hook merge-gate                                  (PreToolUse. 물을 때만 JSON 을 쓴다)
+  bcode review-verdict FILE
   bcode new-service DIR --name ... --summary ... --lang ... --root ... --context ...
   bcode version [--json]";
 
@@ -30,6 +32,7 @@ fn main() -> ExitCode {
     let code = match command.as_deref().and_then(|c| c.to_str()) {
         Some("check") => structure_infrastructure::check_command(args.collect()),
         Some("hook") => hook(args.next()),
+        Some("review-verdict") => guard_infrastructure::review_verdict_command(args.collect()),
         Some("new-service") => new_service(args.collect()),
         Some("version") => match version::shown(&args.collect::<Vec<_>>()) {
             // 쓰지 못한 실행을 성공이라고 하지 않는다.
@@ -58,6 +61,9 @@ fn hook(name: Option<OsString>) -> u8 {
     let Some(name) = name.as_deref().and_then(|n| n.to_str()) else {
         return usage();
     };
+    if name == "merge-gate" {
+        return guard_infrastructure::merge_gate_command();
+    }
     let mut event = Vec::new();
     if let Err(e) = std::io::stdin().lock().read_to_end(&mut event) {
         tell(format_args!("bcode: 훅 이벤트를 stdin 에서 읽지 못했다: {e}"));

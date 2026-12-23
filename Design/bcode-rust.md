@@ -127,7 +127,7 @@ blueprint/
 | `guard-domain` | `crates/guard/domain` | core-types | 없음 |
 | `guard-application` | `crates/guard/application` | core-types, core-platform, guard-domain | 없음 |
 | `guard-inbound` | `crates/guard/adapter/inbound` | core-types, core-platform, guard-domain, guard-application | `serde_json` |
-| `guard-outbound` | `crates/guard/adapter/outbound` | 같음 | `toml` |
+| `guard-outbound` | `crates/guard/adapter/outbound` | 같음 | `toml`, `regex`(Python 의 `\w` 판정), `serde_json`(리뷰 보고서) |
 | `guard-infrastructure` | `crates/guard/infrastructure` | 위 넷과 inbound, outbound | 없음 |
 | `scaffold-domain` | `crates/scaffold/domain` | core-types | 없음 |
 | `scaffold-application` | `crates/scaffold/application` | core-types, core-platform, scaffold-domain | `thiserror` |

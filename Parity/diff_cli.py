@@ -605,6 +605,83 @@ def repo_scenarios(sides: Sides, repos: list[Path], sandbox: Path) -> list[Scena
     return out
 
 
+# test_evidence.py 의 명령. 병합 확인 훅(`evidence.sh gate`)과 `bcode hook merge-gate` 에 똑같이 넣는다.
+MERGE_COMMANDS = [
+    "gh pr merge", "gh  pr  merge 7 --squash", "gh\tpr\tmerge 7", "gh pr \\\n  merge 7", "gh 'pr' merge 7", "gh -R o/r pr merge 7", "gh pr -R o/r merge 7",
+    "git fetch && gh pr merge 7", "set -e\ngh pr merge 7", "bash -c 'gh pr merge 7'", "GH_PAGER= gh pr merge 7", "if true; then gh pr merge 7; fi",
+    "/opt/homebrew/bin/gh pr merge 7", "time gh pr merge 7", "timeout 120 gh pr merge 7", "! gh pr merge 7", "sudo env A=1 gh pr merge 7", "\\gh pr merge 7",
+    'eval "gh pr merge 7"', "$(which gh) pr merge 7", 'echo "$(gh pr merge 7)"', "bash <<'EOF'\ngh pr merge 7\nEOF", "cat <<'EOF'\n글\nEOF\ngh pr merge 7",
+    "gh pr merge 7 --body \"$(cat <<'EOF'\n그대로 합친다\nEOF\n)\"", "cat <<EOF | sh\ngh pr merge 1\nEOF", "sh -s -- a <<EOF\ngh pr merge 1\nEOF",
+    "python3 -c \"import os; os.system('gh pr merge 1')\"", "echo 'gh pr merge 1' | sh", "sh <<< 'gh pr merge 1'", "bash <(echo 'gh pr merge 1')",
+    "watch -n 5 'gh pr merge 1'", "alias m='gh pr merge'; m 1", "gh pr merge>out.txt", "gh pr m'erge' 1", "gh api -X PUT repos/o/r/pulls/$N/merge",
+    "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+    "git merge main", "gh pr view 7 --json mergeCommit", "gh pr list; git merge x", "ls", 'grep -rn "gh pr merge" Docs', 'git commit -m "gh pr merge 앞에서 묻는다"',
+    'gh pr create --title "pr merge gate" --body x', "sh /x/scripts/evidence.sh merge 7 --merge", 'echo "a; gh pr merge 7"',
+    "sh scripts/evidence.sh saw 'gh pr merge 를 막았다' '물었다'", "python3 - <<'EOF'\nprint('gh pr merge 를 적은 글')\nEOF",
+    "bash tests/run.sh; git commit -m 'gh pr merge 를 막는다'", "echo '<<a ' " + "<<a " * 5000,
+    "git commit -m \"$(cat <<'EOF'\n제목\n\ngh pr merge 를 바로 쓰면 묻는다\nEOF\n)\"", "cat > Docs/merge.md <<'EOF'\n```bash\ngh pr merge 7 --merge\n```\nEOF",
+    "gh pr merge 7 --body 'cd 를 고쳤다. -R 도'", "cd ~nouser_zz && gh pr merge 1", "gh api graphql -f query='mutation { mergePullRequest }'", "env -C $BCODE gh pr merge 1",
+]
+
+
+def merge_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
+    """bcode 를 쓰는 레포, 쓰지 않는 레포, 레포가 아닌 폴더에서 같은 명령을 넣는다."""
+    top = sandbox / "merge-gate"
+    used, unused, outside = top / "내 레포", top / "남의 레포", top / "다른 곳"
+    for folder in (used, unused, outside):
+        folder.mkdir(parents=True)
+    for repo in (used, unused):
+        git(repo, "init", "-q")
+    (used / "archcheck.toml").write_text("")
+
+    def gate(name: str, stdin: bytes) -> Scenario:
+        commands = {"python": ["sh", str(HARNESS / "scripts" / "evidence.sh"), "gate"], "rust": sides.hook("rust", "merge-gate")}
+        return Scenario(f"hook:merge-gate:{name}", lambda side: outcome([execute(commands[side], HARNESS, stdin)], sandbox))
+
+    def event(command: object, cwd: object) -> bytes:
+        return json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}, ensure_ascii=False).encode()
+
+    moves = [
+        f"cd '{used}' && gh pr merge 7", "cd $REPO && gh pr merge 7", f'pushd "{used}"; gh pr merge 7', "gh pr merge 7 -R o/r", "GH_REPO=o/r gh pr merge 7",
+        "gh pr merge https://github.com/o/r/pull/7", f"cd {str(used).replace(' ', chr(92) + ' ')} && gh pr merge 7", f"cd '{used.name}' && gh pr merge 7",
+        "cd .. && gh pr merge 7", "cd ~ && gh pr merge 7", "cd -- . && gh pr merge 7", "cd no-such && gh pr merge 7", "git -C . log; gh pr merge 7",
+    ]
+    out = []
+    for where, cwd in (("used", used), ("unused", unused), ("outside", outside), ("parent", top)):
+        out += [gate(f"{where}-{n}", event(command, str(cwd))) for n, command in enumerate(MERGE_COMMANDS + moves)]
+    unread = {
+        "no-gh": b"not json", "bare-gh": b"gh", "input-is-text": b'{"tool_input": "gh"}', "command-is-list": b'{"tool_input": {"command": ["gh"]}}',
+        "list": b'["gh"]', "bom": b"\xef\xbb\xbf" + event("gh pr view", str(used)),
+        "escaped-gh": b'{"tool_input": {"command": "g\\u0068 pr merge"}}', "cwd-number": event("gh pr merge", 3), "cwd-null": event("gh pr merge", None),
+        "cwd-zero": event("gh pr merge", 0), "cwd-empty": event("gh pr merge", ""), "cwd-missing-folder": event("gh pr merge", str(top / "no")),
+        "cwd-ignored-without-a-merge": event("gh pr view", 3),
+    }
+    return out + [gate(name, stdin) for name, stdin in unread.items()]
+
+
+# `evidence.sh` 의 passed() 만 떼어 돌린다. C 로케일이 Linux 와 Git Bash 의 tr, grep 이 하는 일이다.
+PASSED = r'''eval "$(sed -n '/^passed()/,/^}/p' "$0")"; passed "$1"'''
+REPORTS = [
+    "결함이 없다\n\n머지해도 된다\n", "머지해도 된다고 보기 어렵다\n고치고 머지\n", "결함이 둘 있다\n\n머지해도 된다고 보기 어렵다\n",
+    '결론: "머지해도 된다" 가 아니라 "고치고 머지" 다.\n', '"merge_ready": true 를 찾는다\n\n고치고 머지\n', '{"merge_ready": false, "why": "\\"merge_ready\\": true"}',
+    '{ "merge_ready": true 를 찾는다\n\n고치고 머지\n', "", "**머지해도 된다**\n\n", "머지해도 된다.", '{"merge_ready": true, "findings": []}', ' \n\t{"merge_ready": true}\n',
+    '{"merge_ready": 1}', '{"merge_ready": "true"}', '{"merge_ready": true} x', '{"merge_ready": false, "merge_ready": true}', "\ufeff머지해도 된다", "\ufeff{}",
+    "머지해도 된다\r\n\r\n", "머지해도\u00a0된다", "머지해도 된다\n\u3000\n", "\u00a0{\"merge_ready\": true}", "머지해도 된다\n\v\f\n", "머지해도 된다\n\0\n",
+    "\f{\"merge_ready\": true}", "고치고\r머지해도 된다", "머지 해도 . * 된다", "머지해도 된다!", "> 머지해도 된다",
+]
+
+
+def verdict_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
+    env = {**os.environ, "LC_ALL": "C"}
+    out = []
+    for n, text in enumerate([t.encode() for t in REPORTS] + [b"\xff\n\xeb\xa8\xb8\n", "머지해도 된다\n".encode() + b"\xff\n", b"\xff\n" + "머지해도 된다\n".encode()]):
+        report = sandbox / f"report-{n}"
+        report.write_bytes(text)
+        commands = {"python": ["sh", "-c", PASSED, str(HARNESS / "scripts" / "evidence.sh"), str(report)], "rust": [sides.bcode, "review-verdict", str(report)]}
+        out.append(Scenario(f"cli:review-verdict:{n}", lambda side, commands=commands: outcome([execute(commands[side], HARNESS, env=env)], sandbox)))
+    return out
+
+
 # GitHub 계정 이름의 꼴. 영문자와 숫자, 사이의 하이픈 하나씩이고 하이픈까지 세어 39자까지다.
 LOGIN = re.compile(r"(?=.{1,39}\Z)[A-Za-z0-9](?:-?[A-Za-z0-9])*\Z")
 
@@ -772,6 +849,7 @@ def main() -> int:
             scenarios = repo_scenarios(sides, a.repos, sandbox)
         else:
             scenarios = fixture_scenarios(sides, sandbox) + hook_scenarios(sides, sandbox) + new_service_scenarios(sides, sandbox)
+            scenarios += merge_scenarios(sides, sandbox) + verdict_scenarios(sides, sandbox)
         names = Counter(s.name for s in scenarios)
         if any(n > 1 for n in names.values()):
             stop(f"이름이 겹치는 시나리오가 있다: {[n for n, c in names.items() if c > 1]}")
