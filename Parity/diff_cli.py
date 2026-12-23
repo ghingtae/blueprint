@@ -459,7 +459,7 @@ def hook_scenarios(sides: Sides, sandbox: Path) -> list[Scenario]:
         add("guard", f"bash-{name}", {"tool_name": "Bash", "cwd": str(FX), "tool_input": {"command": command}})
 
     # 구조를 지키는 설정은 막지 않고 사람에게 묻는다(A13). 답은 stdout 의 JSON 이다.
-    for name in ("archcheck.toml", "package.json", "web/vite.config.ts", ".github/workflows/arch.yml", ".github/CODEOWNERS"):
+    for name in ("archcheck.toml", "package.json", "web/vite.config.ts", "crates/app/build.rs", ".github/workflows/arch.yml", ".github/CODEOWNERS"):
         add("guard", f"locked-edit-{Path(name).name}", file_event("Edit", FX / "clean" / name))
     add("guard", "locked-read", file_event("Read", FX / "clean/archcheck.toml"))
     inside = str(FX / "clean/archcheck.toml")

@@ -142,6 +142,7 @@ paths = [
   "**/archcheck.toml",
   "**/package.json",
   "**/vite.config.*",
+  "**/build.rs",
   "**/.githooks",
   "**/.githooks/*",
   "**/.github",

@@ -1,0 +1,47 @@
+//! 빌드할 때 구조를 검사한다. 서비스의 build.rs 에서 [`check`] 를 부른다.
+//! 검사는 같은 태그에 든 실행 파일이 한다. cargo 는 git 의존을 받을 때 레포를 통째로 받으므로 `bin/` 이 함께 온다.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::{env, fs};
+
+const CONFIG: &str = "archcheck.toml";
+
+/// 위반이 있거나 검사하지 못하면 빌드를 멈춘다.
+///
+/// # Panics
+/// build.rs 밖에서 부르거나, `archcheck.toml` 을 찾지 못하거나, 위반이 있을 때.
+pub fn check() {
+    let package = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("build.rs 에서 부른다"));
+    let Some(repo) = package.ancestors().find(|dir| dir.join(CONFIG).is_file()) else {
+        panic!("{} 에서 위로 올라가며 {CONFIG} 를 찾지 못했다", package.display());
+    };
+    watch(repo);
+    let bcode = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../bin")
+        .join(if cfg!(windows) { "bcode.exe" } else { "bcode" });
+    let run = Command::new(&bcode)
+        .args(["check", "--config"])
+        .arg(repo.join(CONFIG))
+        .current_dir(repo)
+        .output()
+        .unwrap_or_else(|e| panic!("구조를 검사하지 못했다. {}: {e}", bcode.display()));
+    if !run.status.success() {
+        eprint!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+        panic!("구조 검사를 통과하지 못했다");
+    }
+}
+
+/// 다른 crate 의 파일이 바뀌어도 다시 검사하게 한다. cargo 는 적힌 폴더의 안까지 본다.
+/// 빌드가 스스로 쓰는 폴더를 넣으면 바뀐 것이 없어도 빌드할 때마다 다시 돈다.
+fn watch(repo: &Path) {
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("build.rs 에서 부른다"));
+    let entries = fs::read_dir(repo).unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", repo.display()));
+    for entry in entries {
+        let path = entry.unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", repo.display())).path();
+        let hidden = path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.'));
+        if !hidden && !out.starts_with(&path) && !path.ends_with("target") && !path.ends_with("node_modules") {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
+}

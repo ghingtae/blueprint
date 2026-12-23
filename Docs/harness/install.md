@@ -59,6 +59,35 @@ Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 �
 4. 레포 최상위에서 `<blueprint>/bin/bcode check` 를 돌려 설정이 읽히는지 확인합니다.
 5. Claude 에게 "커밋 전에 검사하게 해 줘"라고 말합니다. `setup` 스킬이 그 레포의 명령을 찾아 pre-commit 과 pre-push 를 만들고, 돌려서 통과하는지 확인합니다. 이미 bcode 를 쓰던 레포도 이 단계만 하면 됩니다.
 
+**빌드에서도 막기.** AI 나 플러그인을 쓰지 않는 사람이 고쳐도, 구조를 어기면 빌드가 실패하게 합니다. 배포 태그를 의존성으로 받으면 검사기가 함께 옵니다. 지금은 Vite 와 Rust 를 지원합니다.
+
+Vite 는 패키지를 설치하고 `vite.config.ts` 의 `plugins` 맨 앞에 넣습니다.
+
+```bash
+npm install -D github:ghingtae/tool-rust-blueprint-bcode#v0.3.0
+```
+
+```ts title="vite.config.ts"
+import { bcode } from "bcode/vite";
+
+export default defineConfig({ plugins: [bcode(), react()] });
+```
+
+Rust 는 실행 파일을 만드는 `app` crate 에 넣습니다. 다른 crate 만 따로 빌드하면(`cargo build -p ordering-domain`) 검사하지 않습니다.
+
+```toml title="Cargo.toml"
+[build-dependencies]
+bcode-build = { git = "https://github.com/ghingtae/tool-rust-blueprint-bcode", tag = "v0.3.0" }
+```
+
+```rust title="build.rs"
+fn main() {
+    bcode_build::check();
+}
+```
+
+`vite.config.ts` 와 `build.rs` 에서 검사를 빼는 것은 AI가 혼자 하지 못하고 사람에게 묻습니다. 사람이 직접 빼는 것은 막지 않습니다.
+
 **blueprint 를 포크해 쓰는 경우.** 포크에도 `stable` 브랜치를 만들고 다음을 모두 포크로 맞춥니다. 하나라도 원본을 가리키면 CI 와 각자의 Claude Code 가 서로 다른 검사기를 씁니다.
 
 - `.claude-plugin/plugin.json` 의 `repository`(새 버전 알림이 보는 곳)
@@ -105,7 +134,7 @@ claude plugin install bcode@blueprint --scope project
 - **말할 때마다 `mode` 확인.** 같은 레포에서 메시지를 보낼 때마다, 코드를 고치는 일이면 `mode` 스킬로 시작하라고 AI 에게 한 줄로 알립니다. 대화가 길어져도 순서를 건너뛰지 않게 하려는 것입니다.
 - **저장 직후 검사.** AI가 파일을 쓰거나 고친 직후, 그리고 셸 명령이 끝난 뒤 구조 검사기가 돌고 위반을 바로 알려 줍니다. 위반은 예외로 두지 않고 고칩니다.
 - **보호 파일 차단.** `.env`, 키 파일, 생성 코드처럼 AI가 읽거나 고치면 안 되는 파일을 막습니다.
-- **설정 변경은 사람에게 묻기.** `archcheck.toml` 이 있는 레포에서 AI가 `archcheck.toml`, `package.json`, `vite.config.*`, `.github/workflows/`, `.githooks/`, `CODEOWNERS` 를 고치려 하면 확인 창이 뜹니다. 규칙을 느슨하게 하는 변경인지 보고 승인합니다.
+- **설정 변경은 사람에게 묻기.** `archcheck.toml` 이 있는 레포에서 AI가 `archcheck.toml`, `package.json`, `vite.config.*`, `build.rs`, `.github/workflows/`, `.githooks/`, `CODEOWNERS` 를 고치려 하면 확인 창이 뜹니다. 규칙을 느슨하게 하는 변경인지 보고 승인합니다.
 - **커밋·푸시 전 검사.** `setup` 스킬로 켠 레포에서는 커밋할 때 구조 검사, 린트, 테스트를, 푸시할 때 빌드까지 이 컴퓨터에서 먼저 합니다. GitHub 를 기다리지 않고 틀린 것을 알 수 있습니다. 레포를 새로 받은 컴퓨터에서는 한 번 켜야 하고, 꺼져 있으면 세션을 시작할 때 알려 줍니다. `git commit --no-verify` 로 건너뛸 수 있지만, 건너뛴 결과는 건너뛴 사람이 책임집니다.
 - **문서 비교.** `docs` 스킬로 문서를 만든 레포에서는 `Docs/structure.md` 와 `Docs/api/` 가 코드에서 다시 만든 것과 다르면 커밋과 PR 검사가 막힙니다. 업무 규칙을 적은 `Docs/domains/` 는 파일이 있는지만 저절로 보고, 내용은 리뷰가 봅니다.
 - **병합 전 확인.** `archcheck.toml` 이 있는 레포에서 AI는 그 코드를 실행해서 확인한 기록과 통과한 독립 리뷰 기록이 모두 있을 때만 PR 을 합칩니다. 코드가 바뀌면 옛 기록은 쓰이지 않습니다. 이 확인을 거치지 않고 바로 합치려 하면 확인 창이 뜹니다.
