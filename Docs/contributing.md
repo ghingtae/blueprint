@@ -1,6 +1,6 @@
 # 고치는 방법
 
-이 전자책의 원본은 레포 [`ghingtae/blueprint`](https://github.com/ghingtae/blueprint)의 `Docs/` 폴더에 있습니다. 문서만 레포 [`ghingtae/blueprint-book`](https://github.com/ghingtae/blueprint-book)으로 복사해 사이트로 만듭니다. 원본의 `main`에 변경이 들어가면 몇 분 뒤 이 사이트에 반영됩니다.
+이 전자책의 원본은 레포 [`ghingtae/tool-rust-blueprint-bcode`](https://github.com/ghingtae/tool-rust-blueprint-bcode)의 `Docs/` 폴더에 있습니다. 문서만 레포 [`ghingtae/blueprint-book`](https://github.com/ghingtae/blueprint-book)으로 복사해 사이트로 만듭니다. 원본의 `main`에 변경이 들어가면 몇 분 뒤 이 사이트에 반영됩니다.
 
 ## 바로 고치기
 

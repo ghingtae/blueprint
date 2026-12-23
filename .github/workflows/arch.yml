@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       harness_repo:
-        description: blueprint 레포(<조직>/blueprint)
+        description: blueprint 레포(<조직>/tool-rust-blueprint-bcode)
         type: string
         required: true
       harness_ref:

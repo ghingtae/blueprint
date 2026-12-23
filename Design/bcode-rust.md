@@ -910,11 +910,11 @@ Windows 에서 더 할 일이다.
    - 배포 트리에서 `bin/` 을 뺀 나머지가 소스 태그의 파일과 같다. 다른 것이 허용되는 파일은 `.claude-plugin/marketplace.json` 하나이고, 그 차이는 플러그인 `source` 값 하나여야 한다(소스 태그의 값을 `"./"` 로 바꾼 결과와 바이트까지 같은지 본다).
    - 러너에서 돌 수 있는 바이너리의 `version --json` 이 소스 태그의 커밋과 `rules.toml` 해시를 말한다.
 
-**기본 설치 명령이 바이너리 있는 트리를 가리키게 한다(2차 리뷰 7번).** 지금 설치 문서의 기본 명령 `/plugin install bcode --marketplace ghingtae/blueprint` 에는 ref 가 없다. ref 가 없으면 기본 브랜치의 `marketplace.json` 을 읽고, 거기 적힌 `source: "./"` 는 그 브랜치의 트리다(문서 확인). 소스 브랜치에는 `bin/` 이 없으므로, 3단계에서 훅을 실행 파일로 바꾼 뒤에는 이 명령으로 설치한 플러그인의 guard 가 실행 파일을 찾지 못하고 모든 도구 호출을 막는다. 고치는 방법은 기본 브랜치의 마켓플레이스가 배포 태그를 가리키게 하는 것이다.
+**기본 설치 명령이 바이너리 있는 트리를 가리키게 한다(2차 리뷰 7번).** 지금 설치 문서의 기본 명령 `/plugin install bcode --marketplace ghingtae/tool-rust-blueprint-bcode` 에는 ref 가 없다. ref 가 없으면 기본 브랜치의 `marketplace.json` 을 읽고, 거기 적힌 `source: "./"` 는 그 브랜치의 트리다(문서 확인). 소스 브랜치에는 `bin/` 이 없으므로, 3단계에서 훅을 실행 파일로 바꾼 뒤에는 이 명령으로 설치한 플러그인의 guard 가 실행 파일을 찾지 못하고 모든 도구 호출을 막는다. 고치는 방법은 기본 브랜치의 마켓플레이스가 배포 태그를 가리키게 하는 것이다.
 
-- main 의 `.claude-plugin/marketplace.json` 은 플러그인 `source` 를 `{"source": "github", "repo": "ghingtae/blueprint", "ref": "v0.3.0", "sha": "<배포 커밋>"}` 로 적는다. ref 없이 마켓플레이스를 더한 사용자도 배포 트리를 받는다. `sha` 를 함께 적으면 Claude Code 가 맞지 않는 내려받기를 거절한다(문서 확인).
+- main 의 `.claude-plugin/marketplace.json` 은 플러그인 `source` 를 `{"source": "github", "repo": "ghingtae/tool-rust-blueprint-bcode", "ref": "v0.3.0", "sha": "<배포 커밋>"}` 로 적는다. ref 없이 마켓플레이스를 더한 사용자도 배포 트리를 받는다. `sha` 를 함께 적으면 Claude Code 가 맞지 않는 내려받기를 거절한다(문서 확인).
 - 이 두 값(ref, sha)은 배포가 끝나야 정해진다. `release.yml` 이 검증을 통과한 뒤 두 줄을 바꾸는 PR 을 연다. 사람이 `verify_release.sh` 를 다시 돌려 sha 를 대조하고 병합한다. 그 PR 이 병합되기 전까지 기본 설치는 직전 배포판을 준다. 깨진 상태를 주지 않는다.
-- 배포 트리 안의 `marketplace.json` 은 `source: "./"` 다. `ghingtae/blueprint@v0.3.0` 처럼 태그로 마켓플레이스를 더한 사용자와 서비스 CI 는 그 트리 자신을 받는다. 소스 태그의 파일과 이 한 값이 다르고, 검증이 그 차이를 확인한다.
+- 배포 트리 안의 `marketplace.json` 은 `source: "./"` 다. `ghingtae/tool-rust-blueprint-bcode@v0.3.0` 처럼 태그로 마켓플레이스를 더한 사용자와 서비스 CI 는 그 트리 자신을 받는다. 소스 태그의 파일과 이 한 값이 다르고, 검증이 그 차이를 확인한다.
 - 첫 전환(0.2.x 에서 0.3.0)에서는 main 의 `source` 가 `"./"` 인 채로 훅을 실행 파일로 바꾸는 커밋이 들어가면 안 된다. 3단계의 순서를 "마켓플레이스가 `v0.2.x` 태그를 가리키게 먼저 바꾼다 → 훅을 바꾼다 → 배포한다 → 마켓플레이스를 `v0.3.0` 으로 올린다"로 정한다(11절).
 
 이 방식은 Claude Code 로 실제 설치해 확인하지 않았다(미확인. `github` 소스의 `ref` 와 `sha` 가 같은 저장소의 다른 태그를 가리켜도 되는지를 포함한다). 대안은 설치 문서의 모든 명령에 태그를 적고 ref 없는 설치는 지원하지 않는다고 밝히는 것, 그리고 저장소의 기본 브랜치를 배포 브랜치로 바꾸는 것이다. 사람이 정할 일이라 열린 결정으로 올렸다(12절).
@@ -1138,7 +1138,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
   - Python 이 없는 macOS, Linux 장비(또는 컨테이너)에 시험판을 새로 설치하고 세션을 열면 `.env` 읽기가 A10 으로 막히고, 위반을 만드는 편집이 PostToolUse 에서 알려진다. 네트워크를 끊어도 같다. Node 도 없는 장비에서는 Python, Rust, Kotlin, Swift 서비스가 그대로 돌고, TypeScript 서비스의 편집은 "node 를 찾지 못해" 로 알려진다.
   - Windows 장비 둘(Git for Windows 있음, 없음)에서 같은 확인을 한다. ARM64 장비(Windows 10 과 11)에서도 한다. 장비가 없으면 그 대상은 "빌드만 했고 실행은 확인하지 못했다"고 릴리스 노트에 적는다. exec form 이 `bcode.exe` 를 실행하는지 여기서 정해지고, 안 되면 8.3절의 둘째 방식으로 바꿔 다시 확인한다.
   - `bin/` 의 바이너리 하나를 다른 파일로 바꾸면 `verify_release.sh` 가 실패한다. 선택 스크립트 `bin/bcode` 를 한 글자 바꿔도 실패하고, `bin/` 에 파일을 하나 더해도 실패한다.
-  - ref 없이 `/plugin install bcode --marketplace ghingtae/blueprint` 로 새로 설치한 장비에서 guard 가 실행 파일을 찾는다.
+  - ref 없이 `/plugin install bcode --marketplace ghingtae/tool-rust-blueprint-bcode` 로 새로 설치한 장비에서 guard 가 실행 파일을 찾는다.
   - `env -i PATH=/nonexistent` 로 선택 스크립트를 실행해도 맞는 실행 파일이 돈다. Linux 두 대상(glibc, Alpine)에서 확인한다.
   - 서비스 레포 하나의 CI 가 새 `arch.yml` 로 통과하고, 위반을 넣은 브랜치에서 실패한다.
   - 새 `new-service` 스킬로 만든 레포가 `bcode check` 를 통과한다.

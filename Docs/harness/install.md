@@ -1,10 +1,10 @@
 # bcode 설치와 사용
 
-bcode 는 blueprint 의 구조를 AI가 지키게 하는 Claude Code 플러그인입니다. 이름은 bluecode 를 줄인 것입니다. 구조 검사기, 훅, 스킬, 에이전트가 한 묶음으로 들어 있습니다. 레포 이름과 마켓플레이스 이름은 `blueprint` 이고, 플러그인 이름은 `bcode` 입니다.
+bcode 는 blueprint 의 구조를 AI가 지키게 하는 Claude Code 플러그인입니다. 이름은 bluecode 를 줄인 것입니다. 구조 검사기, 훅, 스킬, 에이전트가 한 묶음으로 들어 있습니다. 레포 이름은 `tool-rust-blueprint-bcode`, 마켓플레이스 이름은 `blueprint`, 플러그인 이름은 `bcode` 입니다. 레포의 예전 이름은 `blueprint` 이고, 예전 주소로 설치했다면 아래 "예전 주소로 등록한 컴퓨터"를 봅니다.
 
 ## 전제
 
-- 레포 `ghingtae/blueprint` 는 공개 레포라 따로 권한이나 로그인이 필요 없습니다.
+- 레포 `ghingtae/tool-rust-blueprint-bcode` 는 공개 레포라 따로 권한이나 로그인이 필요 없습니다.
 - 검사기를 돌리려면 Python 3.11 이상이 필요합니다. TypeScript 서비스는 Node.js 도 필요합니다. TypeScript 7 을 쓰는 서비스는 `npm install -D typescript6@npm:typescript@6` 과 `npm rebuild typescript` 도 차례로 한 번 실행합니다. 7 에는 검사기가 쓰는 파서가 없어서 6 을 함께 설치하고, 둘째 명령으로 `tsc` 를 7 로 되돌립니다. 나중에 `typescript6` 만 갱신했을 때도 둘째 명령을 다시 실행합니다.
 
 ## 설치
@@ -12,20 +12,20 @@ bcode 는 blueprint 의 구조를 AI가 지키게 하는 Claude Code 플러그�
 Claude Code 2.1.275 이상에서는 한 줄로 설치합니다.
 
 ```text
-/plugin install bcode --marketplace ghingtae/blueprint#stable
+/plugin install bcode --marketplace ghingtae/tool-rust-blueprint-bcode#stable
 ```
 
 그보다 낮은 버전에서는 마켓플레이스를 먼저 추가하고 플러그인을 설치합니다.
 
 ```text
-/plugin marketplace add ghingtae/blueprint#stable
+/plugin marketplace add ghingtae/tool-rust-blueprint-bcode#stable
 /plugin install bcode@blueprint
 ```
 
 터미널에서도 같은 일을 할 수 있습니다.
 
 ```bash
-claude plugin marketplace add ghingtae/blueprint#stable
+claude plugin marketplace add ghingtae/tool-rust-blueprint-bcode#stable
 claude plugin install bcode@blueprint
 ```
 
@@ -63,13 +63,13 @@ Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 �
 - `.claude-plugin/plugin.json` 의 `repository`(새 버전 알림이 보는 곳)
 - `.claude/settings.json` 의 `repo`
 - `.github/workflows/arch.yml` 의 `uses:` 줄(계정과 `@태그`), `harness_repo`, `harness_ref`
-- 아래 팀원 등록 명령의 `ghingtae/blueprint#stable`
+- 아래 팀원 등록 명령의 `ghingtae/tool-rust-blueprint-bcode#stable`
 - 새 레포라면 `new_service.py` 의 `--org` 와 `--harness-ref`
 
 **팀원마다 한 번.** 레포에 설정을 커밋해도 팀원 컴퓨터에 플러그인이 저절로 내려받아지지는 않습니다(Claude Code 2.1.349 이후 동작). 처음 쓰는 컴퓨터에는 `blueprint` 마켓플레이스도 등록되어 있지 않습니다. 각 팀원은 레포를 받은 뒤 레포 폴더에서 한 번 실행합니다. 마켓플레이스는 레포의 `.claude/settings.json` 에 적힌 `ref` 와 같은 `stable` 로 등록합니다.
 
 ```bash
-claude plugin marketplace add ghingtae/blueprint#stable
+claude plugin marketplace add ghingtae/tool-rust-blueprint-bcode#stable
 claude plugin install bcode@blueprint --scope project
 ```
 
@@ -83,7 +83,7 @@ claude plugin install bcode@blueprint --scope project
 
     ```bash
     claude plugin marketplace remove blueprint --scope user
-    claude plugin marketplace add ghingtae/blueprint#stable
+    claude plugin marketplace add ghingtae/tool-rust-blueprint-bcode#stable
     ```
 
     레포 설정(프로젝트 범위)에만 등록되어 있던 컴퓨터에서는 첫 줄이 등록이 없다는 오류로 끝납니다. 그 오류는 무시하고 둘째 줄을 실행합니다. 두 명령은 따로 실행하고, `&&` 로 잇지 않습니다.
@@ -141,7 +141,7 @@ claude plugin update bcode@blueprint
 
     ```bash
     claude plugin marketplace remove blueprint --scope user
-    claude plugin marketplace add ghingtae/blueprint#stable
+    claude plugin marketplace add ghingtae/tool-rust-blueprint-bcode#stable
     ```
 
 4. 1번에서 적어 둔 범위로 다시 설치합니다. 프로젝트와 로컬 범위는 그 레포 폴더에서, 받은 폴더마다 실행합니다.
@@ -153,6 +153,13 @@ claude plugin update bcode@blueprint
     ```
 
 5. `/plugin` 의 **Marketplaces** 탭에서 `blueprint` 의 자동 업데이트를 켭니다.
+
+**예전 주소로 등록한 컴퓨터.** v0.2.6 까지는 레포 이름이 `blueprint` 였습니다. 예전 주소로 등록했어도 GitHub 이 새 주소로 이어 주므로 업데이트는 계속 됩니다. 새 주소로 옮기려면 바로 위의 3번과 4번을 합니다. 지우지 않고 새 주소를 더하면 등록된 주소와 다르다는 오류로 끝납니다.
+
+서비스 레포에서는 두 파일을 고칩니다.
+
+- `.github/workflows/arch.yml` 의 `uses:` 와 `harness_repo`, 두 곳의 버전. GitHub Actions 는 이름이 바뀐 레포를 이어 준다고 보장하지 않으므로 먼저 고칩니다.
+- `.claude/settings.json` 의 `repo`. 보호 파일이라 사람이 고칩니다.
 
 **새 버전 알림.** 새 버전이 있는데 옛 버전을 쓰고 있으면 세션을 시작할 때 한 줄로 알려 줍니다. 하루에 한 번 뒤에서 GitHub 의 공개 파일을 확인하고 다음 세션에서 알리므로, 세션 시작이 늦어지지 않습니다. 보내는 정보는 없습니다. 환경 변수 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` 을 켜면 확인하지 않습니다.
 

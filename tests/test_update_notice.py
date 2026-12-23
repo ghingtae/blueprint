@@ -52,7 +52,7 @@ class UpdateNoticeTest(unittest.TestCase):
         (copy / "hooks").mkdir()
         (copy / ".claude-plugin").mkdir()
         shutil.copy(HARNESS / "hooks/update_notice.py", copy / "hooks")
-        (copy / ".claude-plugin/plugin.json").write_text(json.dumps({"repository": "https://github.com/ghingtae/blueprint"} | manifest))
+        (copy / ".claude-plugin/plugin.json").write_text(json.dumps({"repository": "https://github.com/ghingtae/tool-rust-blueprint-bcode"} | manifest))
         return copy
 
     def test_a_newer_version_is_announced_to_the_user(self):
@@ -100,7 +100,7 @@ class UpdateNoticeTest(unittest.TestCase):
 
     def test_other_files_in_the_record_are_ignored(self):
         self.session(None)
-        folder = self.dir / "data" / "versions" / "ghingtae@blueprint"
+        folder = self.dir / "data" / "versions" / "ghingtae@tool-rust-blueprint-bcode"
         for name in ("99.0", "v99.0.0", "99.0.0.tmp", ".DS_Store"):
             (folder / name).touch()
         self.assertEqual("", self.run_hook())
@@ -117,9 +117,9 @@ class UpdateNoticeTest(unittest.TestCase):
 
     def test_a_fork_asks_its_own_repository_even_right_after_the_original_failed(self):
         self.session(None)
-        fork = self.plugin(version="0.1.0", repository="https://github.com/acme/blueprint")
+        fork = self.plugin(version="0.1.0", repository="https://github.com/acme/tool-rust-blueprint-bcode")
         self.assertIn("0.3.0", self.session('{"version": "0.3.0"}', plugin=fork))
-        self.assertIn("/acme/blueprint/stable/", self.calls()[-1])
+        self.assertIn("/acme/tool-rust-blueprint-bcode/stable/", self.calls()[-1])
 
     def test_windows_runs_only_the_system_curl(self):
         sys.path.insert(0, str(HARNESS / "hooks"))

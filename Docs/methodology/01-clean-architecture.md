@@ -520,10 +520,10 @@ on:
     branches: [main]
 jobs:
   arch:
-    uses: ghingtae/blueprint/.github/workflows/arch.yml@v0.2.6
+    uses: ghingtae/tool-rust-blueprint-bcode/.github/workflows/arch.yml@v0.2.7
     with:
-      harness_repo: ghingtae/blueprint
-      harness_ref: v0.2.6
+      harness_repo: ghingtae/tool-rust-blueprint-bcode
+      harness_ref: v0.2.7
       contract_generate: ./scripts/generate-contracts.sh
 ```
 

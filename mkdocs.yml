@@ -3,10 +3,10 @@ site_description: 팀의 모든 서비스(AI, 프론트, 백엔드, 앱)가 함�
 site_url: https://ghingtae.github.io/blueprint-book/
 repo_url: https://github.com/ghingtae/blueprint-book
 repo_name: ghingtae/blueprint-book
-# 원본은 ghingtae/blueprint 에 있다. 연필 버튼은 원본 레포의 편집 화면을 연다.
+# 원본은 ghingtae/tool-rust-blueprint-bcode 에 있다. 연필 버튼은 원본 레포의 편집 화면을 연다.
 docs_dir: Docs
-edit_uri: https://github.com/ghingtae/blueprint/edit/main/Docs/
-copyright: 원본은 ghingtae/blueprint 의 Docs/ 에 있고, 고치면 이 사이트에 자동으로 반영됩니다. MIT 라이선스.
+edit_uri: https://github.com/ghingtae/tool-rust-blueprint-bcode/edit/main/Docs/
+copyright: 원본은 ghingtae/tool-rust-blueprint-bcode 의 Docs/ 에 있고, 고치면 이 사이트에 자동으로 반영됩니다. MIT 라이선스.
 
 theme:
   name: material
