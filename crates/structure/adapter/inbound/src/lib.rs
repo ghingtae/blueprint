@@ -2,12 +2,12 @@
 
 mod hook;
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
 use core_platform::RawPath;
-use core_types::{CONFIG_NAME, ReportPath, RuleId, Violation};
+use core_types::{CONFIG_NAME, Lang, ReportPath, RuleId, Violation};
 use structure_application::{CheckError, CheckRequest, Checker};
 
 pub use hook::{Hook, HookPorts, QUIET, REPORTED, hook};
@@ -18,13 +18,16 @@ pub const FAILED: u8 = 1;
 pub const BAD_USAGE: u8 = 2;
 pub const NO_CONFIG: u8 = 3;
 
-/// `bcode check [--config PATH] [FILE...]`. `args` 는 `check` 다음의 인자다.
+/// `bcode check [--config PATH] [--lang LANG] [FILE...]`. `args` 는 `check` 다음의 인자다.
 /// 위반과 검사하지 못한 것은 stderr 로, "위반 없음"은 stdout 으로 낸다.
 pub fn check(args: Vec<OsString>, cwd: PathBuf, checker: &Checker<'_>, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<u8> {
     let request = match parse(args, cwd) {
         Ok(request) => request,
         Err(e) => {
-            writeln!(err, "bcode check: {e}\n쓰는 법: bcode check [--config PATH] [FILE...]")?;
+            writeln!(
+                err,
+                "bcode check: {e}\n쓰는 법: bcode check [--config PATH] [--lang LANG] [FILE...]"
+            )?;
             return Ok(BAD_USAGE);
         }
     };
@@ -73,13 +76,22 @@ fn parse(args: Vec<OsString>, cwd: PathBuf) -> Result<CheckRequest, lexopt::Erro
         cwd: RawPath::new(cwd.clone()),
         config: None,
         files: Vec::new(),
+        lang: None,
     };
     while let Some(arg) = parser.next()? {
         match arg {
             lexopt::Arg::Long("config") => request.config = Some(RawPath::new(cwd.join(parser.value()?))),
+            lexopt::Arg::Long("lang") => request.lang = Some(lang(&parser.value()?)?),
             lexopt::Arg::Value(file) => request.files.push(RawPath::new(cwd.join(file))),
             other => return Err(other.unexpected()),
         }
     }
     Ok(request)
+}
+
+fn lang(name: &OsStr) -> Result<Lang, lexopt::Error> {
+    name.to_str().and_then(Lang::from_name).ok_or_else(|| {
+        let known: Vec<&str> = Lang::ALL.iter().map(|lang| lang.name()).collect();
+        format!("--lang 은 {} 중 하나다: {}", known.join(", "), name.display()).into()
+    })
 }

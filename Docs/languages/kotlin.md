@@ -277,6 +277,8 @@ app 모듈 안의 계층 사이는 컴파일러가 막지 않습니다. bcode가
 
 `path`에는 회사와 앱 이름까지 적습니다. 모듈마다 `[[root]]`를 하나씩 둡니다. domain 모듈을 빠뜨리면 bcode는 domain을 검사하지 않습니다. domain 파일을 app 모듈에 잘못 넣는 것은 bcode가 막지 못하므로 리뷰에서 봅니다.
 
+위반이 있으면 빌드도 실패하게 하려면 [설치 문서](../harness/install.md)의 "빌드에서도 막기"를 따릅니다.
+
 ```toml title="archcheck.toml"
 contexts = ["ordering"]
 

@@ -9,7 +9,7 @@ mod source;
 
 pub use config::{
     ConfigError, Declared, PythonMinor, RawConfig, RawPython, RawRoot, RootDecl, RootLang, RootPresence, declare_head, declare_root,
-    nested_roots, no_roots,
+    nested_roots, no_roots, no_roots_of,
 };
 pub use judge::judge;
 pub use place::{Layer, Misplaced, Place, locate_file, locate_target, rust_crate_dir};

@@ -222,6 +222,13 @@ pub fn no_roots(config_name: &str) -> ConfigError {
     ConfigError(format!("{config_name} 에 [[root]] 가 없다"))
 }
 
+pub fn no_roots_of(lang: Lang, config_name: &str) -> ConfigError {
+    ConfigError(format!(
+        "{config_name} 에 lang = \"{}\" 인 [[root]] 가 없다. 검사할 소스가 하나도 없으면 검사가 거짓으로 통과한다",
+        lang.name()
+    ))
+}
+
 pub fn nested_roots(inner: &str, outer: &str) -> ConfigError {
     ConfigError(format!(
         "[[root]] 루트 '{inner}' 가 '{outer}' 안에 겹친다. 언어가 달라도 공통 폴더(core, app) 판정이 섞인다"
