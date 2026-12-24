@@ -44,10 +44,12 @@ description: 코드를 만들고 고치는 모든 일의 시작점이다. 기능
 | `rust` | `../../Docs/languages/rust.md` |
 | `python` | `../../Docs/languages/python.md` |
 | `typescript` (React) | `../../Docs/languages/react.md` |
+| `typescript` (Next.js) | `../../Docs/languages/next.md` |
+| `typescript` (Node.js 서버) | `../../Docs/languages/node.md` |
 | `swift` | `../../Docs/languages/swift.md` |
 | `kotlin` | `../../Docs/languages/kotlin.md` |
 
-Next.js, Node.js 서버, Java 는 아직 문서가 없다. 비슷한 언어의 구조를 옮겨 짓지 말고 사람에게 알린다.
+`typescript` 는 셋 중 하나만 읽는다. 그 루트의 `package.json` 에 `next` 가 있으면 Next.js, `next` 없이 `react` 가 있으면 React, 둘 다 없으면 Node.js 서버다. Vue 처럼 표에 없는 프레임워크와 Java 는 아직 문서가 없다. 비슷한 것의 구조를 옮겨 짓지 말고 사람에게 알린다.
 
 ## 끝내기
 

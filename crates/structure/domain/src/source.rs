@@ -130,7 +130,10 @@ mod tests {
 
     #[test]
     fn extensions_decide_what_is_checked() {
-        let ts = RootLang::TypeScript { alias: Vec::new() };
+        let ts = RootLang::TypeScript {
+            alias: Vec::new(),
+            framework: None,
+        };
         for name in ["Screen.tsx", "vite-env.d.ts", "types.d.mts", "a.d.js", "legacy.cjs"] {
             assert_eq!(Some(SourceFile::Script), classify(&ts, name), "{name}");
         }

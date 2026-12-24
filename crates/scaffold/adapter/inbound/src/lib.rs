@@ -13,7 +13,7 @@ pub const FAILED: u8 = 1;
 pub const BAD_USAGE: u8 = 2;
 
 const USAGE: &str = "쓰는 법: bcode new-service DIR --name NAME --summary TEXT --lang rust|python|typescript|kotlin|swift --root PATH --context 이름[=설명]...
-       [--python 3.12] [--alias 접두사=경로]... [--generated PATTERN]... [--org ghingtae] [--harness-ref TAG] [--with-claude-settings]";
+       [--framework next] [--python 3.12] [--alias 접두사=경로]... [--generated PATTERN]... [--org ghingtae] [--harness-ref TAG] [--with-claude-settings]";
 
 /// 주지 않았을 때 쓰는 GitHub 조직. blueprint 가 공개된 자리다.
 const DEFAULT_ORG: &str = "ghingtae";
@@ -87,7 +87,8 @@ impl From<lexopt::Error> for Unusable {
 fn parse(args: Vec<OsString>) -> Result<Request, Unusable> {
     let mut parser = lexopt::Parser::from_args(args);
     let mut dir = None;
-    let (mut name, mut summary, mut lang, mut root, mut python, mut org, mut harness_ref) = (None, None, None, None, None, None, None);
+    let (mut name, mut summary, mut lang, mut framework) = (None, None, None, None);
+    let (mut root, mut python, mut org, mut harness_ref) = (None, None, None, None);
     let (mut contexts, mut alias, mut generated) = (Vec::new(), Vec::new(), Vec::new());
     let mut with_claude_settings = false;
     while let Some(arg) = parser.next()? {
@@ -112,6 +113,7 @@ fn parse(args: Vec<OsString>) -> Result<Request, Unusable> {
                 let given = text()?;
                 lang = Some(Lang::from_name(&given).ok_or_else(|| Unusable::Usage(format!("--lang '{given}' 는 모르는 언어다")))?);
             }
+            "framework" => framework = Some(text()?),
             "root" => root = Some(text()?),
             "context" => contexts.push(text()?),
             "python" => python = Some(text()?),
@@ -132,6 +134,7 @@ fn parse(args: Vec<OsString>) -> Result<Request, Unusable> {
             name: required(name, "--name")?,
             summary: required(summary, "--summary")?,
             lang: lang.ok_or_else(|| Unusable::Usage("--lang 이 필요하다".to_owned()))?,
+            framework,
             root: required(root, "--root")?,
             contexts,
             python,

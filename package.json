@@ -2,8 +2,11 @@
   "name": "bcode",
   "version": "0.4.0",
   "private": true,
-  "description": "bcode 의 실행 파일과, 빌드할 때 구조를 검사하는 Vite 플러그인. typescript 는 TypeScript 의 import 를 읽을 때 쓴다",
+  "description": "bcode 의 실행 파일과, 빌드할 때 구조를 검사하는 npm 명령과 Vite 플러그인. typescript 는 TypeScript 의 import 를 읽을 때 쓴다",
   "license": "MIT",
+  "bin": {
+    "bcode": "libraries/npm/cli.mjs"
+  },
   "exports": {
     "./vite": {
       "types": "./libraries/vite/index.d.mts",
@@ -12,6 +15,7 @@
   },
   "files": [
     "bin",
+    "libraries/npm",
     "libraries/vite"
   ],
   "dependencies": {

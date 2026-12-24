@@ -59,11 +59,12 @@ Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 �
 4. 레포 최상위에서 `<blueprint>/bin/bcode check` 를 돌려 설정이 읽히는지 확인합니다.
 5. Claude 에게 "커밋 전에 검사하게 해 줘"라고 말합니다. `setup` 스킬이 그 레포의 명령을 찾아 pre-commit 과 pre-push 를 만들고, 돌려서 통과하는지 확인합니다. 이미 bcode 를 쓰던 레포도 이 단계만 하면 됩니다.
 
-**빌드에서도 막기.** AI 나 플러그인을 쓰지 않는 사람이 고쳐도, 구조를 어기면 빌드가 실패하게 합니다. 배포 태그를 의존성으로 받으면 검사기가 함께 옵니다. 다섯 언어를 모두 지원하고, Claude 에게 "빌드에서도 막아 줘"라고 하면 `setup` 스킬이 넣습니다.
+**빌드에서도 막기.** AI 나 플러그인을 쓰지 않는 사람이 고쳐도, 구조를 어기면 빌드가 실패하게 합니다. 배포 태그를 의존성으로 받으면 검사기가 함께 옵니다. 아래 표의 언어를 모두 지원하고, Claude 에게 "빌드에서도 막아 줘"라고 하면 `setup` 스킬이 넣습니다.
 
 | 언어 | 넣는 곳 | 막히는 때 |
 |---|---|---|
 | React(Vite) | `vite.config.ts` | `vite build` |
+| Next.js, Node.js 서버 | `package.json` 의 `build` | `npm run build` |
 | Rust | `app` 의 `Cargo.toml`, `build.rs` | `app` 을 빌드할 때 |
 | Swift | `Package.swift` | Xcode 와 `swift build` |
 | Kotlin | `build.gradle.kts` | 코드를 컴파일할 때 |
@@ -86,6 +87,18 @@ export default defineConfig({ plugins: [bcode(), react()] });
 ```
 
 `vite build` 에서만 검사합니다. 개발 서버(`vite dev`)와 테스트는 검사하지 않습니다.
+
+Next.js 와 Node.js 서버는 같은 패키지를 설치하고, `package.json` 의 `build` 맨 앞에서 검사합니다. `&&` 뒤에는 쓰던 빌드 명령(`next build`, `tsc`, `nest build`)을 그대로 둡니다.
+
+```json title="package.json"
+{
+  "scripts": {
+    "build": "bcode check --lang typescript && next build"
+  }
+}
+```
+
+`npm run build` 에서만 검사합니다. `npx next build` 처럼 빌드 도구를 바로 부르면 막지 못합니다. Dockerfile 과 배포 설정에서도 `npm run build` 를 부르게 합니다.
 
 Rust 는 실행 파일을 만드는 `app` crate 에 넣습니다. 다른 crate 만 따로 빌드하면(`cargo build -p ordering-domain`) 검사하지 않습니다. 검사하는 폴더 안에 빌드 폴더(`target`)가 있으면 바뀐 것이 없어도 빌드할 때마다 `app` 을 다시 컴파일합니다. `archcheck.toml` 의 `path` 를 `path = "crates"` 처럼 한 줄로 적지 않은 경우에도 그럴 수 있습니다. `cargo vendor` 로 받은 의존성에는 검사기가 들어 있지 않아 빌드가 실패합니다.
 
@@ -148,7 +161,7 @@ uv add --dev "bcode @ git+https://github.com/ghingtae/tool-rust-blueprint-bcode@
 
 테스트를 돌리지 않고 서버를 켜거나 배포하면 막지 못합니다. Docker 이미지를 만들 때도 막으려면, 개발용 의존성을 설치하는 빌드 단계에서 `archcheck.toml` 과 소스를 복사한 뒤 `RUN uv run bcode check --lang python` 을 실행합니다.
 
-`vite.config.ts` 와 `build.rs` 에서 검사를 빼는 것은 AI가 혼자 하지 못하고 사람에게 묻습니다. `Cargo.toml`, `Package.swift`, Gradle 설정, `pyproject.toml` 은 의존을 더할 때마다 고치는 파일이라 묻지 않습니다. 그래서 거기서 bcode 를 지우거나 `Cargo.toml` 에 `build = false` 를 적으면 검사가 빠집니다. PR 에서 이 파일들이 바뀌면 그 줄을 봅니다. 사람이 직접 빼는 것은 막지 않습니다.
+`vite.config.ts`, `package.json`, `build.rs` 에서 검사를 빼는 것은 AI가 혼자 하지 못하고 사람에게 묻습니다. `Cargo.toml`, `Package.swift`, Gradle 설정, `pyproject.toml` 은 의존을 더할 때마다 고치는 파일이라 묻지 않습니다. 그래서 거기서 bcode 를 지우거나 `Cargo.toml` 에 `build = false` 를 적으면 검사가 빠집니다. PR 에서 이 파일들이 바뀌면 그 줄을 봅니다. 사람이 직접 빼는 것은 막지 않습니다.
 
 **blueprint 를 포크해 쓰는 경우.** 포크에도 `stable` 브랜치를 만들고 다음을 모두 포크로 맞춥니다. 하나라도 원본을 가리키면 CI 와 각자의 Claude Code 가 서로 다른 검사기를 씁니다.
 

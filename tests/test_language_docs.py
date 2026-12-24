@@ -16,6 +16,16 @@ OUTWARD_IMPORT = {
         "class OrderDraft",
         "import com.team.shop.ordering.adapter.outbound.RetrofitOrderApi",
     ),
+    "next.md": (
+        "src/ordering/domain/order.ts",
+        "export type OrderDraft",
+        'import "@/ordering/adapter/outbound/httpOrderApi";',
+    ),
+    "node.md": (
+        "src/ordering/domain/order.ts",
+        "export class Order ",
+        'import "../adapter/outbound/pgOrderRepository.ts";',
+    ),
     "python.md": (
         "src/recommendation/domain/ranking.py",
         "def top_products",
@@ -109,14 +119,14 @@ class LanguageDocsTest(unittest.TestCase):
 
     def test_every_checked_language_has_a_page_the_skill_points_to(self):
         langs = {
-            root["lang"]: page.name
+            (root["lang"], page.name)
             for page in PAGES
             for root in tomllib.loads(example_files(page)["archcheck.toml"])["root"]
         }
-        self.assertEqual({"kotlin", "python", "rust", "swift", "typescript"}, set(langs))
+        self.assertEqual({"kotlin", "python", "rust", "swift", "typescript"}, {lang for lang, _ in langs})
         skill = (HARNESS / "skills" / "mode" / "SKILL.md").read_text(encoding="utf-8")
         nav = (HARNESS / "mkdocs.yml").read_text(encoding="utf-8")
-        self.assertEqual(langs, dict(SKILL_ROW.findall(skill)))
+        self.assertEqual(sorted(langs), sorted(SKILL_ROW.findall(skill)))
         for page in PAGES:
             self.assertIn(f"languages/{page.name}", nav)
 

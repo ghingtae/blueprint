@@ -91,6 +91,37 @@ class BuildLibraries(unittest.TestCase):
         self.repo.mkdir()
         self.assertEqual(1, self.vite().returncode)
 
+    def test_an_npm_build_stops_on_a_violation(self):
+        """Next.js 와 Node.js 서버는 package.json 의 build 가 막는다. 배포 태그를 npm 으로 받았을 때와 같은 모양으로 놓는다."""
+        package = json.loads((HARNESS / "package.json").read_text(encoding="utf-8"))
+        installed = self.repo / "node_modules/bcode"
+        for name in package["files"]:
+            shutil.copytree(HARNESS / name, installed / name)
+        (self.repo / "node_modules/typescript").symlink_to(HARNESS / "node_modules/typescript")
+        command = self.repo / "node_modules/.bin/bcode"
+        command.parent.mkdir()
+        command.symlink_to(installed / package["bin"]["bcode"])
+        command.chmod(0o755)
+        self.write("package.json", documented("package.json").replace("next build", "node -p 6*7"))
+        build = lambda: subprocess.run(["npm", "run", "build"], cwd=self.repo, capture_output=True, text=True)
+        r = build()
+        self.assertNotEqual(0, r.returncode, "설정 파일이 없다")
+        self.write("archcheck.toml", (CONFIG % "typescript") + 'framework = "next"\n')
+        self.write("src/proxy.ts", "export function proxy() {}\n")
+        file = self.write("src/ordering/domain/order.ts", "export const a = 1;\n")
+        r = build()
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("\n42\n", r.stdout)
+        file.write_text('import { headers } from "next/headers";\nexport const a = headers;\n', encoding="utf-8")
+        r = build()
+        self.assertNotEqual(0, r.returncode)
+        self.assertIn("[A08]", r.stderr)
+        self.assertNotIn("\n42\n", r.stdout)
+        shutil.rmtree(installed / "bin")
+        r = build()
+        self.assertNotEqual(0, r.returncode, "실행 파일이 없다")
+        self.assertIn("bcode 를 실행하지 못했습니다", r.stderr)
+
     def test_a_cargo_build_stops_until_the_violation_is_gone(self):
         """cargo workspace 가 레포의 하위 폴더에 있어도, 빌드 폴더의 이름이 달라도 같다."""
         for base, target, made in ((".", "target", False), (".", "target", True), ("backend", "target", False), ("backend", "out/build", True)):

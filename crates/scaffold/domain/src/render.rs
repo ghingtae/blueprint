@@ -61,8 +61,10 @@ pub(crate) fn config(service: &NewService) -> String {
         format!("path = \"{}\"", service.root),
         format!("lang = \"{}\"", service.lang.name()),
     ]);
-    if let Some(python) = &service.python {
-        lines.push(format!("python = {}", quoted(python, false)));
+    for (key, value) in [("framework", &service.framework), ("python", &service.python)] {
+        if let Some(value) = value {
+            lines.push(format!("{key} = {}", quoted(value, false)));
+        }
     }
     if !service.alias.is_empty() {
         let pairs: Vec<String> = service

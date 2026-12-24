@@ -9,7 +9,7 @@
 | `rules/rules.toml` | 규칙 목록. 검사기 메시지, 훅, 스킬이 모두 이 파일을 읽는다 |
 | `bin/bcode` | 구조 검사기, 훅, 문서 만들기, 새 서비스 시작을 모두 하는 실행 파일. 소스는 `crates/` 에 있고 배포할 때 만들어 넣는다. TypeScript 는 Node.js 와 `typescript` 패키지로 읽는다 |
 | `hooks/hooks.json` | 언제 무엇을 부를지 적은 훅 목록. 비밀 파일과 생성 코드 수정 차단, 파일 저장과 셸 명령 뒤 구조 검사, 세션 시작 안내 |
-| `libraries/` | 구조를 어기면 빌드가 실패하게 하는 라이브러리. Vite, Rust, Swift, Gradle, pytest 용이 있고 모두 `bin/` 의 실행 파일을 부른다 |
+| `libraries/` | 구조를 어기면 빌드가 실패하게 하는 라이브러리. Vite, npm, Rust, Swift, Gradle, pytest 용이 있고 모두 `bin/` 의 실행 파일을 부른다 |
 | `agents/` | 읽기 전용 탐색 에이전트(`explorer`)와 구조 검토 에이전트(`arch-reviewer`) |
 | `scripts/git_hooks.sh`, `templates/githooks/` | 커밋·푸시 전 검사(pre-commit, pre-push)를 만들고 켠다 |
 | `skills/` | 판단이 필요한 절차. 진입점은 `mode` |
@@ -20,7 +20,7 @@
 
 ## 검사하는 규칙
 
-검사하는 규칙과 고치는 법은 [규칙 목록](rules.md)에 있다. 언어는 Rust, Python, TypeScript(React), Kotlin, Swift 를 지원한다. 언어마다 폴더를 두는 법은 [언어별 폴더 구조](../languages/index.md)에 있다.
+검사하는 규칙과 고치는 법은 [규칙 목록](rules.md)에 있다. 언어는 Rust, Python, TypeScript(React, Next.js, Node.js 서버), Kotlin, Swift 를 지원한다. 언어마다 폴더를 두는 법은 [언어별 폴더 구조](../languages/index.md)에 있다.
 
 ## 서비스에 적용하기
 

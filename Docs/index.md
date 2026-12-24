@@ -29,7 +29,7 @@ src/
 
 맨 위 폴더 이름과 파일을 묶는 단위는 언어마다 다릅니다. Rust는 `src/` 대신 `crates/`를 쓰고, Swift는 `Sources/`를 씁니다. 컨텍스트 안의 계층은 모두 같습니다. 쓰는 언어의 페이지를 보세요.
 
-[Rust 백엔드](languages/rust.md) · [Python AI 서비스](languages/python.md) · [React 웹](languages/react.md) · [Swift iOS 앱](languages/swift.md) · [Kotlin Android 앱](languages/kotlin.md)
+[Rust 백엔드](languages/rust.md) · [Node.js 백엔드](languages/node.md) · [Python AI 서비스](languages/python.md) · [React 웹](languages/react.md) · [Next.js 웹](languages/next.md) · [Swift iOS 앱](languages/swift.md) · [Kotlin Android 앱](languages/kotlin.md)
 
 ```mermaid
 flowchart LR
@@ -47,8 +47,8 @@ flowchart LR
 
 | 서비스 | 두꺼운 곳 | adapter/inbound | adapter/outbound |
 |---|---|---|---|
-| 백엔드 (Rust) | domain, application (가격, 주문 규칙의 주인) | API 핸들러 | DB, 외부 API |
-| 웹 (React) | adapter/inbound | 화면, 상태 | API 클라이언트 |
+| 백엔드 (Rust, Node.js) | domain, application (가격, 주문 규칙의 주인) | API 핸들러 | DB, 외부 API |
+| 웹 (React, Next.js) | adapter/inbound | 화면, 상태 | API 클라이언트 |
 | 앱 (Swift, Kotlin) | adapter/inbound | SwiftUI·Compose 화면, ViewModel | API 클라이언트, 로컬 저장 |
 | ML (Python) | domain (입력 특징, 후처리 규칙) | 추론 요청 핸들러 | 학습된 모델 불러 추론 |
 

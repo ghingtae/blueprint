@@ -8,6 +8,7 @@ fn inputs() -> Inputs {
         name: "demo".to_owned(),
         summary: "시험 서비스".to_owned(),
         lang: Lang::TypeScript,
+        framework: None,
         root: "src".to_owned(),
         contexts: vec!["ordering=주문".to_owned(), "report".to_owned()],
         python: None,
@@ -100,6 +101,18 @@ fn the_config_declares_contexts_root_and_alias() -> Result<(), Box<dyn std::erro
     assert_eq!(
         "contexts = [\"ordering\", \"report\"]\n\n[[root]]\npath = \"src\"\nlang = \"python\"\npython = \"3.12\"\n",
         python.config_text()
+    );
+    let next = NewService::new(
+        Inputs {
+            framework: Some("next".to_owned()),
+            generated: Vec::new(),
+            ..inputs()
+        },
+        "v0.2.0",
+    )?;
+    assert_eq!(
+        "contexts = [\"ordering\", \"report\"]\n\n[[root]]\npath = \"src\"\nlang = \"typescript\"\nframework = \"next\"\nalias = { \"@/\" = \"\" }\n",
+        next.config_text()
     );
     Ok(())
 }

@@ -273,7 +273,7 @@ impl<'c, 'p> Run<'c, 'p> {
             }
             return;
         }
-        let place = match locate_file(&segments, declared, lang.lang()) {
+        let place = match locate_file(&segments, declared, lang) {
             Ok(place) => place,
             Err(misplaced) => return self.violation(misplaced.rule, &shown, 0, misplaced.detail),
         };

@@ -68,8 +68,10 @@ nav:
   - 언어별 폴더 구조:
       - 한눈에 비교: languages/index.md
       - Rust 백엔드: languages/rust.md
+      - Node.js 백엔드: languages/node.md
       - Python AI 서비스: languages/python.md
       - React 웹: languages/react.md
+      - Next.js 웹: languages/next.md
       - Swift iOS 앱: languages/swift.md
       - Kotlin Android 앱: languages/kotlin.md
   - 개발 방법론:

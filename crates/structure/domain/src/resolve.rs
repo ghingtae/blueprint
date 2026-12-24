@@ -218,11 +218,13 @@ fn script_path(line: u32, text: &str, paths: &[Vec<&str>], declared: &Declared) 
     let targets: Vec<Vec<&str>> = paths.iter().map(|parts| tidy(parts.iter().copied())).collect();
     for target in &targets {
         for root in &declared.roots {
-            if matches!(root.lang, RootLang::TypeScript { .. })
+            if let RootLang::TypeScript { framework, .. } = root.lang
                 && let Some(inside) = target.strip_prefix(tidy(root.path.split('/')).as_slice())
                 && inside.first() != Some(&"..")
             {
-                return internal(line, text, inside.iter().copied(), true);
+                // 프레임워크가 루트 바로 아래에 둔 파일은 app/ 처럼 무엇이든 import 한다. 거꾸로 가리키는 것도 app/ 과 같게 본다.
+                let starts = matches!((framework, inside), (Some(framework), [name]) if framework.places_at_root(name));
+                return internal(line, text, starts.then_some("app").into_iter().chain(inside.iter().copied()), true);
             }
         }
     }
@@ -243,7 +245,7 @@ fn specifier(line: u32, text: String, from: &Segments, scope: &Scope<'_>) -> Opt
         return script_path(line, &text, &[root_parts.chain(dirs).chain(path).collect()], scope.declared);
     }
     let aliases: &[(String, String)] = match scope.root {
-        RootLang::TypeScript { alias } => alias,
+        RootLang::TypeScript { alias, .. } => alias,
         _ => &[],
     };
     if let Some((prefix, replacement)) = aliases.iter().find(|(prefix, _)| text.starts_with(prefix.as_str())) {

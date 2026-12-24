@@ -16,6 +16,7 @@ fn planned() -> Result<FilePlan, Box<dyn Error>> {
         name: "demo".to_owned(),
         summary: "시험".to_owned(),
         lang: Lang::Python,
+        framework: None,
         root: "app/src".to_owned(),
         contexts: vec!["ordering".to_owned()],
         python: None,

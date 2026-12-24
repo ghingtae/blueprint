@@ -1,8 +1,8 @@
 //! 자리. 소스 루트 기준 경로 조각이 어느 구역, 어느 컨텍스트, 어느 계층인가.
 
-use core_types::{ContextName, Lang, RuleId, Segments};
+use core_types::{ContextName, RuleId, Segments};
 
-use crate::config::Declared;
+use crate::config::{Declared, Framework, RootLang};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Layer {
@@ -112,18 +112,21 @@ fn layer_at(segments: &[String], min_len: usize) -> Option<Layer> {
 }
 
 /// 소스 파일의 자리. 정해진 자리가 아니면 A01 이나 A02 다.
-pub fn locate_file(segments: &Segments, declared: &Declared, lang: Lang) -> Result<Place, Misplaced> {
+pub fn locate_file(segments: &Segments, declared: &Declared, root: &RootLang) -> Result<Place, Misplaced> {
     let segs = segments.as_slice();
     let (Some(head), Some(second)) = (segments.get(0), segments.get(1)) else {
-        let root_level_ok = match (lang, segments.get(0)) {
-            (Lang::Python, Some(name)) => name == "__init__.py",
-            (Lang::TypeScript, Some(name)) => name.ends_with(".d.ts"),
-            _ => false,
-        };
-        return if root_level_ok {
-            Ok(Place::App)
-        } else {
-            Err(misplaced(RuleId::A01, "소스 루트 바로 아래에 파일을 두었다"))
+        let detail = "소스 루트 바로 아래에 파일을 두었다";
+        return match (root, segments.get(0)) {
+            (RootLang::Python { .. }, Some("__init__.py")) => Ok(Place::App),
+            (RootLang::TypeScript { .. }, Some(name)) if name.ends_with(".d.ts") => Ok(Place::App),
+            (RootLang::TypeScript { framework, .. }, Some(name)) if Framework::Next.places_at_root(name) => match framework {
+                Some(Framework::Next) => Ok(Place::App),
+                None => Err(misplaced(
+                    RuleId::A01,
+                    format!("{detail}. Next.js 가 자리를 정한 파일이면 archcheck.toml 의 [[root]] 에 framework = \"next\" 를 적는다"),
+                )),
+            },
+            _ => Err(misplaced(RuleId::A01, detail)),
         };
     };
     match head {
@@ -131,7 +134,7 @@ pub fn locate_file(segments: &Segments, declared: &Declared, lang: Lang) -> Resu
         "app" => Ok(Place::App),
         "core" => Ok(Place::Core),
         "shared" => {
-            let ui_lang = matches!(lang, Lang::TypeScript | Lang::Kotlin | Lang::Swift);
+            let ui_lang = matches!(root, RootLang::TypeScript { .. } | RootLang::Kotlin | RootLang::Swift);
             if ui_lang && second == "ui" && segs.len() > 2 {
                 Ok(Place::SharedUi)
             } else {

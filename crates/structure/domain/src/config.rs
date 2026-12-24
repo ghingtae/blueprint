@@ -53,11 +53,13 @@ pub struct RawRoot {
     pub path: Option<String>,
     pub lang: Option<String>,
     pub alias: Vec<(String, String)>,
-    pub python: RawPython,
+    pub python: RawText,
+    pub framework: RawText,
 }
 
+/// 글로 적어야 하는 값.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum RawPython {
+pub enum RawText {
     #[default]
     Absent,
     Text(String),
@@ -86,15 +88,39 @@ pub struct RootDecl {
     pub lang: RootLang,
 }
 
+/// 파일 몇 개의 자리를 스스로 정하는 프레임워크.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Framework {
+    Next,
+}
+
+/// Next.js 가 `app/` 옆에 두라고 정한 파일이다. 요청이 오거나 서버가 켜질 때 Next.js 가 부른다. middleware 는 proxy 의 옛 이름이다.
+const NEXT_FILES: [&str; 5] = ["proxy", "middleware", "instrumentation", "instrumentation-client", "mdx-components"];
+
+impl Framework {
+    /// 소스 루트 바로 아래에 두라고 이 프레임워크가 정한 이름인가. `import` 에 적은 것처럼 확장자가 없어도 된다.
+    pub(crate) fn places_at_root(self, file_name: &str) -> bool {
+        match self {
+            Self::Next => {
+                let stem = ["ts", "tsx", "js", "jsx"]
+                    .iter()
+                    .find_map(|extension| file_name.strip_suffix(extension)?.strip_suffix('.'));
+                NEXT_FILES.contains(&stem.unwrap_or(file_name))
+            }
+        }
+    }
+}
+
 /// 언어와 그 언어에만 딸린 설정.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RootLang {
     Python {
         version: Option<PythonMinor>,
     },
-    /// 긴 접두사부터 적용한다.
     TypeScript {
+        /// 긴 접두사부터 적용한다.
         alias: Vec<(String, String)>,
+        framework: Option<Framework>,
     },
     Rust,
     Kotlin,
@@ -114,7 +140,7 @@ impl RootLang {
 }
 
 const CONFIG_KEYS: [&str; 3] = ["contexts", "generated", "root"];
-const ROOT_KEYS: [&str; 4] = ["path", "lang", "alias", "python"];
+const ROOT_KEYS: [&str; 5] = ["path", "lang", "alias", "python", "framework"];
 
 fn unknown_keys(keys: &[String], known: &[&str]) -> Option<String> {
     let mut unknown: Vec<&str> = keys.iter().map(String::as_str).filter(|k| !known.contains(k)).collect();
@@ -182,16 +208,21 @@ pub fn declare_root(raw: &RawRoot, presence: &RootPresence) -> Result<RootDecl, 
         RootPresence::Unknown(why) => return error(format!("[[root]] path '{path}' 폴더를 확인할 수 없다: {why}")),
     }
     let version = match (&raw.python, lang) {
-        (RawPython::Absent, _) => None,
-        (RawPython::Text(text), Lang::Python) => Some(python_minor(text)?),
+        (RawText::Absent, _) => None,
+        (RawText::Text(text), Lang::Python) => Some(python_minor(text)?),
         _ => return error("[[root]] python 은 Python 루트에만 \"3.12\" 같은 형식으로 적는다"),
+    };
+    let framework = match (&raw.framework, lang) {
+        (RawText::Absent, _) => None,
+        (RawText::Text(name), Lang::TypeScript) if name == "next" => Some(Framework::Next),
+        _ => return error("[[root]] framework 는 TypeScript 루트에만 적고, 값은 \"next\" 하나다. 다른 웹과 Node.js 서버는 적지 않는다"),
     };
     let lang = match lang {
         Lang::Python => RootLang::Python { version },
         Lang::TypeScript => {
             let mut alias = raw.alias.clone();
             alias.sort_by_key(|(prefix, _)| std::cmp::Reverse(prefix.chars().count()));
-            RootLang::TypeScript { alias }
+            RootLang::TypeScript { alias, framework }
         }
         Lang::Rust => RootLang::Rust,
         Lang::Kotlin => RootLang::Kotlin,
