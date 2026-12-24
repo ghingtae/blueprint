@@ -1,4 +1,4 @@
-//! `bcode hook update-notice`, `update-refresh` 를 실행 파일로 돌린다. tests/test_update_notice.py 의 시나리오마다 대응하는 테스트가 있다.
+//! `bcode hook update-notice`, `update-refresh` 를 실행 파일로 돌린다.
 //! 네트워크 대신 가짜 curl 을 PATH 에 둔다.
 #![cfg(unix)]
 

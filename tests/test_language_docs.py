@@ -1,7 +1,7 @@
 """Docs/languages 의 예제를 책에 적힌 그대로 꺼내 검사기로 돌린다. 책과 검사기가 어긋나면 실패한다."""
 
 import re
-import sys
+import subprocess
 import tempfile
 import textwrap
 import tomllib
@@ -9,9 +9,6 @@ import unittest
 from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(HARNESS / "archcheck"))
-import archcheck as ac  # noqa: E402
-
 LANGUAGES = HARNESS / "Docs" / "languages"
 OUTWARD_IMPORT = {
     "kotlin.md": (
@@ -73,24 +70,33 @@ def write(files: dict[str, str], top: Path) -> None:
         path.write_text(body, encoding="utf-8")
 
 
+def check(top: Path) -> tuple[int, str]:
+    """구조 검사의 종료 코드와 알린 글."""
+    r = subprocess.run([str(HARNESS / "bin/bcode"), "check"], cwd=top, capture_output=True, text=True, encoding="utf-8")
+    return r.returncode, r.stderr
+
+
+def found(said: str) -> list[tuple[str, str]]:
+    """알린 위반의 규칙과 파일."""
+    return re.findall(r"^위반 \[(\w+)\] .*?: ([^\s:]+)", said, re.M)
+
+
 class LanguageDocsTest(unittest.TestCase):
     def test_every_file_in_the_tree_is_checked_and_passes(self):
-        rules = ac.load_rules()
         for page in PAGES:
             with self.subTest(page=page.name), tempfile.TemporaryDirectory() as d:
                 files = example_files(page)
                 self.assertEqual({f for f in files if "/" in f}, tree_files(page))
                 write(files, Path(d))
-                cfg = ac.load_config(Path(d) / "archcheck.toml")
-                checked = {
-                    p.relative_to(cfg.dir).as_posix() for r in cfg.roots for p in ac.iter_sources(r, cfg.contexts)
-                }
-                self.assertEqual(tree_files(page), checked)
-                self.assertEqual([], [ac.format_violation(v, rules) for v in ac.run(cfg, rules, None)])
-                self.assertIsNone(cfg.tool_error)
+                self.assertEqual((0, ""), check(Path(d)))
+                # 검사하는 파일이면 읽지 못했다고 알린다. 알리지 않은 파일은 검사에서 빠진 것이다.
+                # Rust 는 Cargo.toml 만 읽는다. 소스의 의존은 컴파일러가 막는다.
+                read = {f for f in tree_files(page) if not f.endswith(".rs")}
+                for rel in read:
+                    (Path(d) / rel).write_bytes(b"\xff")
+                self.assertEqual({("A12", f) for f in read}, set(found(check(Path(d))[1])))
 
     def test_domain_importing_outbound_is_rejected_in_every_example(self):
-        rules = ac.load_rules()
         for page in PAGES:
             with self.subTest(page=page.name), tempfile.TemporaryDirectory() as d:
                 files = example_files(page)
@@ -98,8 +104,8 @@ class LanguageDocsTest(unittest.TestCase):
                 self.assertIn(declaration, files[path])
                 files[path] = files[path].replace(declaration, f"{line}\n{declaration}", 1)
                 write(files, Path(d))
-                cfg = ac.load_config(Path(d) / "archcheck.toml")
-                self.assertEqual([("A03", path)], [(v.rule, v.file) for v in ac.run(cfg, rules, None)])
+                code, said = check(Path(d))
+                self.assertEqual((1, [("A03", path)]), (code, found(said)))
 
     def test_every_checked_language_has_a_page_the_skill_points_to(self):
         langs = {
@@ -107,7 +113,7 @@ class LanguageDocsTest(unittest.TestCase):
             for page in PAGES
             for root in tomllib.loads(example_files(page)["archcheck.toml"])["root"]
         }
-        self.assertEqual(set(ac.EXTENSIONS), set(langs))
+        self.assertEqual({"kotlin", "python", "rust", "swift", "typescript"}, set(langs))
         skill = (HARNESS / "skills" / "mode" / "SKILL.md").read_text(encoding="utf-8")
         nav = (HARNESS / "mkdocs.yml").read_text(encoding="utf-8")
         self.assertEqual(langs, dict(SKILL_ROW.findall(skill)))

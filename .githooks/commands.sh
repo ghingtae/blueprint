@@ -21,7 +21,7 @@ together() {
 
 lint() {
   # 설치된 bcode 가 아니라 고치고 있는 검사기로 자기 자신을 본다.
-  python3 archcheck/archcheck.py
+  cargo run --quiet --locked -p bcode -- check
   cargo fmt --check
   cargo clippy --workspace --all-targets --locked -- -D warnings
   # workspace 밖의 crate 라 따로 본다. 여기서 보지 않으면 배포 태그를 민 뒤에야 깨진 것을 안다.
@@ -42,28 +42,20 @@ run_tests() {
 
 # GitHub 는 테스트하지 않는다. 테스트는 모두 여기서 한다. Windows 와 Linux 에서는 아무도 돌려 보지 않는다.
 build() {
-  oldest="$(command -v python3.11 || uv python find 3.11)" || { echo "Python 3.11 이 없다. bcode 가 지원하는 가장 낮은 버전이라 테스트에 필요하다. uv python install 3.11 로 설치한다." >&2; return 1; }
   cargo build --locked --release -p structure-outbound --example probe
   node launcher/smoke.mjs bin/bcode
   std="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')"
   corpus="python3 Parity/compare.py --py-corpus '$std' --skip-dir site-packages --min-files 1900 --expect Parity/stdlib_expected.toml"
-  # 구문 해석기의 시험 자료. Rust 판이 Python 판보다 덜 막는 파일이 없어야 한다.
+  # 구문 해석기의 시험 자료. bcode 가 CPython 보다 덜 막는 파일이 없어야 한다.
   ruff="$(cargo metadata --format-version 1 --locked | python3 -c 'import json, os, sys; print(next(os.path.dirname(p["manifest_path"]) for p in json.load(sys.stdin)["packages"] if p["name"] == "ruff_python_parser"))')/resources"
   strict="python3 Parity/compare.py --py-corpus '$ruff' --min-files 400 --not-looser"
   together \
     "cargo run --quiet --locked -p bcode -- check" \
-    "'$oldest' -m compileall -q -x '/(fixtures|node_modules|target)/' ." \
-    "'$oldest' -m unittest discover -s tests" \
     "$corpus" \
     "$corpus --python 3.9 --python 3.11 --python 3.13" \
     "$strict" \
     "$strict --python 3.7 --python 3.8 --python 3.9 --python 3.10 --python 3.11 --python 3.12 --python 3.13 --python 3.14 --python 3.15" \
     "python3 scripts/gen_python_stdlib.py --check" \
     "python3 Parity/gen_ntpath_cases.py --check" \
-    "python3 Parity/compare.py" \
-    "python3 Parity/diff_cli.py --min-scenarios 240" \
-    "python3 Parity/diff_cli.py --unapproved" \
-    "python3 Parity/fuzz_guard.py --seed 1" \
-    "python3 Parity/fuzz_guard.py --seed 2" \
-    "python3 Parity/fuzz_guard.py --seed 3"
+    "python3 Parity/compare.py"
 }

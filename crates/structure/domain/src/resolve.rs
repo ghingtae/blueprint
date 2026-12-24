@@ -424,7 +424,7 @@ const PYTHON_STDLIB_ADDED: [(u8, &[&str]); 6] = [
     (15, &["_math_integer", "profiling"]),
 ];
 
-/// Python 판을 돌릴 수 있던 가장 낮은 Python(`hooks/_load.py`).
+/// Python 판을 돌릴 수 있던 가장 낮은 Python.
 const OLDEST_PYTHON_THAT_RAN_THE_CHECKER: u8 = 11;
 
 /// 이 Python 버전에서 이 이름이 표준 라이브러리인가.

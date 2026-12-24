@@ -126,7 +126,7 @@ impl Spelling {
         &self.path
     }
 
-    /// Python 판이 판정하던 표기인가(archcheck.py 의 `file_ends`).
+    /// Python 판이 판정하던 표기인가.
     pub fn is_pythons(&self) -> bool {
         self.python
     }

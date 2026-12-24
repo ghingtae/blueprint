@@ -1,4 +1,4 @@
-//! `bcode docs` 를 실행 파일로 돌려 종료 코드, 출력, 만든 문서를 확인한다. 글이 Python 판과 바이트까지 같은지는 `Parity/diff_cli.py` 의 `docs:` 시나리오와 `Parity/fuzz_docs.py` 가 본다.
+//! `bcode docs` 를 실행 파일로 돌려 종료 코드, 출력, 만든 문서를 확인한다. 명세마다 만들어지는 글은 `tests/test_docs.py` 가 본다.
 
 mod common;
 

@@ -64,29 +64,25 @@ blueprint/
 │       └── tests/             실행 파일을 띄워 종료 코드와 출력을 확인하는 통합 테스트
 ├── libraries/                 서비스의 빌드에서 bin/bcode 를 부르는 Vite 플러그인과 build.rs 용 crate. 규칙이 없어 소스 루트 밖에 둔다
 ├── rules/rules.toml           규칙 원천. 스킬과 문서가 읽고, core-types 가 빌드 때 포함한다
-├── tests/fixtures/            계약. Python 판과 Rust 판이 같은 expect.toml 을 읽는다
-├── tests/*.py                 Python 판 테스트(4단계에서 대응하는 Rust 테스트가 생긴 뒤 지운다)
-├── archcheck/, hooks/*.py     Python 판(4단계에서 지운다)
-├── hooks/hooks.json           훅 등록(3단계에서 실행 파일을 가리키게 바꾼다)
+├── tests/fixtures/            계약. expect.toml 에 적은 위반만 나와야 한다
+├── tests/*.py                 실행 파일, 셸 스크립트, 템플릿, 워크플로를 밖에서 부르는 테스트
+├── hooks/hooks.json           훅 등록
 ├── scripts/gen_python_stdlib.py   structure-domain 의 Python 표준 라이브러리 이름 표를 만든다
-├── scripts/new_service.py     4단계에서 지운다(bcode new-service 가 대신한다)
 ├── skills/, agents/, templates/, .claude-plugin/     플러그인 내용
-├── Parity/                    두 판을 비교하는 도구와 승인된 차이 목록(4단계에서 지운다)
-│   ├── compare.py             1층. Python 구문 읽기 비교. outbound 의 예제 실행 파일 probe 를 부른다
+├── Parity/                    Python 을 CPython 과 같게 읽는지 보는 도구
+│   ├── compare.py             구문 읽기를 CPython 의 ast 와 견준다. outbound 의 예제 실행 파일 probe 를 부른다
 │   ├── stdlib_expected.toml   표준 라이브러리 말뭉치의 승인된 판정 표(7.2절)
-│   ├── diff_cli.py            3층. CLI 와 훅의 출력 비교(9절)
-│   ├── expected_diffs.toml    두 판의 의도된 차이(9.3절)
-│   └── fuzz_guard.py          guard 의 무작위 비교
+│   └── gen_ntpath_cases.py    Windows 경로 함수의 기대값을 CPython 의 ntpath 로 만든다
 ├── Docs/, mkdocs.yml, docs_hooks.py   전자책 원고와 사이트 설정
 ├── Book/                      전자책 레포(ghingtae/blueprint-book)로 내보내기
 │   ├── sync_book.py           내보내기 도구. Python 으로 남는다
 │   └── README.md, gitignore, pages.yml   책 레포에 그대로 들어가는 파일
 └── Design/                    설계 문서
     ├── bcode-rust.md          이 문서
-    └── test-mapping.md        Python 판 테스트와 Rust 테스트의 대응표
+    └── test-mapping.md        Python 판 테스트와 Rust 테스트의 대응표(지우기 전의 기록)
 ```
 
-폴더 이름은 1편 8.5절의 폴더 이름 규칙을 따른다. 빌드와 실행에 들어가는 폴더는 소문자다. `crates/`, `rules/`(빌드 때 실행 파일에 넣는다), `templates/`(실행 파일에 넣는다), `tests/`, `archcheck/`(훅이 실행하는 Python 판), `scripts/`(이름 표 생성기와 Python 판 `new_service.py`)가 그렇다. 지워도 빌드와 실행에 영향이 없는 폴더는 대문자로 시작한다. `Docs/`, `Book/`, `Design/`, `Parity/` 가 그렇다. `Docs/methodology/Figures/` 처럼 원고 안의 폴더도 같다. `Docs/assets/` 는 소문자로 둔다. Material 테마가 사이트의 `assets/` 에 자기 파일(`javascripts/`, `stylesheets/`, `images/`)을 쓰고, 원고의 `assets/logo.png` 도 같은 폴더에 들어간다. 원고 쪽을 `Assets/` 로 바꾸면 사이트에 대소문자만 다른 두 폴더가 생긴다. 도구가 이름을 정한 폴더는 도구를 따른다. Claude Code 플러그인의 `skills/`, `agents/`, `hooks/`, `.claude-plugin/`, GitHub 의 `.github/`, cargo 의 `target/`, npm 의 `node_modules/` 가 그렇다.
+폴더 이름은 1편 8.5절의 폴더 이름 규칙을 따른다. 빌드와 실행에 들어가는 폴더는 소문자다. `crates/`, `rules/`(빌드 때 실행 파일에 넣는다), `templates/`(실행 파일에 넣는다), `tests/`, `scripts/`(이름 표 생성기와 셸 스크립트)가 그렇다. 지워도 빌드와 실행에 영향이 없는 폴더는 대문자로 시작한다. `Docs/`, `Book/`, `Design/`, `Parity/` 가 그렇다. `Docs/methodology/Figures/` 처럼 원고 안의 폴더도 같다. `Docs/assets/` 는 소문자로 둔다. Material 테마가 사이트의 `assets/` 에 자기 파일(`javascripts/`, `stylesheets/`, `images/`)을 쓰고, 원고의 `assets/logo.png` 도 같은 폴더에 들어간다. 원고 쪽을 `Assets/` 로 바꾸면 사이트에 대소문자만 다른 두 폴더가 생긴다. 도구가 이름을 정한 폴더는 도구를 따른다. Claude Code 플러그인의 `skills/`, `agents/`, `hooks/`, `.claude-plugin/`, GitHub 의 `.github/`, cargo 의 `target/`, npm 의 `node_modules/` 가 그렇다.
 
 배포되는 플러그인 트리에는 이 밖에 `bin/` 이 더해진다(8.3절). `bin/` 은 CI 가 만들고 소스 브랜치에는 커밋하지 않는다.
 
@@ -1225,14 +1221,13 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
   - 새 `new-service` 스킬로 만든 레포가 `bcode check` 를 통과한다.
   - 팀원 한 명 이상이 시험판을 한 주 쓴다.
 
-### 4단계. Python 삭제
+### 4단계. Python 삭제(2026-12-24, 끝남)
 
-- 할 일. `archcheck/archcheck.py`, `hooks/*.py`, `scripts/new_service.py`, `tests/test_archcheck.py`, `tests/test_hooks.py`, `tests/test_new_service.py`, `Parity/` 를 지운다. `README.md`, `Docs/harness/index.md`, `Docs/harness/install.md`, `Docs/methodology/05-ai-harness.md` 의 설치 조건과 명령을 고친다. `test.yml` 에서 Node 준비 단계를 뺀다(`sync_book` 테스트 때문에 Python 은 남는다).
-- 완료 조건.
-  - 2단계의 비교가 삭제 직전 커밋에서 통과했다.
-  - `grep -rn "archcheck.py\|new_service.py" .` 가 `Book/`, `Docs/` 의 과거 서술과 이 문서 밖에서 0건이다.
-  - `tests/test_sync_book.py` 가 `archcheck.py` 를 예시 파일로 쓰는 세 곳을 다른 파일로 바꾼 뒤 통과한다.
-  - 설치 문서의 준비물에 Python 이 없다. Node 와 `typescript` 패키지는 TypeScript, JavaScript 서비스의 준비물로 남는다.
+- 지운 것. `archcheck/`, `hooks/*.py`, `scripts/new_service.py`, `scripts/docs.py`, `scripts/merge_gate.py`, 두 판을 견주던 `Parity/` 의 도구와 예외 목록, 그 판만 보던 테스트. 이 문서의 다른 절과 부록이 말하는 Python 판은 태그 `src-v0.3.0` 에 있다.
+- 지우기 직전 커밋(e7b150c)에서 2단계의 비교가 통과했다. 옛 테스트의 `hooks`, `docs`, `update_notice`, `new_service` 를 실행 파일에 대고 돌려, Python 판의 속을 바꿔 치우는 것 말고는 통과하는 것도 확인했다.
+- 비교 도구에만 있던 사례(보호 파일과 설정을 다루는 셸 명령, PR 병합 명령, 리뷰 판정, TypeScript 7)는 Rust 테스트로 옮겼다. `tests/test_docs.py` 는 실행 파일을 부르게 바꿔 남겼다.
+- 계획과 달리 `Parity/compare.py` 와 `gen_ntpath_cases.py` 는 남긴다. 기준이 Python 판이 아니라 CPython 이라, 파서를 올릴 때 읽기가 달라지는 것을 잡는 일은 그대로 필요하다.
+- 레포를 고치는 사람에게는 Python 3.15 가 여전히 필요하다. 플러그인을 쓰는 사람에게는 필요 없다.
 
 ### 5단계. v0.3.0
 
@@ -1328,7 +1323,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 
 ```sh
 # 자기 검사와 테스트
-python3 archcheck/archcheck.py
+sh scripts/dev_bin.sh
 cargo run -q -p bcode -- check
 python3 -m unittest discover -s tests
 cargo test --workspace
@@ -1343,17 +1338,8 @@ python3 Parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-file
 python3 Parity/compare.py --py-corpus "$STD" --skip-dir site-packages --min-files 1900 --python 3.9 --python 3.11 --python 3.13 --expect Parity/stdlib_expected.toml
 python3 Parity/compare.py --py-corpus 없는폴더          # 종료 코드 2
 
-# 두 판의 check 출력을 fixture 마다 통째로 비교(3층의 맛보기. 2단계의 diff_cli.py 가 대신한다)
-for fx in tests/fixtures/*/; do (cd "$fx" && python3 ../../../archcheck/archcheck.py 2>&1 | cmp -s - <(../../../target/debug/bcode check 2>&1) && echo "같다 $fx" || echo "다르다 $fx"); done
-
 # Python 표준 라이브러리 표가 이 Python 의 것과 같은가
 python3 scripts/gen_python_stdlib.py --check
-
-# 3층. 종료 코드 0 은 예외 밖의 차이와 쓰이지 않은 예외가 없다는 뜻이다. 미승인 예외는 --unapproved 가 따로 센다(있으면 1)
-cargo build -p bcode
-python3 Parity/diff_cli.py --min-scenarios 240
-python3 Parity/diff_cli.py --unapproved
-python3 Parity/fuzz_guard.py                         # Python guard 가 막는 Bash 명령을 Rust guard 도 막는가
 ```
 
 깊은 입력(괄호 200,000겹, 사슬 백만 겹)은 `crates/app/tests/check.rs` 와 outbound 의 단위 테스트가 만들어 돌린다. 스택과 한도를 바꿔 가며 재던 시제품의 `--stack-mb`, `--max-depth` 는 없어졌다. 값이 코드에 고정됐다(스택 1 GiB, 한도 200 과 1,000).

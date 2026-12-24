@@ -373,7 +373,7 @@ mod links {
     }
 
     /// Python 판의 표기는 언제나 후보에 있다(설계 부록 AB). 리뷰가 짚은 입력마다 본다.
-    /// 기대값은 CPython 3.15.0 에서 `archcheck.file_ends` 가 같은 나무에 낸 값이다. `Parity/diff_cli.py` 의 `pinned-*` 시나리오가 두 판을 돌려 같은 것을 본다.
+    /// 기대값은 0.2 까지의 Python 판이 CPython 3.15.0 에서 같은 나무에 낸 값이다.
     fn python_spellings(end: &[Spelling]) -> Vec<&Path> {
         end.iter().filter(|at| at.is_pythons()).map(Spelling::as_path).collect()
     }
