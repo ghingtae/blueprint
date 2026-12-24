@@ -32,7 +32,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -66,7 +66,7 @@ update-inbound = { path = "crates/update/adapter/inbound" }
 update-outbound = { path = "crates/update/adapter/outbound" }
 update-infrastructure = { path = "crates/update/infrastructure" }
 
-# 외부 crate. 파서는 내부 API 라 `=` 로 고정한다. 올릴 때마다 Parity/compare.py 를 돌린다.
+# 외부 crate. 파서는 내부 API 라 `=` 로 고정한다. 올리면 푸시 전 검사의 Parity/compare.py 가 CPython 과 다르게 읽는 파일을 찾는다.
 toml = "1.2"
 regex = "1.13"
 thiserror = "2"

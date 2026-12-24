@@ -179,7 +179,21 @@ fn shell_words_that_name_a_protected_file_block_the_command() {
         shell(Dialect::Posix, "echo x > .claude/settings.json")
     );
     assert_eq!(vec![".env", ".env"], shell(Dialect::Posix, "cat .env; rm .env"));
-    for ordinary in ["ls -la", "python3 -m pytest", "git status", "cat env.example"] {
+    assert_eq!(vec![".env", "./.env"], shell(Dialect::Posix, "cat .env; rm ./.env"));
+    for secret in [
+        "cat 'x .env",
+        "docker run --env-file=.env app",
+        "git commit -m \"fix .env loading\"",
+    ] {
+        assert_eq!(1, shell(Dialect::Posix, secret).len(), "{secret}");
+    }
+    for ordinary in [
+        "ls -la",
+        "python3 -m pytest",
+        "git status",
+        "cat env.example",
+        "git commit -m \"fix: env loading, see a#b\"",
+    ] {
         assert!(shell(Dialect::Posix, ordinary).is_empty(), "{ordinary}");
     }
 }
@@ -468,6 +482,7 @@ fn common_shell_writes_to_a_locked_file_are_recognised() {
         "case x in x) rm archcheck.toml;; esac",
         "f() { rm archcheck.toml; }; f",
         "npx prettier --write archcheck.toml",
+        "git commit -F - <<'E'\nrm package.json\nE\nrm archcheck.toml",
         "uv run python -c \"open('archcheck.toml', 'w')\"",
         "cat <<EOF > archcheck.toml\nx\nEOF",
         "git commit -F - <<'E'\nx\nE\nrm archcheck.toml",
@@ -503,6 +518,12 @@ fn common_shell_writes_to_a_locked_file_are_recognised() {
     ] {
         assert!(asked(command).is_empty(), "{command}");
     }
+    assert_eq!(
+        ["archcheck.toml", "package.json"],
+        asked("rm archcheck.toml package.json").as_slice()
+    );
+    assert_eq!([".githooks/commands.sh"], asked("echo x > .githooks/commands.sh").as_slice());
+    assert_eq!([".githooks"], asked("rm -rf .githooks").as_slice());
     assert_eq!([".github/"], asked("rm -rf .github/").as_slice());
     assert_eq!([".github/workflows"], asked("rm -rf .github/workflows").as_slice());
     assert_eq!(["ARCHCHECK.TOML"], asked("echo x > ARCHCHECK.TOML").as_slice());

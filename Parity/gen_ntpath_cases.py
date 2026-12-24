@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CPython 의 ntpath 를 돌린 기록을 만든다. Rust 판이 옮긴 ntpath(crates/core/platform/src/python/nt.rs)를 이 기록과 맞춘다.
+"""CPython 의 ntpath 를 돌린 기록을 만든다. bcode 가 옮긴 ntpath(crates/core/platform/src/python/nt.rs)를 이 기록과 맞춘다.
 
     python3 Parity/gen_ntpath_cases.py           기록을 다시 쓴다
     python3 Parity/gen_ntpath_cases.py --check   지금의 CPython 이 내는 기록이 적힌 기록과 같은지 본다
@@ -7,7 +7,7 @@
 글자 위의 함수(splitroot, isabs, join, split, normcase, normpath)는 어느 운영체제에서든 그대로 부른다.
 realpath 는 Windows 밖에서 abspath 로 대체돼 있어, ntpath.py 에서 그 정의를 꺼내 가짜 운영체제 위에서 돌린다.
 가짜 운영체제는 nt._getfinalpathname 과 nt.readlink 두 가지만 답하고, 물은 것과 답한 것을 모두 적는다.
-Rust 판의 테스트는 같은 물음에 같은 답을 주고 결과가 같은지 본다. 그래서 가짜가 Windows 와 얼마나 닮았는지는 결과를 바꾸지 않는다.
+Rust 테스트는 같은 물음에 같은 답을 주고 결과가 같은지 본다. 그래서 가짜가 Windows 와 얼마나 닮았는지는 결과를 바꾸지 않는다.
 맞추는 것은 "같은 답을 받았을 때 같은 경로를 내는가"다.
 
 기록은 이 스크립트를 돌린 CPython 의 것이다. ntpath 가 바뀐 판에서는 --check 가 어긋난다. 그때는 nt.rs 를 다시 맞대어 읽는다.

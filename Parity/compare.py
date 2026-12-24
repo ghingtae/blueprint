@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rust 판의 Python 구문 읽기(structure-outbound, ruff)가 Python 판(archcheck.py, ast)과 같은 import 를 읽는지 비교한다.
+"""bcode 의 Python 구문 읽기(structure-outbound, ruff)가 CPython(ast)과 같은 import 를 읽는지 비교한다.
 
     cargo build --release -p structure-outbound --example probe     먼저 비교용 실행 파일을 만든다
     compare.py                         tests/fixtures 의 Python 파일을 비교한다
@@ -9,13 +9,12 @@
     compare.py --min-files N           구문을 해석해 비교한 파일이 묶음마다 N개보다 적으면 실패한다(기본 1)
     compare.py --expect FILE           묶음마다 다르게 판정된 파일과 그 판정이 FILE 에 적힌 표와 같아야 한다
     compare.py --print-expected        이번 실행의 판정을 FILE 에 붙일 수 있는 꼴로 찍는다
-    compare.py --not-looser            Rust 판이 Python 판보다 덜 막는 파일이 없으면 통과다(Rust 판만 오류, 둘 다 오류인데 줄이 다른 것은 통과)
+    compare.py --not-looser            bcode 가 CPython 보다 덜 막는 파일이 없으면 통과다(bcode 만 오류, 둘 다 오류인데 줄이 다른 것은 통과)
     compare.py --skip-dir NAME         말뭉치에서 그 이름의 폴더를 건너뛴다(여러 번 줄 수 있다. 표준 라이브러리 폴더 안의 site-packages)
 
-기준은 Python 판이다. archcheck.parse_python 이 쓰는 ast 순회를 그대로 쓴다.
+기준은 이 스크립트를 돌리는 CPython 의 ast 다.
 비교하는 것은 구조 검사가 쓰는 값이다. import 한 줄은 (줄, 상대 단계, 점으로 이은 이름)이다.
-TypeScript 는 여기서 비교하지 않는다. 두 판이 같은 스크립트(ts_reader.js)로 같은 컴파일러를 돌리므로 구문 읽기가 갈릴 수 없다.
-Rust 판이 그 결과를 옮기는 일은 Parity/diff_cli.py 가 CLI 출력으로 비교한다.
+TypeScript 는 여기서 비교하지 않는다. TypeScript 컴파일러가 직접 읽는다.
 종료 코드: 0 모두 같음(또는 --expect 의 표와 같음), 1 다른 파일이 있음, 2 비교하지 못함(말뭉치가 없거나 비었거나 폴더를 읽지 못함).
 양쪽이 모두 읽지 못한 파일(UTF-8 이 아닌 파일 등)은 '같다'에 넣지 않고 따로 센다. 구문 해석을 비교한 것이 아니기 때문이다.
 
@@ -112,14 +111,14 @@ def rust(binary: Path, jobs: list) -> dict[str, dict]:
 
 def verdict(want: dict, got: dict) -> str:
     if "crash" in want:
-        return "Python 판이 예외로 죽는다"
+        return "CPython 이 예외로 죽는다"
     if "unreadable" in want or "unreadable" in got:
         return BOTH_UNREADABLE if ("unreadable" in want) == ("unreadable" in got) else "읽기 여부가 다르다"
     if want["error"] is None and got["error"] is None:
         return SAME if want["imports"] == got["imports"] else "import 목록이 다르다"
     if want["error"] is not None and got["error"] is not None:
         return "같다" if want["error"] == got["error"] else "둘 다 오류, 줄 번호가 다르다"
-    return "Python 판만 오류" if got["error"] is None else "Rust 판만 오류"
+    return "CPython 만 오류" if got["error"] is None else "bcode 만 오류"
 
 
 def against_expected(verdicts: dict[str, str], table: dict) -> list[str]:
@@ -137,11 +136,11 @@ def against_expected(verdicts: dict[str, str], table: dict) -> list[str]:
     return problems
 
 
-NOT_LOOSER = (SAME, BOTH_UNREADABLE, "둘 다 오류, 줄 번호가 다르다", "Rust 판만 오류")
+NOT_LOOSER = (SAME, BOTH_UNREADABLE, "둘 다 오류, 줄 번호가 다르다", "bcode 만 오류")
 
 
 def looser(verdicts: dict[str, str]) -> list[str]:
-    """Rust 판이 Python 판보다 덜 막거나 다르게 읽은 파일. 두 판이 모두 거절하거나 Rust 판만 거절한 파일은 덜 막은 것이 아니다."""
+    """bcode 가 CPython 보다 덜 막거나 다르게 읽은 파일. 둘이 모두 거절하거나 bcode 만 거절한 파일은 덜 막은 것이 아니다."""
     return sorted(rel for rel, v in verdicts.items() if v not in NOT_LOOSER)
 
 
@@ -198,7 +197,7 @@ def report(title: str, key: str, want: dict[str, dict], got: dict[str, dict], ba
         return not problems
     if not_looser:
         for rel in looser(by_rel):
-            print(f"  실패: {rel}: Rust 판이 덜 막는다({by_rel[rel]})")
+            print(f"  실패: {rel}: bcode 가 덜 막는다({by_rel[rel]})")
         return not looser(by_rel)
     return counts.keys() <= {SAME, BOTH_UNREADABLE}
 

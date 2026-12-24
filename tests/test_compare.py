@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "Parity"))
 import compare  # noqa: E402
 
 SAME, SKIPPED = compare.SAME, compare.BOTH_UNREADABLE
-TABLE = {"min_same": 2, "different": {"test/bad.py": "Python 판만 오류", "test/old.py": "Rust 판만 오류"}}
+TABLE = {"min_same": 2, "different": {"test/bad.py": "CPython 만 오류", "test/old.py": "bcode 만 오류"}}
 
 
 class Expected(unittest.TestCase):
@@ -21,16 +21,16 @@ class Expected(unittest.TestCase):
         return compare.against_expected(verdicts, table)
 
     def test_the_listed_differences_and_any_number_of_same_files_pass(self):
-        base = {"a.py": SAME, "b.py": SAME, "test/bad.py": "Python 판만 오류", "test/old.py": "Rust 판만 오류"}
+        base = {"a.py": SAME, "b.py": SAME, "test/bad.py": "CPython 만 오류", "test/old.py": "bcode 만 오류"}
         self.assertEqual([], self.problems(base))
         more = base | {f"site/x{n}.py": SAME for n in range(440)} | {"enc.py": SKIPPED}
         self.assertEqual([], self.problems(more), "CI 의 말뭉치는 파일이 더 많다. 같다고 읽힌 파일 수는 표에 없다")
 
     def test_a_listed_file_that_this_corpus_does_not_have_is_not_a_failure(self):
-        self.assertEqual([], self.problems({"a.py": SAME, "b.py": SAME, "test/bad.py": "Python 판만 오류"}))
+        self.assertEqual([], self.problems({"a.py": SAME, "b.py": SAME, "test/bad.py": "CPython 만 오류"}))
 
     def test_a_difference_that_is_not_listed_fails(self):
-        found = self.problems({"a.py": SAME, "b.py": SAME, "new.py": "Rust 판만 오류"})
+        found = self.problems({"a.py": SAME, "b.py": SAME, "new.py": "bcode 만 오류"})
         self.assertEqual(1, len(found))
         self.assertIn("new.py", found[0])
 
@@ -41,17 +41,17 @@ class Expected(unittest.TestCase):
             self.assertIn("test/bad.py", found[0])
 
     def test_too_few_same_files_fail(self):
-        found = self.problems({"a.py": SAME, "test/bad.py": "Python 판만 오류"})
+        found = self.problems({"a.py": SAME, "test/bad.py": "CPython 만 오류"})
         self.assertEqual(1, len(found))
         self.assertIn("2", found[0])
 
 
 class NotLooser(unittest.TestCase):
     def test_only_a_file_the_rust_side_reads_more_leniently_or_differently_fails(self):
-        """23차 6번, 7번. 해석기의 시험 자료에서 Python 판만 거절한 파일이 Rust 판의 놓침이었다."""
-        strict = {"a.py": SAME, "enc.py": SKIPPED, "old.py": "Rust 판만 오류", "bad.py": "둘 다 오류, 줄 번호가 다르다"}
+        """23차 6번, 7번. 해석기의 시험 자료에서 CPython 만 거절한 파일이 bcode 의 놓침이었다."""
+        strict = {"a.py": SAME, "enc.py": SKIPPED, "old.py": "bcode 만 오류", "bad.py": "둘 다 오류, 줄 번호가 다르다"}
         self.assertEqual([], compare.looser(strict))
-        loose = strict | {"try.py": "Python 판만 오류", "imp.py": "import 목록이 다르다", "x.py": "읽기 여부가 다르다", "c.py": "Python 판이 예외로 죽는다"}
+        loose = strict | {"try.py": "CPython 만 오류", "imp.py": "import 목록이 다르다", "x.py": "읽기 여부가 다르다", "c.py": "CPython 이 예외로 죽는다"}
         self.assertEqual(["c.py", "imp.py", "try.py", "x.py"], compare.looser(loose))
 
 

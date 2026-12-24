@@ -1,5 +1,7 @@
 # Python 테스트와 Rust 테스트의 대응표
 
+> 지우기 전의 기록이다. 여기 적힌 Python 테스트와 `Parity/diff_cli.py` 는 2026-12-24 에 지웠다. 태그 `src-v0.3.0` 에 있다.
+
 작성일 2026-12-21. `Design/bcode-rust.md` 11절 1단계의 완료 조건("`tests/test_hooks.py` 와 `tests/test_new_service.py` 의 시나리오마다 대응하는 Rust 테스트가 있고 통과한다")을 확인하는 표다.
 
 Rust 테스트는 실행 파일을 띄워 종료 코드와 출력을 본다. 훅은 `crates/app/tests/hooks.rs`(`merge-gate` 는 `merge_gate.rs`, 새 버전 알림은 `update.rs`), `new-service` 는 `crates/app/tests/new_service.rs` 에 있다. 아래 표의 Rust 이름은 그 파일 안의 함수 이름이다. `links::` 로 시작하는 것은 심볼릭 링크를 만드는 테스트라 `cfg(unix)` 이고 Windows 에서는 돌지 않는다.

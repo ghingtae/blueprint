@@ -672,6 +672,27 @@ fn guard_asks_a_person_before_the_structure_settings_change() -> Check {
 }
 
 #[test]
+fn a_shell_outside_the_repo_is_asked_about_a_file_inside_it() -> Check {
+    let lone = tempfile::tempdir()?;
+    let command = format!("rm '{}'", fixture("clean").join("archcheck.toml").display());
+    asks(&hook("guard", &shell_event("Bash", &command, lone.path()))?)
+}
+
+/// 볼 수 없는 자리는 레포 안이 아니라고 본다. 죽거나 묻지 않는다.
+#[test]
+fn a_path_that_cannot_be_looked_at_does_not_break_the_guard() -> Check {
+    let lone = tempfile::tempdir()?;
+    for folder in ["a".repeat(300), "a/".repeat(3000), "\0".to_owned()] {
+        let output = hook("guard", &shell_event("Bash", &format!("rm {folder}/package.json"), lone.path()))?;
+        assert_eq!(
+            (Some(0), String::new(), String::new()),
+            (output.status.code(), stdout(&output), stderr(&output))
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn guard_does_not_ask_when_reading_or_outside_a_governed_repo() -> Check {
     let lone = tempfile::tempdir()?;
     for output in [

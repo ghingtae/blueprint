@@ -1,7 +1,7 @@
-//! archcheck.py 의 `file_ends` 가 내던 두 표기. Python 판은 이 표기로 보호 경로를 판정했다.
+//! 0.2 까지의 Python 판이 보호 경로를 판정하던 두 표기.
 //!
 //! Python 판의 절차를 줄마다 옮긴다. 더 나은 표기로 "고치지" 않는다. 고친 표기는 다른 후보로 따로 더한다([`crate::resolve::spellings`]).
-//! 옮긴 대상은 `archcheck.py` 의 `on_disk`, `on_disk_file`, `disk_name` 과 그것이 부르는 CPython 3.15 의
+//! 옮긴 대상은 그 판의 `on_disk`, `on_disk_file`, `disk_name` 과 그것이 부르는 CPython 3.15 의
 //! `pathlib.Path.resolve`(`posixpath.realpath`, `ntpath.realpath`), `os.path.samefile` 이다.
 //!
 //! Python 판과 다른 곳은 하나다. Python 판이 삼키던 파일시스템 오류(권한, 그 밖의 I/O)를 돌려준다. 부르는 쪽이 호출을 막는다.
@@ -78,7 +78,7 @@ fn resolve(path: &Path) -> Result<PathBuf, FsError> {
     nt::realpath(&nt::Windows, text).map(PathBuf::from)
 }
 
-/// archcheck.py 의 `disk_name`. 폴더에 그대로 적혀 있지 않은 이름은, 닮은 이름 가운데 같은 파일을 여는 첫 이름으로 바꾼다.
+/// 폴더에 그대로 적혀 있지 않은 이름은, 닮은 이름 가운데 같은 파일을 여는 첫 이름으로 바꾼다.
 /// 그런 이름이 없으면 요청한 글자 그대로다. 글자로 닮지 않은 별칭(8.3 짧은 이름)이 그래서 그대로 남는다.
 /// 견주다가 한쪽을 열지 못하면(대상 없는 링크, 순환) Python 판은 거기서 멈추고 요청한 글자를 돌려줬다.
 fn disk_name(parent: &Path, part: &OsStr) -> Result<OsString, FsError> {

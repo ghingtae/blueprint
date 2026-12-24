@@ -16,8 +16,8 @@ def make_source(d: Path) -> Path:
         shutil.copytree(HARNESS / rel, src / rel)
     for rel in ("mkdocs.yml", "docs_hooks.py", "requirements-docs.txt", "LICENSE"):
         shutil.copy(HARNESS / rel, src / rel)
-    (src / "archcheck").mkdir()
-    (src / "archcheck" / "archcheck.py").write_text("SECRET_CODE = 1\n")
+    (src / "crates").mkdir()
+    (src / "crates" / "lib.rs").write_text("SECRET_CODE = 1\n")
     return src
 
 
@@ -46,7 +46,7 @@ class SyncBookTest(unittest.TestCase):
             self.assertTrue(PUBLISHED <= got, PUBLISHED - got)
             self.assertEqual(set(), {f for f in got - PUBLISHED if not f.startswith("Docs/")})
             self.assertNotIn("old.md", got)
-            self.assertFalse(any("archcheck" in f for f in got))
+            self.assertFalse(any("crates" in f for f in got))
             docs = {p.relative_to(src).as_posix() for p in (src / "Docs").rglob("*") if p.is_file()}
             self.assertTrue(docs and docs <= got, docs - got)
             for f in docs:
@@ -71,7 +71,7 @@ class SyncBookTest(unittest.TestCase):
                 src, book = make_source(Path(d)), make_book(Path(d))
                 target = src / rel
                 shutil.rmtree(target) if target.is_dir() else target.unlink()
-                target.symlink_to(src / "archcheck" / "archcheck.py")
+                target.symlink_to(src / "crates" / "lib.rs")
                 r = self.run_sync(src, book)
                 self.assertNotEqual(0, r.returncode)
                 self.assertEqual({"old.md"}, files(book))
@@ -84,7 +84,7 @@ class SyncBookTest(unittest.TestCase):
                 with self.subTest(dst=dst):
                     r = self.run_sync(src, dst)
                     self.assertNotEqual(0, r.returncode)
-                    self.assertTrue((src / "archcheck" / "archcheck.py").is_file())
+                    self.assertTrue((src / "crates" / "lib.rs").is_file())
 
     def test_refuses_a_destination_without_git(self):
         with tempfile.TemporaryDirectory() as d:
@@ -136,7 +136,7 @@ class SyncBookEdgeTest(unittest.TestCase):
             if not other.exists():
                 self.skipTest("대소문자를 구분하는 파일시스템")
             self.assertNotEqual(0, self.run_sync(src, other).returncode)
-            self.assertTrue((src / "archcheck" / "archcheck.py").is_file())
+            self.assertTrue((src / "crates" / "lib.rs").is_file())
 
     def test_a_linked_git_folder_is_refused(self):
         with tempfile.TemporaryDirectory() as d:

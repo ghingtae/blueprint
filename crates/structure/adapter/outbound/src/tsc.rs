@@ -645,6 +645,35 @@ mod tests {
         assert_eq!(Some(&Err(unparseable("파일을 읽을 수 없다: EACCES".into()))), got.get("b.ts"));
     }
 
+    const TYPESCRIPT_7: &str = "module.exports = { version: '7.1.2', versionMajorMinor: '7.1' };\n";
+
+    /// TypeScript 7 은 파서를 내보내지 않는다. 서비스에 함께 깐 6 으로 읽는다.
+    #[test]
+    fn typescript_7_is_read_through_the_compatibility_package() {
+        let compiler = harness().join("node_modules/typescript").canonicalize().unwrap();
+        for name in ["typescript6", "@typescript/typescript6"] {
+            let service = a_package_whose_index_is(TYPESCRIPT_7);
+            let package = service.path().join("node_modules").join(name);
+            std::fs::create_dir_all(&package).unwrap();
+            std::fs::write(package.join("index.js"), format!("module.exports = require({compiler:?});\n")).unwrap();
+            let file = a_ts_file(service.path());
+            let got = read(&[service.path()], std::slice::from_ref(&file));
+            assert!(matches!(&got, Ok(read) if read.len() == 1 && read[0].is_ok()), "{name}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn typescript_7_alone_tells_what_to_install() {
+        let service = a_package_whose_index_is(TYPESCRIPT_7);
+        let file = a_ts_file(service.path());
+        let got = read(&[service.path()], std::slice::from_ref(&file));
+        let guide = "npm install -D typescript6@npm:typescript@6 을 하고 이어서 npm rebuild typescript 를 한다";
+        assert!(
+            matches!(&got, Err(ScriptToolError::Unavailable(why)) if why.contains(guide)),
+            "{got:?}"
+        );
+    }
+
     /// 패키지가 없는 자리는 건너뛰고 다음 자리에서 찾는다.
     #[test]
     fn a_place_without_the_package_is_skipped() {
