@@ -66,8 +66,12 @@ Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 �
 | React(Vite) | `vite.config.ts` | `vite build` |
 | Rust | `app` 의 `Cargo.toml`, `build.rs` | `app` 을 빌드할 때 |
 | Swift | `Package.swift` | Xcode 와 `swift build` |
-| Kotlin | `settings.gradle.kts`, `build.gradle.kts` | 코드를 컴파일할 때 |
+| Kotlin | `build.gradle.kts` | 코드를 컴파일할 때 |
 | Python | `pyproject.toml` | `pytest` 를 시작할 때 |
+
+각 빌드는 자기 언어의 소스만 검사합니다. 언어가 여럿인 레포에서는 언어마다 넣습니다. 그래서 서버를 빌드하는 곳에 웹의 폴더나 Node.js 가 없어도 됩니다. `archcheck.toml` 이 틀렸으면 어느 언어의 빌드든 실패합니다.
+
+이미 있는 레포라면 구조를 다 맞춘 뒤에 넣습니다. 위반이 하나라도 남아 있으면 그때부터 빌드되지 않습니다.
 
 Vite 는 패키지를 설치하고 `vite.config.ts` 의 `plugins` 맨 앞에 넣습니다.
 
@@ -96,7 +100,7 @@ fn main() {
 }
 ```
 
-Swift 는 `Package.swift` 에 의존을 적고, 앱이 늘 빌드하는 target 하나에 플러그인을 붙입니다. 그 target 하나만 빌드해도 레포 전체를 검사합니다. 플러그인을 붙이지 않은 target 만 따로 빌드하면 검사하지 않습니다.
+Swift 는 `Package.swift` 에 의존을 적고, 앱이 늘 쓰는 target 하나에 플러그인을 붙입니다. 하나에만 붙여도 레포의 Swift 소스를 모두 검사합니다. Xcode 는 플러그인을 붙인 target 이 빌드에 들 때만 검사하므로, 그 target 을 쓰지 않는 scheme 을 빌드하면 막지 못합니다. `swift build` 는 어느 target 을 빌드해도 검사합니다.
 
 ```swift title="Package.swift"
 dependencies: [
@@ -113,30 +117,28 @@ targets: [
 
 Xcode 는 처음 빌드할 때 이 플러그인을 믿을지 묻습니다. 사람이 확인하고 허용합니다. 터미널에서 `xcodebuild` 로 빌드하면 묻지 않고 실패하므로 `-skipPackagePluginValidation` 을 붙입니다. 이 옵션은 그 빌드가 쓰는 플러그인을 모두 확인 없이 허용합니다.
 
-Kotlin 은 Gradle 이 GitHub 에서 플러그인을 바로 받게 합니다. 최상위 `settings.gradle.kts` 와 `build.gradle.kts` 에 적으면 모든 모듈에 적용됩니다.
-
-```kotlin title="settings.gradle.kts"
-sourceControl {
-    gitRepository(uri("https://github.com/ghingtae/tool-rust-blueprint-bcode.git")) {
-        rootDir = "libraries/kotlin"
-        producesModule("io.github.ghingtae:bcode-gradle")
-    }
-}
-```
+Kotlin 은 최상위 `build.gradle.kts` 에 적습니다. 모든 모듈에 적용됩니다.
 
 ```kotlin title="build.gradle.kts"
 buildscript {
-    dependencies { classpath("io.github.ghingtae:bcode-gradle:v0.4.0") }
+    repositories {
+        ivy("https://raw.githubusercontent.com/ghingtae/tool-rust-blueprint-bcode") {
+            patternLayout { artifact("v[revision]/libraries/kotlin/[artifact].[ext]") }
+            metadataSources { artifact() }
+            content { includeGroup("io.github.ghingtae") }
+        }
+    }
 }
 
 plugins {
     // 쓰던 플러그인을 그대로 둡니다.
 }
 
-apply(plugin = "io.github.ghingtae.bcode")
+val bcode = buildscript.dependencies.create("io.github.ghingtae:bcode:0.4.0@gradle")
+apply(from = buildscript.configurations.detachedConfiguration(bcode).singleFile)
 ```
 
-`buildscript` 는 `plugins` 보다 위에 적습니다. 이미 `buildscript` 가 있으면 그 안에 `classpath` 줄만 더합니다. Gradle 을 돌리는 Java 는 17 이상이어야 합니다. 검사만 하려면 `./gradlew bcodeCheck` 를 실행합니다.
+`buildscript` 는 `plugins` 보다 위에 적습니다. 이미 있으면 그 안에 `ivy` 부분만 더합니다. 처음 빌드할 때 GitHub 에서 스크립트와 실행 파일을 하나씩 받고, 그 뒤에는 인터넷이 없어도 빌드됩니다. 검사만 하려면 `./gradlew bcodeCheck` 를 실행합니다. Gradle 9.9.4 로 확인했고, 다른 버전은 아직 확인하지 않았습니다.
 
 Python 은 빌드 단계가 없으므로 테스트가 막습니다. 설치만 하면 `pytest` 가 시작할 때 저절로 검사합니다.
 
@@ -144,7 +146,7 @@ Python 은 빌드 단계가 없으므로 테스트가 막습니다. 설치만 �
 uv add --dev "bcode @ git+https://github.com/ghingtae/tool-rust-blueprint-bcode@v0.4.0"
 ```
 
-테스트를 돌리지 않고 서버를 켜거나 배포하면 막지 못합니다. Docker 이미지를 만들 때도 막으려면, 개발용 의존성을 설치하는 빌드 단계에서 `archcheck.toml` 과 소스를 복사한 뒤 `RUN uv run bcode check` 를 실행합니다.
+테스트를 돌리지 않고 서버를 켜거나 배포하면 막지 못합니다. Docker 이미지를 만들 때도 막으려면, 개발용 의존성을 설치하는 빌드 단계에서 `archcheck.toml` 과 소스를 복사한 뒤 `RUN uv run bcode check --lang python` 을 실행합니다.
 
 `vite.config.ts` 와 `build.rs` 에서 검사를 빼는 것은 AI가 혼자 하지 못하고 사람에게 묻습니다. `Cargo.toml`, `Package.swift`, Gradle 설정, `pyproject.toml` 은 의존을 더할 때마다 고치는 파일이라 묻지 않습니다. 그래서 거기서 bcode 를 지우거나 `Cargo.toml` 에 `build = false` 를 적으면 검사가 빠집니다. PR 에서 이 파일들이 바뀌면 그 줄을 봅니다. 사람이 직접 빼는 것은 막지 않습니다.
 
@@ -155,6 +157,7 @@ uv add --dev "bcode @ git+https://github.com/ghingtae/tool-rust-blueprint-bcode@
 - `.github/workflows/arch.yml` 의 `uses:` 줄(계정과 `@태그`), `harness_repo`, `harness_ref`
 - 아래 팀원 등록 명령의 `ghingtae/tool-rust-blueprint-bcode#stable`
 - 새 레포라면 `bcode new-service` 의 `--org` 와 `--harness-ref`
+- 빌드에서 막는 라이브러리를 쓰면 위 예시의 주소와, `libraries/kotlin/bcode.gradle` 에 적힌 주소
 
 **팀원마다 한 번.** 레포에 설정을 커밋해도 팀원 컴퓨터에 플러그인이 저절로 내려받아지지는 않습니다(Claude Code 2.1.349 이후 동작). 처음 쓰는 컴퓨터에는 `blueprint` 마켓플레이스도 등록되어 있지 않습니다. 각 팀원은 레포를 받은 뒤 레포 폴더에서 한 번 실행합니다. 마켓플레이스는 레포의 `.claude/settings.json` 에 적힌 `ref` 와 같은 `stable` 로 등록합니다.
 

@@ -168,7 +168,7 @@ crate 는 28개다. 866줄짜리 검사기에 비해 많다. 초판은 이 이�
 ### 3.3 명령
 
 ```text
-bcode check [--config PATH] [FILE...]         종료 코드 0, 1, 3. 지금의 archcheck.py 와 같다
+bcode check [--config PATH] [--lang LANG] [FILE...]     종료 코드 0, 1, 2, 3. --lang 은 그 언어의 소스만 본다. libraries/ 가 쓴다
 bcode hook session-start|prompt|guard|post-edit|post-bash     stdin 으로 훅 이벤트 JSON
 bcode hook merge-gate                         stdin 으로 훅 이벤트 JSON. 물을 때만 stdout 에 JSON 을 쓴다
 bcode hook update-notice|update-refresh       새 버전 알림. 이벤트를 읽지 않는다

@@ -22,7 +22,7 @@ pub fn check() {
         .join("../../bin")
         .join(if cfg!(windows) { "bcode.exe" } else { "bcode" });
     let run = Command::new(&bcode)
-        .args(["check", "--config"])
+        .args(["check", "--lang", "rust", "--config"])
         .arg(repo.join(CONFIG))
         .current_dir(repo)
         .output()

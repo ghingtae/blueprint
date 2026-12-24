@@ -1,5 +1,8 @@
 """빌드를 막는 라이브러리를 진짜 빌드로 돌려 본다. AI 도 플러그인도 없이 구조를 어긴 코드가 빌드되지 않아야 한다."""
 
+import contextlib
+import functools
+import http.server
 import json
 import os
 import re
@@ -7,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import tomllib
 import unittest
 from pathlib import Path
@@ -23,28 +27,36 @@ plugin.buildStart.call({ error(message) { console.error(message); process.exit(1
 
 # pytest 가 플러그인을 부르는 것과 pytest.exit 만 흉내 낸다.
 PYTEST = """
-import importlib.util, sys, types
+import importlib, sys, types
 from pathlib import Path
 def stop(message, returncode):
     print(message, file=sys.stderr)
     sys.exit(returncode)
 sys.modules["pytest"] = types.SimpleNamespace(exit=stop)
-def load(name, file):
-    spec = importlib.util.spec_from_file_location(name, Path(sys.argv[1]) / file)
-    sys.modules[name] = module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-load("bcode", "libraries/python/__init__.py").BCODE = Path(sys.argv[1]) / "bin/bcode"
 config = types.SimpleNamespace(rootpath=Path(sys.argv[2]), **({"workerinput": {}} if sys.argv[3:] else {}))
-load("bcode.pytest_plugin", "libraries/python/pytest_plugin.py").pytest_sessionstart(types.SimpleNamespace(config=config))
+importlib.import_module(sys.argv[1]).pytest_sessionstart(types.SimpleNamespace(config=config))
 """
+VERSION = json.loads((HARNESS / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
+PYPROJECT = tomllib.loads((HARNESS / "pyproject.toml").read_text(encoding="utf-8"))
+
+
+def documented(title):
+    """설치 문서의 예시. 사람과 setup 스킬이 그대로 옮겨 적으므로 이 글로 빌드해 본다."""
+    guide = (HARNESS / "Docs/harness/install.md").read_text(encoding="utf-8")
+    return re.search(rf'^```\w+ title="{re.escape(title)}"\n(.*?)^```$', guide, re.S | re.M).group(1)
+
+
+class QuietFiles(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
 
 
 class BuildLibraries(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.repo = Path(tmp.name).resolve() / "내 레포"
+        self.tmp = Path(tmp.name).resolve()
+        self.repo = self.tmp / "내 레포"
 
     def write(self, name, text):
         file = self.repo / name
@@ -132,8 +144,37 @@ class BuildLibraries(unittest.TestCase):
         self.assertNotIn("Compiling", cargo().stderr, "바뀐 것이 없으면 다시 돌지 않는다")
         self.repo = repo
 
+    def test_a_build_does_not_need_the_other_languages(self):
+        """웹과 서버가 한 레포에 있어도, 서버를 빌드하는 곳에는 웹의 폴더와 node 가 없을 수 있다."""
+        web = '[[root]]\npath = "web/src"\nlang = "typescript"\n'
+        self.write("archcheck.toml", (CONFIG % "rust") + web)
+        self.service("", "src/app")
+        r = subprocess.run(["cargo", "build", "--offline"], cwd=self.repo, capture_output=True, text=True)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.write("archcheck.toml", (CONFIG % "python") + web)
+        r = self.pytest()
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.write("archcheck.toml", (CONFIG % "typescript") + web.replace("typescript", "swift"))
+        r = self.vite()
+        self.assertEqual(0, r.returncode, r.stderr)
+
+    def installed(self):
+        """pyproject.toml 이 적은 대로 패키지를 펼친다. setuptools 를 내려받지 않고도 빠진 파일과 이름을 알 수 있다."""
+        site, tool = self.tmp / "site", PYPROJECT["tool"]["setuptools"]
+        for package in tool["packages"]:
+            target = site.joinpath(*package.split("."))
+            target.mkdir(parents=True, exist_ok=True)
+            for pattern in ["*.py", *tool["package-data"].get(package, [])]:
+                for file in (HARNESS / tool["package-dir"][package]).glob(pattern):
+                    shutil.copy(file, target)
+        return site
+
+    def python(self, code, *args):
+        env = os.environ | {"PYTHONPATH": str(self.installed()), "PYTHONDONTWRITEBYTECODE": "1"}
+        return subprocess.run([sys.executable, "-c", code, *args], cwd=self.repo, env=env, capture_output=True, text=True)
+
     def pytest(self, *worker):
-        return subprocess.run([sys.executable, "-c", PYTEST, str(HARNESS), str(self.repo), *worker], capture_output=True, text=True)
+        return self.python(PYTEST, PYPROJECT["project"]["entry-points"]["pytest11"]["bcode"], str(self.repo), *worker)
 
     def test_pytest_stops_on_a_violation(self):
         self.write("archcheck.toml", CONFIG % "python")
@@ -145,25 +186,45 @@ class BuildLibraries(unittest.TestCase):
         self.assertEqual(1, r.returncode)
         self.assertIn("[A08]", r.stderr)
         self.assertEqual(0, self.pytest("xdist 의 일꾼").returncode, "검사는 일꾼을 띄운 쪽이 한 번만 한다")
+        module, function = PYPROJECT["project"]["scripts"]["bcode"].split(":")
+        r = self.python(f"import sys, {module}; sys.exit({module}.{function}())", "check")
+        self.assertEqual(1, r.returncode)
+        self.assertIn("[A08]", r.stderr)
 
     def test_pytest_stops_when_nothing_can_be_checked(self):
         self.repo.mkdir()
-        self.assertEqual(1, self.pytest().returncode)
+        self.assertEqual(1, self.pytest().returncode, "설정 파일이 없다")
+        self.write("archcheck.toml", CONFIG % "python")
+        self.write("src/ordering/domain/order.py", "")
+        gone = PYTEST.replace("import importlib,", "import bcode; bcode.BCODE = bcode.BCODE.with_name('gone')\nimport importlib,")
+        r = self.python(gone, PYPROJECT["project"]["entry-points"]["pytest11"]["bcode"], str(self.repo))
+        self.assertEqual(1, r.returncode, "실행 파일이 없다")
+        self.assertIn("구조를 검사하지 못했습니다", r.stderr)
+
+    def released(self, *names):
+        """배포 태그와 같은 모양의 폴더."""
+        release = self.tmp / "tool-rust-blueprint-bcode"
+        for name in ("bin", *names):
+            target = release / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            (shutil.copytree if (HARNESS / name).is_dir() else shutil.copy)(HARNESS / name, target)
+        return release
 
     @unittest.skipUnless(shutil.which("swift"), "swift 가 없다")
     def test_a_swift_build_stops_until_the_violation_is_gone(self):
-        """패키지가 레포의 하위 폴더에 있고, 고친 파일이 플러그인을 붙인 target 밖에 있다."""
-        self.write("archcheck.toml", (CONFIG % "swift").replace('"src"', '"ios/Sources"'))
-        self.write("ios/Package.swift", f"""// swift-tools-version: 6.0
-import PackageDescription
-let package = Package(
-    name: "Shop",
-    dependencies: [.package(path: {json.dumps(str(HARNESS), ensure_ascii=False)})],
-    targets: [.target(name: "OrderingDomain", path: "Sources/ordering/domain", plugins: [.plugin(name: "Bcode", package: {json.dumps(HARNESS.name, ensure_ascii=False)})])]
-)
-""")
+        """패키지가 레포의 하위 폴더에 있고, 웹이 함께 있고, 고친 파일이 플러그인을 붙인 target 밖에 있다."""
+        release = self.released("Package.swift", "libraries/swift")
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        for command in (["init", "-q"], ["add", "--force", "."], ["commit", "-q", "-m", "배포"], ["tag", f"v{VERSION}"]):
+            subprocess.run([*git, *command], cwd=release, check=True)
+        example = documented("Package.swift").replace("https://github.com/ghingtae/tool-rust-blueprint-bcode", release.as_uri())
+        self.assertIn(release.as_uri(), example)
+        self.write("ios/Package.swift", f'// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: "Shop",\n{example.rstrip().rstrip(",")})\n')
+        self.write("archcheck.toml", (CONFIG % "swift").replace('"src"', '"ios/Sources"') + '[[root]]\npath = "web"\nlang = "typescript"\n')
+        self.write("web/ordering/domain/order.ts", "export const a = 1;\n")
         self.write("ios/Sources/ordering/domain/Order.swift", "public struct Order {}\n")
-        swift = lambda: subprocess.run(["swift", "build"], cwd=self.repo / "ios", capture_output=True, text=True)
+        build = ["swift", "build", "--cache-path", str(self.tmp / "cache")]
+        swift = lambda: subprocess.run(build, cwd=self.repo / "ios", capture_output=True, text=True)
         r = swift()
         self.assertEqual(0, r.returncode, r.stdout + r.stderr)
         self.write("ios/Sources/ordering/service/a.swift", "")
@@ -177,35 +238,70 @@ let package = Package(
         self.assertNotEqual(0, r.returncode)
         self.assertIn("archcheck.toml 이 없습니다", r.stdout + r.stderr)
 
+    @contextlib.contextmanager
+    def served(self, folder):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietFiles, directory=folder))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            server.server_close()
+
     @unittest.skipUnless(shutil.which("gradle"), "gradle 이 없다")
     def test_a_gradle_build_stops_until_the_violation_is_gone(self):
-        """플러그인은 최상위에 한 번만 적고, 어느 모듈을 컴파일해도 막는다."""
-        self.write("archcheck.toml", (CONFIG % "kotlin").replace('"src"', '"app/src/main/java"'))
-        self.write("settings.gradle.kts", f'includeBuild({json.dumps(str(HARNESS / "libraries/kotlin"), ensure_ascii=False)})\ninclude("app")\n')
-        self.write("build.gradle.kts", 'buildscript { dependencies { classpath("io.github.ghingtae:bcode-gradle") } }\napply(plugin = "io.github.ghingtae.bcode")\n')
+        """한 번 받은 뒤에는 GitHub 에 닿지 않아도 된다. 어느 모듈을 컴파일해도 막고, 모듈마다 불러도 된다."""
+        release = self.released("libraries/kotlin")
+        release = release.rename(self.tmp / f"v{VERSION}")
+        source = "https://raw.githubusercontent.com/ghingtae/tool-rust-blueprint-bcode"
+        self.write("archcheck.toml", (CONFIG % "kotlin").replace('"src"', '"app/src/main/java"') + '[[root]]\npath = "web/src"\nlang = "typescript"\n')
+        # 새 Android 프로젝트의 기본 설정이다. 모듈에 저장소를 더하는 플러그인을 거절한다.
+        strict = "dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS) }\n"
+        self.write("settings.gradle.kts", strict + 'include("app", "kotlin")\n')
         self.write("app/build.gradle.kts", "plugins { java }\n")
+        self.write("kotlin/build.gradle.kts", "plugins { java }\n")
         self.write("app/src/main/java/ordering/domain/Order.java", "package ordering.domain; class Order {}\n")
-        gradle = lambda *task: subprocess.run(["gradle", "--console=plain", *task], cwd=self.repo, capture_output=True, text=True)
-        r = gradle("assemble")
-        self.assertEqual(0, r.returncode, r.stderr)
+        env = os.environ | {"GRADLE_USER_HOME": str(self.tmp / "gradle")}
+        gradle = lambda *task: subprocess.run(["gradle", "--no-daemon", "--console=plain", *task], cwd=self.repo, env=env, capture_output=True, text=True)
+        with self.served(self.tmp) as address:
+            script, example = release / "libraries/kotlin/bcode.gradle", documented("build.gradle.kts")
+            self.assertIn(f"url = '{source}'", script.read_text(encoding="utf-8"))
+            self.assertIn(f'ivy("{source}") {{', example)
+            script.write_text(script.read_text(encoding="utf-8").replace(f"'{source}'", f"'{address}'; allowInsecureProtocol = true"), encoding="utf-8")
+            example = example.replace(f'ivy("{source}") {{', f'ivy("{address}") {{ isAllowInsecureProtocol = true')
+            self.write("build.gradle.kts", example)
+            r = gradle("assemble")
+            self.assertEqual(0, r.returncode, r.stderr)
         self.write("app/src/main/java/ordering/service/a.kt", "package ordering.service\n")
-        r = gradle(":app:compileJava")
+        r = gradle(":kotlin:compileJava")
         self.assertNotEqual(0, r.returncode)
         self.assertIn("[A01]", r.stdout + r.stderr)
-        self.assertEqual(0, gradle("clean").returncode, "컴파일하지 않는 작업은 막지 않는다")
+        r = gradle("clean")
+        self.assertEqual(0, r.returncode, r.stderr)
         shutil.rmtree(self.repo / "app/src/main/java/ordering/service")
-        self.assertEqual(0, gradle("assemble").returncode)
+        again = "val again = buildscript.configurations.detachedConfiguration(bcode).singleFile\nsubprojects { apply(from = again) }\n"
+        self.write("build.gradle.kts", example + again)
+        r = gradle("assemble")
+        self.assertEqual(0, r.returncode, r.stderr)
+
+    def test_the_gradle_script_asks_for_files_that_a_release_has(self):
+        """다른 운영체제의 이름은 여기서 받아 볼 수 없다. 배포가 확인하는 목록과 견준다."""
+        script = (HARNESS / "libraries/kotlin/bcode.gradle").read_text(encoding="utf-8")
+        listed = (HARNESS / "scripts/verify_release.sh").read_text(encoding="utf-8")
+        released = re.findall(r"^100\d{3} bin/(bcode-\S+)$", listed, re.M)
+        self.assertEqual(6, len(released))
+        self.assertEqual(sorted(released), sorted(re.findall(r"'(bcode-[A-Z][\w.-]+)'", script)))
 
     def test_every_place_that_names_the_version_names_the_same_one(self):
         toml = lambda name: tomllib.loads((HARNESS / name).read_text(encoding="utf-8"))
-        version = json.loads((HARNESS / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
-        self.assertEqual(version, toml("Cargo.toml")["workspace"]["package"]["version"])
-        self.assertEqual(version, toml("libraries/rust/Cargo.toml")["package"]["version"])
-        self.assertEqual(version, toml("pyproject.toml")["project"]["version"])
-        self.assertEqual(version, json.loads((HARNESS / "package.json").read_text(encoding="utf-8"))["version"])
+        self.assertEqual(VERSION, toml("Cargo.toml")["workspace"]["package"]["version"])
+        self.assertEqual(VERSION, toml("libraries/rust/Cargo.toml")["package"]["version"])
+        self.assertEqual(VERSION, PYPROJECT["project"]["version"])
+        self.assertEqual(VERSION, json.loads((HARNESS / "package.json").read_text(encoding="utf-8"))["version"])
+        self.assertIn(f"def version = '{VERSION}'\n", (HARNESS / "libraries/kotlin/bcode.gradle").read_text(encoding="utf-8"))
         for name in ("templates/arch.yml", "Docs/harness/install.md", "Docs/methodology/01-clean-architecture.md"):
-            named = re.findall(r"(?:bcode(?:/[\w./-]+)?[@#]v|harness_ref: v|tag = \"v|exact: \"|bcode-gradle:v)(\d+\.\d+\.\d+)", (HARNESS / name).read_text(encoding="utf-8"))
-            self.assertEqual({version}, set(named), name)
+            named = re.findall(r"(?:bcode(?:/[\w./-]+)?[@#]v|harness_ref: v|tag = \"v|exact: \"|ghingtae:bcode:)(\d+\.\d+\.\d+)", (HARNESS / name).read_text(encoding="utf-8"))
+            self.assertEqual({VERSION}, set(named), name)
             self.assertEqual({"Docs/harness/install.md": 5}.get(name, 2), len(named), name)
 
 

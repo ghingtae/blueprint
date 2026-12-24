@@ -10,7 +10,7 @@ def pytest_sessionstart(session):
     if hasattr(session.config, "workerinput"):
         return
     try:
-        run = subprocess.run([str(BCODE), "check"], cwd=session.config.rootpath, capture_output=True, encoding="utf-8")
+        run = subprocess.run([str(BCODE), "check", "--lang", "python"], cwd=session.config.rootpath, capture_output=True, encoding="utf-8")
     except OSError as error:
         pytest.exit(f"구조를 검사하지 못했습니다. {error}", returncode=1)
     if run.returncode != 0:

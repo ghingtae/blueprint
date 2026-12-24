@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 
 use core_platform::{DiskDir, DiskFile, FsError, LinkEnd, Presence, RawPath, ReadError, read_text};
-use core_types::{ReportPath, RuleId, Segments, Violation};
+use core_types::{Lang, ReportPath, RuleId, Segments, Violation};
 use structure_domain::{
     ConfigError, Import, Place, RootLang, Scope, SourceFacts, SourceFile, SourceKind, Unparseable, classify, code_behind, judge,
     kotlin_prefix, locate_file, locate_target, resolve, rust_crate_dir, skipped,
@@ -46,6 +46,8 @@ pub struct CheckRequest {
     pub config: Option<RawPath>,
     /// 비어 있으면 레포 전체를 검사한다.
     pub files: Vec<RawPath>,
+    /// 이 언어의 소스만 검사한다. 빌드 라이브러리가 자기 언어를 적는다. 다른 언어의 폴더나 도구(node)가 없는 곳에서도 빌드돼야 한다.
+    pub lang: Option<Lang>,
 }
 
 /// 포트를 꽂은 구조 검사.
@@ -79,7 +81,7 @@ impl Checker<'_> {
                 start.find_config_upward()?.ok_or(CheckError::NoConfig)?
             }
         };
-        let workspace = load(self.config, &config_file).map_err(CheckError::Config)?;
+        let workspace = load(self.config, &config_file, request.lang).map_err(CheckError::Config)?;
         Ok(if request.files.is_empty() {
             self.check_repo(&workspace)
         } else {

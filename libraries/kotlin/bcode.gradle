@@ -1,0 +1,35 @@
+// 구조를 어기면 컴파일하지 않는다. 서비스의 최상위 build.gradle.kts 가 받아서 부른다(Docs/harness/install.md 의 "빌드에서도 막기").
+// 검사는 같은 태그의 실행 파일이 한다. 버전이 정해진 파일은 Gradle 이 한 번만 받아 캐시에 두므로, 그 뒤에는 GitHub 에 닿지 않아도 빌드된다.
+def version = '0.4.0'
+
+// 모듈마다 불러도 검사는 한 번이다.
+if (rootProject.tasks.names.contains('bcodeCheck')) return
+
+def os = System.getProperty('os.name')
+def arm = System.getProperty('os.arch') == 'aarch64'
+def name = os.startsWith('Mac') ? (arm ? 'bcode-Darwin-arm64' : 'bcode-Darwin-x86_64')
+        : os.startsWith('Windows') ? (arm ? 'bcode-Windows-arm64.exe' : 'bcode-Windows-x64.exe')
+        : (arm ? 'bcode-Linux-aarch64' : 'bcode-Linux-x86_64')
+
+// 서비스의 저장소 설정과 섞이지 않게 이 스크립트의 저장소로 받는다.
+buildscript.repositories.ivy {
+    url = 'https://raw.githubusercontent.com/ghingtae/tool-rust-blueprint-bcode'
+    patternLayout { artifact 'v[revision]/bin/[artifact]' }
+    metadataSources { artifact() }
+}
+def bcode = buildscript.configurations.detachedConfiguration(
+        buildscript.dependencies.create("io.github.ghingtae:$name:$version@exe"))
+
+def check = rootProject.tasks.register('bcodeCheck', Exec) {
+    description = '구조를 검사한다'
+    group = 'verification'
+    workingDir = rootProject.projectDir
+    def file = bcode.singleFile
+    file.setExecutable(true)
+    commandLine file.path, 'check', '--lang', 'kotlin'
+}
+
+// compileKotlin, compileDebugKotlin, compileJava 처럼 컴파일하는 작업만 막는다. clean 과 IDE 의 동기화는 위반이 있어도 된다.
+rootProject.allprojects {
+    tasks.matching { it.name.startsWith('compile') }.configureEach { dependsOn check }
+}

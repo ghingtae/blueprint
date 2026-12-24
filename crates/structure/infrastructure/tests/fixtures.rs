@@ -26,6 +26,7 @@ fn check(dir: &Path) -> Result<Result<Report, CheckError>, String> {
         cwd: RawPath::new(dir),
         config: None,
         files: Vec::new(),
+        lang: None,
     };
     Ok(structure.checker().check(&request))
 }

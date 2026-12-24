@@ -11,7 +11,7 @@ struct Bcode: BuildToolPlugin {
         return [.prebuildCommand(
             displayName: "구조 검사",
             executable: bcode,
-            arguments: ["check", "--config", try config(above: context.package.directoryURL).path],
+            arguments: ["check", "--lang", "swift", "--config", try config(above: context.package.directoryURL).path],
             outputFilesDirectory: context.pluginWorkDirectoryURL)]
     }
 
