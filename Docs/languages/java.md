@@ -39,7 +39,7 @@ src/main/java/com/team/shop/
 ```
 
 - **`controller/`, `service/`, `repository/` 폴더를 만들지 않습니다.** 컨트롤러는 그 업무의 adapter/inbound에, 서비스는 application에, DB 코드는 adapter/outbound에 둡니다. 저장소의 약속은 domain에 둡니다.
-- **시작 클래스는 `app/`으로 옮깁니다.** Spring Initializr는 `ShopApplication.java`를 `shop/` 바로 아래에 만듭니다. 그대로 두면 [A01](../harness/rules.md#a01) 위반입니다. 함께 만들어진 테스트 `ShopApplicationTests.java`도 `src/test/java/com/team/shop/app/`으로 옮깁니다. `@SpringBootTest`, `@WebMvcTest`, `@DataJpaTest`를 붙인 테스트도 여기에 둡니다. 이런 테스트는 자기 패키지와 그 위에서만 시작 클래스를 찾습니다.
+- **시작 클래스는 `app/`으로 옮깁니다.** Spring Initializr는 `ShopApplication.java`를 `shop/` 바로 아래에 만듭니다. 그대로 두면 [A01](../harness/rules.md#a01) 위반입니다. 함께 만들어진 테스트 `ShopApplicationTests.java`도 `src/test/java/com/team/shop/app/`으로 옮깁니다. `@SpringBootTest`, `@WebMvcTest`, `@DataJpaTest`를 붙인 테스트도 여기에 둡니다. 이런 테스트는 자기 패키지와 그 위에서만 시작 클래스를 찾습니다. `@WebMvcTest`는 DB 연결을 만들지 않으므로, 조립 클래스가 받는 것을 `@MockitoBean JdbcClient jdbc;`처럼 테스트에 적어 대역으로 채웁니다.
 - **`package` 줄의 끝은 폴더와 같아야 합니다.** `ordering/domain/`의 파일은 package가 `ordering.domain`으로 끝나야 합니다. 다르면 bcode가 [A01](../harness/rules.md#a01)로 막습니다. 앞부분 `com.team.shop`이 맞는지는 bcode가 보지 않습니다.
 
 ## 코드
@@ -237,7 +237,7 @@ spring.datasource.url=${DATABASE_URL}
 
 `@Entity`를 붙인 클래스와 `JpaRepository`를 상속한 인터페이스는 adapter/outbound에 둡니다. domain의 `Order`에 `@Entity`를 붙이면 [A08](../harness/rules.md#a08) 위반입니다. 저장소 구현이 `Order`를 `@Entity` 객체로 바꿔 저장합니다.
 
-이 클래스들도 Spring이 저절로 찾지 못합니다. 조립 클래스에 `@EntityScan`과 `@EnableJpaRepositories`를 붙이고, 괄호에 `basePackageClasses`로 그 폴더의 클래스를 하나 적습니다.
+이 클래스들도 Spring이 저절로 찾지 못합니다. 조립 클래스에 `@EntityScan`과 `@EnableJpaRepositories`를 붙이고, 괄호에 `basePackageClasses`로 그 폴더의 클래스를 하나 적습니다. Spring Boot 4의 `@EntityScan`은 `org.springframework.boot.persistence.autoconfigure`에 있습니다.
 
 ## 잘못된 의존을 막는 방법
 

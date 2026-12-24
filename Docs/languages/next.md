@@ -254,6 +254,8 @@ npm install -D typescript6@npm:typescript@6
 npm rebuild typescript
 ```
 
+ESLint를 쓰는 프로젝트는 TypeScript를 7로 올리지 않고 처음 깔린 버전을 그대로 씁니다. Next.js의 ESLint 설정(`eslint-config-next`)이 6까지만 지원합니다. 7로 올리면 `npm run lint`가 돌지 않고 위의 설치도 실패합니다.
+
 ```toml title="archcheck.toml"
 contexts = ["ordering"]
 
