@@ -2,6 +2,8 @@
 //!
 //! `package`, `import`, `catch` 는 예약어라 다른 뜻으로 나오지 않는다. 주석, 문자열, 텍스트 블록 안의 것은 낱말로 나눌 때 빠진다.
 
+use std::collections::BTreeSet;
+
 use structure_domain::{RawImport, SourceFacts, Unparseable};
 
 use crate::text::LineIndex;
@@ -27,7 +29,9 @@ pub(crate) fn facts(text: &str) -> Result<SourceFacts, Unparseable> {
             message: "이름을 유니코드 번호로 적었다. 글자로 적는다".to_owned(),
         });
     }
+    let values = values(&tokens);
     let mut facts = SourceFacts::default();
+    let mut before = Mark(';');
     let mut rest = tokens.as_slice();
     while let [(at, token), tail @ ..] = rest {
         let line = lines.line_of(*at);
@@ -58,8 +62,13 @@ pub(crate) fn facts(text: &str) -> Result<SourceFacts, Unparseable> {
                 let (mut name, tail) = dotted(rest);
                 let class = name.iter().position(|word| word.starts_with(char::is_uppercase));
                 name.truncate(class.map_or(name.len(), |at| at + 1));
-                if name.len() > 1 {
-                    facts.imports.push(RawImport::JvmMention { line, dotted: name });
+                if let [first, .., last] = name.as_slice() {
+                    let in_package = names_a_class(last) && (names_a_type(before, tail) || !values.contains(first.as_str()));
+                    facts.imports.push(if in_package {
+                        RawImport::JvmName { line, dotted: name }
+                    } else {
+                        RawImport::JvmMention { line, dotted: name }
+                    });
                 }
                 tail
             }
@@ -67,8 +76,35 @@ pub(crate) fn facts(text: &str) -> Result<SourceFacts, Unparseable> {
             (Mark('.'), [(_, Word(_)), ..]) => dotted(tail).1,
             (Mark(_), _) => tail,
         };
+        before = *token;
     }
     Ok(facts)
+}
+
+/// Java 의 클래스 이름처럼 생겼는가. `MAX_SIZE` 같은 상수는 아니다.
+fn names_a_class(name: &str) -> bool {
+    name.starts_with(char::is_uppercase) && name.contains(char::is_lowercase)
+}
+
+/// 이름이 타입만 올 수 있는 자리에 있는가. `new a.B()`, `@a.B`, `a.B name` 은 `a` 라는 값이 있어도 package 의 이름이다.
+fn names_a_type(before: Token<'_>, after: &[Placed<'_>]) -> bool {
+    use Token::{Mark, Word};
+
+    matches!(before, Mark('@') | Word("new" | "extends" | "implements" | "throws" | "instanceof"))
+        || matches!(after, [(_, Word(next)), ..] if *next != "instanceof")
+}
+
+/// 값을 가리킬 수 있는 낱말. 점 없이 홀로 나온 낱말은 모두 넣는다. `that.Count` 의 `that` 은 어딘가에 홀로 나와 선언되고, package 이름의 첫 낱말에는 늘 점이 붙는다.
+fn values<'t>(tokens: &[Placed<'t>]) -> BTreeSet<&'t str> {
+    let dot = |at: Option<usize>| {
+        at.and_then(|at| tokens.get(at))
+            .is_some_and(|(_, token)| *token == Token::Mark('.'))
+    };
+    let alone = tokens.iter().enumerate().filter_map(|(at, (_, token))| match token {
+        Token::Word(word) if !dot(at.checked_sub(1)) && !dot(Some(at + 1)) => Some(*word),
+        _ => None,
+    });
+    alone.chain(["this", "super"]).collect()
 }
 
 /// 점으로 이은 이름과 그 뒤의 낱말들. `*` 는 이름의 끝이다.
@@ -116,6 +152,10 @@ fn tokens(text: &str) -> Vec<Placed<'_>> {
             comment.find("*/").map_or(rest.len(), |end| end + "/**/".len())
         } else if let Some(quote) = ["\"\"\"", "\"", "'"].into_iter().find(|quote| rest.starts_with(quote)) {
             quoted(rest, quote)
+        } else if first.is_ascii_digit() {
+            // `1.E5f`, `0x1.Fp-2` 의 점과 글자는 이름이 아니다.
+            found.push((at, Token::Mark(first)));
+            rest.find(|c| !is_word(c) && c != '.').unwrap_or(rest.len())
         } else if is_word(first) {
             let word = rest.split(|c| !is_word(c)).next().unwrap_or_default();
             found.push((at, Token::Word(word)));
@@ -201,8 +241,8 @@ class Text {
 }
 "#;
         let imports = facts(source)?.imports;
-        assert!(named(&imports, false).is_empty(), "{imports:?}");
-        assert_eq!([at(9, "com.team.shop.payment.Seen")].as_slice(), named(&imports, true).as_slice());
+        assert_eq!([at(9, "com.team.shop.payment.Seen")].as_slice(), named(&imports, false).as_slice());
+        assert!(named(&imports, true).is_empty(), "{imports:?}");
         Ok(())
     }
 
@@ -210,16 +250,56 @@ class Text {
     #[test]
     fn a_full_name_in_the_code_is_read_up_to_the_class() -> Check {
         let source = "package a;\n@com.team.shop.core.Marked\nclass A extends com.team.shop.payment.domain.Base<com.team.shop.core.Id> {\n  int x = com.team.shop.payment.domain.Money.ZERO.amount();\n  @lombok.Getter Supplier<A> s = com.team.shop.core.@Nullable Id::new;\n  int y = made().com.team.shop.Field + this.items.size() + Order.Status.count;\n}\n";
-        let want = [
+        let imports = facts(source)?.imports;
+        let classes = [
             at(2, "com.team.shop.core.Marked"),
             at(3, "com.team.shop.payment.domain.Base"),
             at(3, "com.team.shop.core.Id"),
             at(4, "com.team.shop.payment.domain.Money"),
             at(5, "lombok.Getter"),
-            at(5, "com.team.shop.core"),
-            at(6, "this.items.size"),
         ];
-        assert_eq!(want.as_slice(), named(&facts(source)?.imports, true).as_slice());
+        assert_eq!(classes.as_slice(), named(&imports, false).as_slice());
+        assert_eq!(
+            [at(5, "com.team.shop.core"), at(6, "this.items.size")].as_slice(),
+            named(&imports, true).as_slice()
+        );
+        Ok(())
+    }
+
+    /// 필드와 메서드의 이름이 대문자로 시작해도 값에 딸린 이름이지 라이브러리가 아니다.
+    #[test]
+    fn a_member_of_a_value_is_not_a_class_in_a_package() -> Check {
+        let source = "package a;\nclass Kem extends Base {\n  final int Count;\n  Kem(int Count) { this.Count = Count; super.Reset(); }\n  int sum(Kem that, List<Kem> all) {\n    if (that.Count instanceof Integer) all.forEach(one -> one.Reset());\n    return that.Count + 0x1.Fp-2 + 1.E5f + .5e3 + 1_000.5f;\n  }\n}\n";
+        let imports = facts(source)?.imports;
+        assert!(named(&imports, false).is_empty(), "{imports:?}");
+        let members = [
+            at(4, "this.Count"),
+            at(4, "super.Reset"),
+            at(6, "that.Count"),
+            at(6, "all.forEach"),
+            at(6, "one.Reset"),
+            at(7, "that.Count"),
+        ];
+        assert_eq!(members.as_slice(), named(&imports, true).as_slice());
+        Ok(())
+    }
+
+    /// `org` 라는 필드가 있어도 타입이 올 자리에 적은 `org.…` 는 package 다.
+    #[test]
+    fn a_type_is_a_class_even_when_a_value_has_the_same_first_word() -> Check {
+        let source = "package a;\n@org.x.Marked\nclass Team extends org.x.Base implements org.x.Port {\n  String org;\n  org.x.Field field = new org.x.Made();\n  void f(Object o) throws org.x.Failed { if (o instanceof org.x.Kind) g(org.x.Hidden); }\n}\n";
+        let imports = facts(source)?.imports;
+        let classes = [
+            at(2, "org.x.Marked"),
+            at(3, "org.x.Base"),
+            at(3, "org.x.Port"),
+            at(5, "org.x.Field"),
+            at(5, "org.x.Made"),
+            at(6, "org.x.Failed"),
+            at(6, "org.x.Kind"),
+        ];
+        assert_eq!(classes.as_slice(), named(&imports, false).as_slice());
+        assert_eq!([at(6, "org.x.Hidden")].as_slice(), named(&imports, true).as_slice());
         Ok(())
     }
 

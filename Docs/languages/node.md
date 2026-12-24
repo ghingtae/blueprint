@@ -173,7 +173,7 @@ export function orderingRoutes(databaseUrl: string): Router {
 }
 ```
 
-`pool.on("error", ...)`가 없으면 DB가 잠깐 끊겼을 때 서버가 꺼집니다.
+`pool.on("error", ...)`가 없으면 DB가 잠깐 끊겼을 때 서버가 꺼질 수 있습니다.
 
 ```ts title="src/app/main.ts"
 import express from "express";
@@ -189,7 +189,12 @@ server.listen(8080);
 
 ### 실행과 빌드
 
-Node.js 24는 TypeScript 파일을 바로 실행합니다. 개발할 때는 `npm run dev`로 켜고, 배포할 때는 `npm run build`로 `dist/`를 만들어 `npm start`로 켭니다.
+Node.js 24는 TypeScript 파일을 바로 실행합니다. 개발할 때는 `npm run dev`로 켜고, 배포할 때는 `npm run build`로 `dist/`를 만들어 `npm start`로 켭니다. 쓰는 패키지는 아래처럼 설치합니다.
+
+```bash
+npm install express pg
+npm install -D typescript @types/node @types/express @types/pg
+```
 
 ```json title="package.json"
 {
@@ -225,7 +230,7 @@ Node.js 24는 TypeScript 파일을 바로 실행합니다. 개발할 때는 `npm
 
 ## NestJS와 Fastify를 쓸 때
 
-NestJS가 처음 만들어 주는 파일은 모두 `src/` 바로 아래에 있습니다. 아래 자리로 옮기고, `nest-cli.json`에 `"entryFile": "app/main"`을 적습니다.
+NestJS가 처음 만들어 주는 파일은 모두 `src/` 바로 아래에 있습니다. 아래 자리로 옮기고, `nest-cli.json`에 `"entryFile": "app/main"`을 적습니다. `package.json`의 `start:prod`는 `node dist/app/main`으로 바꾸고, `test/app.e2e-spec.ts`의 import도 새 자리로 고칩니다.
 
 | NestJS | 자리 |
 |---|---|

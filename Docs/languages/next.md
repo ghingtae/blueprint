@@ -45,7 +45,7 @@ src/
 ```
 
 - **`src/app/`은 Next.js가 정한 자리이면서 우리 구조의 `app/`입니다.** 주소와 조립만 둡니다. `page.tsx`, `route.ts`, `actions.ts`는 업무 폴더의 코드를 부르는 얇은 파일로 씁니다. 화면과 입력 처리를 여기에 쓰면 어느 업무의 코드인지 알 수 없게 됩니다.
-- **`src/` 바로 아래에는 Next.js가 정한 파일만 둡니다.** `proxy.ts`(16 이전 이름은 `middleware.ts`), `instrumentation.ts`, `instrumentation-client.ts`, `mdx-components.tsx`입니다. 다른 코드 파일을 두면 [A01](../harness/rules.md#a01) 위반입니다.
+- **`src/` 바로 아래에는 Next.js가 정한 파일만 둡니다.** `proxy.ts`(16 이전 이름은 `middleware.ts`), `instrumentation.ts`, `instrumentation-client.ts`, `mdx-components.tsx`입니다. 다른 코드 파일을 두면 [A01](../harness/rules.md#a01) 위반입니다. 이 파일들이 부르는 코드는 `src/app/`에 둡니다. `sentry.server.config.ts`처럼 도구가 레포 맨 위에 만든 파일을 `src/`에서 부르면 이것도 A01이므로 `src/app/`으로 옮깁니다.
 - **`src/pages/`는 쓰지 않습니다.** 옛 방식인 Pages Router는 지원하지 않습니다.
 - **서버의 계산을 다시 하지 않습니다.** 최종 금액은 백엔드가 정합니다. 웹의 domain에는 입력 규칙과 표시 규칙만 둡니다.
 
@@ -189,7 +189,7 @@ function orderApiUrl(): string {
 export const submitOrder = createSubmitOrder(createPlaceOrder(httpOrderApi(orderApiUrl)));
 ```
 
-- **`import "server-only"`는 이 파일이 브라우저로 나가지 않게 막습니다.** 클라이언트 컴포넌트가 이 파일을 import하면 빌드가 실패합니다. 서버 주소와 비밀 값을 아는 파일에는 꼭 적습니다.
+- **`import "server-only"`는 이 파일이 브라우저로 나가지 않게 막습니다.** 클라이언트 컴포넌트가 이 파일을 import하면 빌드가 실패합니다. 서버 주소와 비밀 값을 아는 파일에는 꼭 적습니다. Next.js가 알아보는 이름이라 따로 설치하지 않아도 됩니다.
 - **주소는 주문할 때 읽습니다.** `next build`도 이 파일을 한 번 실행합니다. 파일 맨 위에서 바로 읽으면 빌드하는 컴퓨터에도 `ORDER_API_URL`이 있어야 합니다.
 
 ```ts title="src/app/orders/actions.ts"
@@ -245,6 +245,13 @@ TypeScript 컴파일러는 폴더 사이의 import를 막지 않습니다. 그�
 
 ```bash
 npx create-next-app@latest frontend-next-shop-web --typescript --app --src-dir --import-alias "@/*"
+```
+
+`npx tsc -v`가 7이면 TypeScript 6을 `typescript6`라는 이름으로 함께 설치합니다. 7에는 bcode가 코드를 읽을 때 쓰는 파서가 없습니다. 이때 `tsc`가 6으로 바뀌므로, 둘째 명령으로 7로 되돌립니다.
+
+```bash
+npm install -D typescript6@npm:typescript@6
+npm rebuild typescript
 ```
 
 ```toml title="archcheck.toml"

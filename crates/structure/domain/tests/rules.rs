@@ -444,9 +444,9 @@ fn java_is_judged_by_the_language_of_the_file() {
     }
 }
 
-/// import 를 막으면 전체 이름을 적어 돌아갈 수 있다. 값에 딸린 이름을 의존으로 잘못 보지도 않는다.
+/// 값에 딸린 이름일 수 있으면 우리 package 로 시작할 때만 의존이다. 라이브러리로 잘못 보지 않는다.
 #[test]
-fn a_full_name_in_java_code_is_a_dependency_too() {
+fn a_name_that_may_belong_to_a_value_is_judged_only_inside_our_packages() {
     let d = declared(&["ordering", "payment"]);
     let check = |from: &str, name: &str| {
         let mention = RawImport::JvmMention {
@@ -459,15 +459,14 @@ fn a_full_name_in_java_code_is_a_dependency_too() {
     for (name, rule) in [
         ("com.team.shop.payment.domain.Money", RuleId::A04),
         ("com.team.shop.payment.domain", RuleId::A04),
-        ("other.prefix.ordering.application.Place", RuleId::A03),
-        ("org.springframework.stereotype.Component", RuleId::A08),
-        ("lombok.Data", RuleId::A08),
+        ("com.team.shop.ordering.application.Place", RuleId::A03),
     ] {
         assert_eq!([rule], check(domain, name).as_slice(), "{name}");
     }
     for name in [
-        "java.util.List",
         "com.team.shop.ordering.domain.Order",
+        "that.Count",
+        "this.params.Reset",
         "request.payment.application.id",
         "payment.domain.name",
         "this.items.size",
@@ -476,7 +475,6 @@ fn a_full_name_in_java_code_is_a_dependency_too() {
     ] {
         assert!(check(domain, name).is_empty(), "{name}");
     }
-    assert!(check("ordering/application/A.java", "org.springframework.stereotype.Component").is_empty());
 }
 
 #[test]
@@ -488,7 +486,7 @@ fn a_java_package_may_be_described_in_any_folder() {
         "ordering/package-info.java",
         "ordering/adapter/package-info.java",
     ] {
-        assert_eq!(Ok(Place::App), at(path), "{path}");
+        assert_eq!(Ok(Place::Core), at(path), "{path}");
     }
     assert!(matches!(at("ordering/domain/package-info.java"), Ok(Place::Context { .. })));
     assert_eq!(Ok(Place::SharedUi), at("shared/ui/PrimaryButton.java"));

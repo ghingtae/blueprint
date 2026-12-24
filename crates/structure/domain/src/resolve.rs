@@ -136,10 +136,6 @@ pub fn resolve(raw: RawImport, from: &Segments, scope: &Scope<'_>) -> Option<Imp
                 None => external(line, raw.clone(), raw),
             }
         }
-        RawImport::JvmMention { line, dotted } if dotted.last().is_some_and(|name| names_a_class(name)) => {
-            resolve(RawImport::JvmName { line, dotted }, from, scope)
-        }
-        // 클래스로 끝나지 않으면 값에 딸린 이름일 수 있다. 아는 접두사로 시작할 때만 우리 코드다.
         RawImport::JvmMention { line, dotted } => {
             let target = after_prefix(&dotted, scope).filter(|target| target.len() < dotted.len())?;
             internal(line, dotted.join("."), target.iter().cloned(), true)
@@ -306,11 +302,6 @@ pub fn jvm_prefix(package: Option<&[String]>, dirs: &[String]) -> Option<Vec<Str
     let package = package?;
     let prefix_len = package.len().checked_sub(dirs.len())?;
     (package.get(prefix_len..) == Some(dirs)).then(|| package.iter().take(prefix_len).cloned().collect())
-}
-
-/// Java 의 클래스 이름처럼 생겼는가. `MAX_SIZE` 같은 상수는 아니다.
-fn names_a_class(name: &str) -> bool {
-    name.starts_with(char::is_uppercase) && name.contains(char::is_lowercase)
 }
 
 /// 아는 접두사로 시작하는 이름에서 접두사를 뺀 나머지. 정해진 자리를 가리킬 때만이다.

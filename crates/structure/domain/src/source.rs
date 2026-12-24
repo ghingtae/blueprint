@@ -117,12 +117,12 @@ pub enum RawImport {
         dev: bool,
         remote: bool,
     },
-    /// Java 와 Kotlin 의 import 문.
+    /// Java 와 Kotlin 의 import 문. Java 는 import 하지 않고 코드에 적은 클래스의 전체 이름도 이것이다.
     JvmName {
         line: u32,
         dotted: Vec<String>,
     },
-    /// Java 코드에 import 하지 않고 점으로 이어 적은 이름. 클래스가 나오면 거기까지다. 값에 딸린 이름(`order.items`)도 섞여 있다.
+    /// Java 코드에 점으로 이어 적었지만 값에 딸린 이름(`order.items`)일 수 있는 것. 아는 접두사로 시작할 때만 우리 코드다.
     JvmMention {
         line: u32,
         dotted: Vec<String>,

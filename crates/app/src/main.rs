@@ -20,7 +20,7 @@ const FAILED: u8 = 1;
 const BAD_USAGE: u8 = 2;
 
 const USAGE: &str = "쓰는 법:
-  bcode check [--config PATH] [--lang LANG] [FILE...]
+  bcode check [--config PATH] [--lang LANG]... [FILE...]
   bcode docs write|check
   bcode hook session-start|prompt|guard|post-edit|post-bash    (stdin 으로 훅 이벤트 JSON)
   bcode hook merge-gate                                  (PreToolUse. 물을 때만 JSON 을 쓴다)

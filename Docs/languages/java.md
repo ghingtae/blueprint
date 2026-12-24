@@ -39,7 +39,7 @@ src/main/java/com/team/shop/
 ```
 
 - **`controller/`, `service/`, `repository/` 폴더를 만들지 않습니다.** 컨트롤러는 그 업무의 adapter/inbound에, 서비스는 application에, DB 코드는 adapter/outbound에 둡니다. 저장소의 약속은 domain에 둡니다.
-- **시작 클래스는 `app/`으로 옮깁니다.** Spring Initializr는 `ShopApplication.java`를 `shop/` 바로 아래에 만듭니다. 그대로 두면 [A01](../harness/rules.md#a01) 위반입니다. 함께 만들어진 테스트 `ShopApplicationTests.java`도 `src/test/java/com/team/shop/app/`으로 옮깁니다. 옮기지 않으면 테스트가 시작 클래스를 찾지 못합니다.
+- **시작 클래스는 `app/`으로 옮깁니다.** Spring Initializr는 `ShopApplication.java`를 `shop/` 바로 아래에 만듭니다. 그대로 두면 [A01](../harness/rules.md#a01) 위반입니다. 함께 만들어진 테스트 `ShopApplicationTests.java`도 `src/test/java/com/team/shop/app/`으로 옮깁니다. `@SpringBootTest`, `@WebMvcTest`, `@DataJpaTest`를 붙인 테스트도 여기에 둡니다. 이런 테스트는 자기 패키지와 그 위에서만 시작 클래스를 찾습니다.
 - **`package` 줄의 끝은 폴더와 같아야 합니다.** `ordering/domain/`의 파일은 package가 `ordering.domain`으로 끝나야 합니다. 다르면 bcode가 [A01](../harness/rules.md#a01)로 막습니다. 앞부분 `com.team.shop`이 맞는지는 bcode가 보지 않습니다.
 
 ## 코드
@@ -243,7 +243,9 @@ spring.datasource.url=${DATABASE_URL}
 
 Java 컴파일러는 한 모듈 안의 패키지 사이를 막지 않습니다. 그래서 bcode가 `import` 문을 읽어 막습니다. 컨트롤러가 `JdbcOrderRepository`를 바로 import하면 [A05](../harness/rules.md#a05), domain이 `org.springframework`를 import하면 [A08](../harness/rules.md#a08) 위반입니다. import하지 않고 `com.team.shop.payment.domain.Money`처럼 전체 이름을 적어도 같게 봅니다.
 
-`java.sql`처럼 Java에 들어 있는 패키지는 domain에서 써도 막지 않습니다. 문자열로 적은 클래스 이름도 읽지 못합니다. 이 둘은 리뷰에서 봅니다.
+`java.`으로 시작하는 패키지는 `java.sql`이라도 domain에서 막지 않습니다. 문자열로 적은 클래스 이름도 읽지 못합니다. 이 둘은 리뷰에서 봅니다.
+
+`javax.`로 시작하는 패키지, Lombok, JSpecify는 domain에서 막습니다. 값만 담는 클래스는 Lombok 대신 `record`로 씁니다.
 
 Gradle 빌드도 실패하게 하려면 [설치 문서](../harness/install.md)의 "빌드에서도 막기"를 따릅니다. Maven 빌드는 아직 막지 못합니다. 커밋 전 검사와 CI로 막습니다.
 

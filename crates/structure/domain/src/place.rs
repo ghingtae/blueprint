@@ -115,8 +115,8 @@ fn layer_at(segments: &[String], min_len: usize) -> Option<Layer> {
 pub fn locate_file(segments: &Segments, declared: &Declared, root: &RootLang) -> Result<Place, Misplaced> {
     let placed = settle(segments, declared, root);
     match segments.as_slice().last().map(String::as_str) {
-        // package 를 설명하는 파일이라 계층 밖의 package 에도 둘 수 있다. 거기에 숨긴 코드는 다른 package 가 쓰지 못한다.
-        Some("package-info.java") => placed.or(Ok(Place::App)),
+        // package 를 설명하는 파일이라 계층 밖의 package 에도 둘 수 있다. 설명에는 다른 폴더의 코드가 필요 없으므로 core 처럼 컨텍스트를 모르게 한다.
+        Some("package-info.java") => placed.or(Ok(Place::Core)),
         _ => placed,
     }
 }
