@@ -167,6 +167,9 @@ fn one_language_does_not_pass_when_there_is_nothing_to_trust() -> Check {
         "{}",
         stderr(&unknown)
     );
+    let missing = bcode(tmp.path(), &["--lang", "typescript"])?;
+    assert_eq!(Some(1), missing.status.code());
+    assert!(stderr(&missing).contains("'web' 폴더가 없다"), "{}", stderr(&missing));
     let config = tmp.path().join("archcheck.toml");
     let text = fs::read_to_string(&config)?;
     for (broken, said) in [

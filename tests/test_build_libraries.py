@@ -149,8 +149,10 @@ class BuildLibraries(unittest.TestCase):
         web = '[[root]]\npath = "web/src"\nlang = "typescript"\n'
         self.write("archcheck.toml", (CONFIG % "rust") + web)
         self.service("", "src/app")
-        r = subprocess.run(["cargo", "build", "--offline"], cwd=self.repo, capture_output=True, text=True)
+        cargo = lambda: subprocess.run(["cargo", "build", "--offline"], cwd=self.repo, capture_output=True, text=True)
+        r = cargo()
         self.assertEqual(0, r.returncode, r.stderr)
+        self.assertNotIn("Compiling", cargo().stderr, "없는 폴더 때문에 빌드할 때마다 다시 돌지 않는다")
         self.write("archcheck.toml", (CONFIG % "python") + web)
         r = self.pytest()
         self.assertEqual(0, r.returncode, r.stderr)
