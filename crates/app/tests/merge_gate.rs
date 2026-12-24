@@ -237,6 +237,7 @@ fn only_a_clear_pass_passes() -> Check {
         "\u{a0}{\"merge_ready\": true}",
         "\u{c}{\"merge_ready\": true}",
         "\u{feff}{}",
+        "{\"merge_ready\": true, \"merge_ready\": false}",
     ] {
         assert_eq!(Some(1), verdict(report.as_bytes())?, "{report:?}");
     }
@@ -245,11 +246,17 @@ fn only_a_clear_pass_passes() -> Check {
         "**머지해도 된다**\n\n",
         "머지해도 된다.",
         "머지해도 된다\r\n\r\n",
+        "{\"merge_ready\": false, \"merge_ready\": true}",
         "머지해도 된다\n\u{b}\u{c}\n",
         " \n\t{\"merge_ready\": true}\n",
         "{\"merge_ready\": true, \"findings\": []}",
     ] {
         assert_eq!(Some(0), verdict(report.as_bytes())?, "{report:?}");
+    }
+    // UTF-8 이 아닌 글이 섞인 보고서는 통과로 치지 않는다.
+    for tail in [&b"\xff\n"[..], b"\xff\n\xeb\xa8\xb8\n"] {
+        let report = ["머지해도 된다\n".as_bytes(), tail].concat();
+        assert_eq!(Some(1), verdict(&report)?, "{report:?}");
     }
     Ok(())
 }

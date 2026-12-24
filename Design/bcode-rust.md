@@ -1225,7 +1225,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 
 - 지운 것. `archcheck/`, `hooks/*.py`, `scripts/new_service.py`, `scripts/docs.py`, `scripts/merge_gate.py`, 두 판을 견주던 `Parity/` 의 도구와 예외 목록, 그 판만 보던 테스트. 이 문서의 다른 절과 부록이 말하는 Python 판은 태그 `src-v0.3.0` 에 있다.
 - 지우기 직전 커밋(e7b150c)에서 2단계의 비교가 통과했다. 옛 테스트의 `hooks`, `docs`, `update_notice`, `new_service` 를 실행 파일에 대고 돌려, Python 판의 속을 바꿔 치우는 것 말고는 통과하는 것도 확인했다.
-- 비교 도구에만 있던 사례(보호 파일과 설정을 다루는 셸 명령, PR 병합 명령, 리뷰 판정, TypeScript 7)는 Rust 테스트로 옮겼다. `tests/test_docs.py` 는 실행 파일을 부르게 바꿔 남겼다.
+- 비교 도구에만 있던 사례(보호 파일과 설정을 다루는 셸 명령, PR 병합 명령, 리뷰 판정, 컴파일러마다 다르게 읽는 TypeScript 코드)는 Rust 테스트로 옮겼다. `tests/test_docs.py` 는 실행 파일을 부르게 바꿔 남겼다.
 - 계획과 달리 `Parity/compare.py` 와 `gen_ntpath_cases.py` 는 남긴다. 기준이 Python 판이 아니라 CPython 이라, 파서를 올릴 때 읽기가 달라지는 것을 잡는 일은 그대로 필요하다.
 - 레포를 고치는 사람에게는 Python 3.15 가 여전히 필요하다. 플러그인을 쓰는 사람에게는 필요 없다.
 

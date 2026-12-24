@@ -42,6 +42,8 @@ run_tests() {
 
 # GitHub 는 테스트하지 않는다. 테스트는 모두 여기서 한다. Windows 와 Linux 에서는 아무도 돌려 보지 않는다.
 build() {
+  # GitHub 에서 책과 배포의 스크립트를 돌리는 버전.
+  runner="$(command -v python3.12 || uv python find 3.12)" || { echo "Python 3.12 가 없다. GitHub 가 쓰는 버전으로 스크립트를 확인하는 데 필요하다. uv python install 3.12 로 설치한다." >&2; return 1; }
   cargo build --locked --release -p structure-outbound --example probe
   node launcher/smoke.mjs bin/bcode
   std="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')"
@@ -51,6 +53,8 @@ build() {
   strict="python3 Parity/compare.py --py-corpus '$ruff' --min-files 400 --not-looser"
   together \
     "cargo run --quiet --locked -p bcode -- check" \
+    "'$runner' -m compileall -q -f -x '/(fixtures|node_modules|target)/' ." \
+    "'$runner' -m unittest discover -s tests" \
     "$corpus" \
     "$corpus --python 3.9 --python 3.11 --python 3.13" \
     "$strict" \

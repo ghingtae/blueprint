@@ -168,6 +168,57 @@ fn the_typescript_package_is_found_in_the_service_or_reported_missing() -> Check
     Ok(())
 }
 
+/// 파서마다 다르게 읽는 코드도 컴파일러가 읽은 대로 판정한다. `/` 가 정규식인지 나눗셈인지, HTML 주석, JSX 글, 타입 인자, 이스케이프한 이름.
+#[test]
+fn code_that_parsers_read_differently_is_judged_as_the_compiler_reads_it() -> Check {
+    let tmp = service("typescript")?;
+    let long = format!("/**\n{} */\nexport const a = 1;\n", " * @param {string} a 설명\n".repeat(1400));
+    for (name, text, found) in [
+        ("slash.js", "await /require(\"pg\")/g;\n", Some("[A08]")),
+        ("html_comment.ts", "const a = 1 <!-- require(\"pg\").a;\n", Some("[A08]")),
+        ("let_line_end.js", "if (x) let\ny\n/'/ + require(\"pg\") + /'/g;\n", Some("[A08]")),
+        ("jsx_text.tsx", "await 0; await <X> /require(\"pg\")/g // </X>\n", Some("[A08]")),
+        ("type_arguments.mts", "require<await[T]>(\"pg\") / 2;\n", Some("[A08]")),
+        (
+            "empty_catch.js",
+            "if (x) let\ny\n/'/ + (() => { try {} catch {} })() + /'/g;\n",
+            Some("[L01]"),
+        ),
+        ("only_tsc_rejects.js", "if (x) let\ny\n/ 2;\n", Some("[A12]")),
+        ("new_letter.ts", "export const a\u{1c89} = 1;\n", Some("[A12]")),
+        (
+            "new_letter_in_jsdoc.js",
+            "/** @type {A\u{1c89}} */\nexport const a = 1;\n",
+            Some("[A12]"),
+        ),
+        (
+            "surrogate.ts",
+            "/** @type {import('pg/\\uD800/x')} */\nexport const a = 1;\n",
+            Some("[A12]"),
+        ),
+        (
+            "written_in_text.ts",
+            "// const a = require('pg')\n/* import b from 'pg' */\nexport const d = 'try { f() } catch (e) {}';\n",
+            None,
+        ),
+        ("escaped_binding.ts", "export const \\u0061 = 1;\n", None),
+        ("long_comment.js", &long, None),
+    ] {
+        let file = format!("src/ordering/domain/{name}");
+        fs::write(tmp.path().join(&file), text)?;
+        let output = bcode(tmp.path(), &[&file])?;
+        let shown = stderr(&output);
+        match found {
+            Some(rule) => assert!(
+                output.status.code() == Some(1) && shown.matches("위반 [").count() == 1 && shown.contains(rule),
+                "{name}: {shown}"
+            ),
+            None => assert_eq!((Some(0), String::new()), (output.status.code(), shown), "{name}"),
+        }
+    }
+    Ok(())
+}
+
 /// 문법 오류와 빈 catch 는 컴파일러가 읽은 그대로다. 오류 문장에는 컴파일러의 버전이 붙는다.
 #[test]
 fn a_typescript_syntax_error_is_a12_and_an_empty_catch_is_l01() -> Check {

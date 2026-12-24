@@ -64,7 +64,7 @@ Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 �
 Vite 는 패키지를 설치하고 `vite.config.ts` 의 `plugins` 맨 앞에 넣습니다.
 
 ```bash
-npm install -D github:ghingtae/tool-rust-blueprint-bcode#v0.3.0
+npm install -D github:ghingtae/tool-rust-blueprint-bcode#v0.3.1
 ```
 
 ```ts title="vite.config.ts"
@@ -79,7 +79,7 @@ Rust 는 실행 파일을 만드는 `app` crate 에 넣습니다. 다른 crate �
 
 ```toml title="Cargo.toml"
 [build-dependencies]
-bcode-build = { git = "https://github.com/ghingtae/tool-rust-blueprint-bcode", tag = "v0.3.0" }
+bcode-build = { git = "https://github.com/ghingtae/tool-rust-blueprint-bcode", tag = "v0.3.1" }
 ```
 
 ```rust title="build.rs"
