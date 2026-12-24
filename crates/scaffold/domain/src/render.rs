@@ -1,4 +1,4 @@
-//! 만들 파일의 글. Python 판 `new_service.py` 가 만들던 글과 바이트까지 같다.
+//! 만들 파일의 글.
 
 use std::fmt::Write as _;
 
@@ -109,7 +109,7 @@ pub(crate) fn guide(service: &NewService, folder_names: &str) -> String {
 
 - 빌드: `{build}`
 - 테스트: `{test}`
-- 구조 검사: `python3 <blueprint>/archcheck/archcheck.py`
+- 구조 검사: `<blueprint>/bin/bcode check`
 ",
         name = service.name,
         summary = service.summary,

@@ -1,4 +1,4 @@
-//! `bcode hook merge-gate` 와 `bcode review-verdict` 를 실행 파일로 돌린다. tests/test_evidence.py 의 훅과 판정 시나리오에 대응한다.
+//! `bcode hook merge-gate` 와 `bcode review-verdict` 를 실행 파일로 돌린다.
 
 mod common;
 
@@ -56,6 +56,21 @@ fn a_merge_around_the_records_is_asked() -> Check {
     let folders = folders()?;
     for command in [
         "gh pr merge",
+        "gh  pr  merge 7 --squash",
+        "git fetch && gh pr merge 7",
+        "GH_PAGER= gh pr merge 7",
+        "if true; then gh pr merge 7; fi",
+        "time gh pr merge 7",
+        "timeout 120 gh pr merge 7",
+        "! gh pr merge 7",
+        "sudo env A=1 gh pr merge 7",
+        "eval \"gh pr merge 7\"",
+        "gh pr merge 7 --body \"$(cat <<'EOF'\n그대로 합친다\nEOF\n)\"",
+        "echo 'gh pr merge 1' | sh",
+        "watch -n 5 'gh pr merge 1'",
+        "cd -- . && gh pr merge 7",
+        "cd .. && gh pr merge 7",
+        "git -C . log; gh pr merge 7",
         "gh\tpr\tmerge 7",
         "gh pr \\\n  merge 7",
         "gh 'pr' merge 7",
@@ -95,6 +110,7 @@ fn a_command_that_may_concern_another_repo_is_asked() -> Check {
         "cd $REPO && gh pr merge 7".to_owned(),
         "cd ~nouser_zz && gh pr merge 1".to_owned(),
         "cd no-such && gh pr merge 1".to_owned(),
+        "gh api graphql -f query='mutation { mergePullRequest }'".to_owned(),
         "env -C $BCODE gh pr merge 1".to_owned(),
         "gh pr merge 7 -R o/r".to_owned(),
         "GH_REPO=o/r gh pr merge 7".to_owned(),
@@ -109,6 +125,8 @@ fn a_command_that_may_concern_another_repo_is_asked() -> Check {
 fn other_commands_and_other_repos_are_left_alone() -> Check {
     let folders = folders()?;
     for command in [
+        "ls",
+        "sh scripts/evidence.sh saw 'gh pr merge 를 막았다' '물었다'",
         "git merge main",
         "gh pr view 7 --json mergeCommit",
         "gh pr list; git merge x",
@@ -210,6 +228,16 @@ fn only_a_clear_pass_passes() -> Check {
         "\u{feff}머지해도 된다",
         "머지해도\u{a0}된다",
         "머지해도 된다\n\0\n",
+        "머지해도 된다\n\u{3000}\n",
+        "머지해도 된다!",
+        "> 머지해도 된다",
+        "고치고\r머지해도 된다",
+        "{\"merge_ready\": \"true\"}",
+        "{\"merge_ready\": true} x",
+        "\u{a0}{\"merge_ready\": true}",
+        "\u{c}{\"merge_ready\": true}",
+        "\u{feff}{}",
+        "{\"merge_ready\": true, \"merge_ready\": false}",
     ] {
         assert_eq!(Some(1), verdict(report.as_bytes())?, "{report:?}");
     }
@@ -217,9 +245,18 @@ fn only_a_clear_pass_passes() -> Check {
         "결함이 없다\n\n머지해도 된다\n",
         "**머지해도 된다**\n\n",
         "머지해도 된다.",
+        "머지해도 된다\r\n\r\n",
+        "{\"merge_ready\": false, \"merge_ready\": true}",
+        "머지해도 된다\n\u{b}\u{c}\n",
+        " \n\t{\"merge_ready\": true}\n",
         "{\"merge_ready\": true, \"findings\": []}",
     ] {
         assert_eq!(Some(0), verdict(report.as_bytes())?, "{report:?}");
+    }
+    // UTF-8 이 아닌 글이 섞인 보고서는 통과로 치지 않는다.
+    for tail in [&b"\xff\n"[..], b"\xff\n\xeb\xa8\xb8\n"] {
+        let report = ["머지해도 된다\n".as_bytes(), tail].concat();
+        assert_eq!(Some(1), verdict(&report)?, "{report:?}");
     }
     Ok(())
 }

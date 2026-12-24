@@ -91,7 +91,7 @@ class DocsTest(unittest.TestCase):
     def docs(self, action: str) -> subprocess.CompletedProcess:
         self.add()
         return subprocess.run(
-            [sys.executable, str(HARNESS / "scripts" / "docs.py"), action], cwd=self.top, capture_output=True, text=True, encoding="utf-8"
+            [str(HARNESS / "bin/bcode"), "docs", action], cwd=self.top, capture_output=True, text=True, encoding="utf-8"
         )
 
     def read(self, name: str) -> str:
@@ -225,7 +225,7 @@ class DocsTest(unittest.TestCase):
     def test_only_what_is_committed_counts(self):
         """로컬에서 통과한 커밋은 새로 받은 사본에서도 통과한다."""
         self.ready(SPEC)
-        script = [sys.executable, str(HARNESS / "scripts" / "docs.py")]
+        script = [str(HARNESS / "bin/bcode"), "docs"]
         env = os.environ | {"BCODE_INDEX": str(self.top / ".git/index")}
         run = lambda action, **kw: subprocess.run([*script, action], cwd=self.top, capture_output=True, text=True, encoding="utf-8", **kw)
         self.add()
@@ -245,7 +245,7 @@ class DocsTest(unittest.TestCase):
 
     def test_a_file_whose_name_alone_was_added_is_not_in_the_commit(self):
         self.ready()
-        script = [sys.executable, str(HARNESS / "scripts" / "docs.py")]
+        script = [str(HARNESS / "bin/bcode"), "docs"]
         git = lambda *args: subprocess.run(["git", "-C", str(self.top), *args], check=True)
         run = lambda action, env=None: subprocess.run([*script, action], cwd=self.top, capture_output=True, text=True, encoding="utf-8", env=env)
         self.add()

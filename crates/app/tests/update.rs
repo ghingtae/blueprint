@@ -1,4 +1,4 @@
-//! `bcode hook update-notice`, `update-refresh` 를 실행 파일로 돌린다. tests/test_update_notice.py 의 시나리오마다 대응하는 테스트가 있다.
+//! `bcode hook update-notice`, `update-refresh` 를 실행 파일로 돌린다.
 //! 네트워크 대신 가짜 curl 을 PATH 에 둔다.
 #![cfg(unix)]
 
@@ -24,7 +24,7 @@ struct World {
 
 impl World {
     fn new() -> Result<Self, Box<dyn std::error::Error>> {
-        // 실행 파일을 복사하지 않고 하드 링크할 수 있게 target 과 같은 파일시스템에 만든다. 쓰는 중인 파일을 실행하는 경쟁이 없다.
+        // Linux 에서 실행 파일을 복사하지 않고 하드 링크할 수 있게 target 과 같은 파일시스템에 만든다. 쓰는 중인 파일을 실행하는 경쟁이 없다.
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
         fs::create_dir_all(dir.path().join("bin"))?;
         std::os::unix::fs::symlink(
@@ -34,7 +34,13 @@ impl World {
         let world = Self { dir, env: Vec::new() };
         fs::create_dir_all(world.path("plugin/bin"))?;
         fs::create_dir_all(world.path("plugin/.claude-plugin"))?;
-        fs::hard_link(env!("CARGO_BIN_EXE_bcode"), world.path("plugin/bin/bcode"))?;
+        let (built, placed) = (env!("CARGO_BIN_EXE_bcode"), world.path("plugin/bin/bcode"));
+        // macOS 는 새로 빌드한 파일을 여러 하드 링크로 동시에 처음 실행하면 가끔 죽인다(60번에 8번). 복사하면 죽지 않는다.
+        if cfg!(target_os = "macos") {
+            fs::copy(built, placed)?;
+        } else {
+            fs::hard_link(built, placed)?;
+        }
         world.manifest(&serde_json::json!({ "version": MINE, "repository": REPOSITORY }))?;
         Ok(world)
     }

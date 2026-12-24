@@ -74,7 +74,7 @@ impl Guard<'_> {
         Ok(if asked.is_empty() { Verdict::Allow } else { Verdict::Ask(asked) })
     }
 
-    /// 표기 하나를 그 표기의 위에서 가장 가까운 archcheck.toml 기준으로 본다(guard.py 의 `check_path`).
+    /// 표기 하나를 그 표기의 위에서 가장 가까운 archcheck.toml 기준으로 본다.
     fn spelling(&self, file: &Spellings, at: &Spelling) -> Result<guard_domain::Spelling, FsError> {
         let config = at.config_above()?;
         let base = config.as_ref().unwrap_or(at).as_path().parent().unwrap_or(Path::new(""));

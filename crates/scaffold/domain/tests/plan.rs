@@ -113,7 +113,7 @@ fn the_guide_lists_contexts_and_the_commands_of_the_language() -> Result<(), Box
     );
     assert!(guide.contains("소스 루트는 `src` 다."));
     assert!(guide.contains(
-        "\n- `ordering`: 주문\n- `report`\n\n## 폴더 이름\n\n- 규칙\n\n## 명령\n\n- 빌드: `npm run build`\n- 테스트: `npm test`\n"
+        "\n- `ordering`: 주문\n- `report`\n\n## 폴더 이름\n\n- 규칙\n\n## 명령\n\n- 빌드: `npm run build`\n- 테스트: `npm test`\n- 구조 검사: `<blueprint>/bin/bcode check`\n"
     ));
     Ok(())
 }
