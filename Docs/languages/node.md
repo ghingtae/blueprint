@@ -236,7 +236,7 @@ NestJS 프로젝트는 이 명령으로 만듭니다.
 npx @nestjs/cli@latest new backend-node-shop-order --skip-skills --no-observe
 ```
 
-- **`--skip-skills`는 꼭 붙입니다.** 빼면 NestJS가 AI용 안내를 `.claude/skills/`에 넣습니다. 거기에는 작은 앱이면 포트와 어댑터를 나누지 말라고 적혀 있어 우리 구조와 부딪힙니다.
+- **`--skip-skills`는 꼭 붙입니다.** 빼면 NestJS가 AI용 안내를 `.claude/skills/`와 `.agents/skills/`에 넣습니다. 거기에는 작은 앱이면 포트와 어댑터를 나누지 말라고 적혀 있어 우리 구조와 부딪힙니다.
 - `--no-observe`는 NestJS의 모니터링 서비스(Observe)를 붙이지 않습니다. 쓰기로 했으면 뺍니다.
 
 처음 만들어지는 파일은 모두 `src/` 바로 아래에 있습니다. 아래 자리로 옮기고 다음을 고칩니다.
@@ -245,6 +245,7 @@ npx @nestjs/cli@latest new backend-node-shop-order --skip-skills --no-observe
 - `package.json`: `start:prod`를 `node dist/app/main`으로 바꿉니다.
 - `test/app.e2e-spec.ts`: import를 새 자리로 바꿉니다.
 - `AGENTS.md`: 적혀 있는 파일 자리를 새 자리로 바꿉니다. Observe를 쓰지 않으면 `Production data` 절은 지웁니다.
+- `CLAUDE.md`: 이 파일을 두면 끝에 `@AGENTS.md`를 한 줄 적습니다. 적지 않으면 Claude Code가 `AGENTS.md`를 읽지 않습니다.
 
 | NestJS | 자리 |
 |---|---|

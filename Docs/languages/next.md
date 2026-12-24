@@ -247,6 +247,8 @@ TypeScript 컴파일러는 폴더 사이의 import를 막지 않습니다. 그�
 npx create-next-app@latest frontend-next-shop-web --typescript --app --src-dir --import-alias "@/*"
 ```
 
+이 명령은 `AGENTS.md`도 만듭니다. AI에게 이 버전의 Next.js 문서부터 읽으라고 알리는 파일이라 그대로 커밋합니다. `CLAUDE.md`를 함께 두면 그 끝에 `@AGENTS.md`를 한 줄 적습니다. 적지 않으면 Claude Code가 `AGENTS.md`를 읽지 않습니다.
+
 `npx tsc -v`가 7이면 TypeScript 6을 `typescript6`라는 이름으로 함께 설치합니다. 7에는 bcode가 코드를 읽을 때 쓰는 파서가 없습니다. 이때 `tsc`가 6으로 바뀌므로, 둘째 명령으로 7로 되돌립니다.
 
 ```bash
