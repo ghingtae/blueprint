@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use core_types::{ContextName, Segments};
+use core_types::{ContextName, Lang, Segments};
 
 use crate::config::{Declared, PythonMinor, RootLang};
 use crate::place::{LAYER_DIRS, Layer, locate_target};
@@ -36,8 +36,10 @@ pub struct Scope<'a> {
     /// 이 루트를 archcheck.toml 에 적은 경로. 설정 폴더 기준이다.
     pub root_path: &'a str,
     pub shape: RootShape,
-    /// 모든 Kotlin 루트에서 모은 package 접두사. 긴 것부터다.
-    pub kotlin_prefixes: &'a [Vec<String>],
+    /// 판정하는 파일의 언어.
+    pub lang: Lang,
+    /// 모든 Java, Kotlin 루트에서 모은 package 접두사. 긴 것부터다.
+    pub jvm_prefixes: &'a [Vec<String>],
 }
 
 /// 뜻을 붙인 import. 내부, 외부 라이브러리, 소스 루트 밖의 파일 가운데 하나다.
@@ -127,12 +129,16 @@ pub fn resolve(raw: RawImport, from: &Segments, scope: &Scope<'_>) -> Option<Imp
                 }
             }
         }
-        RawImport::KotlinName { line, dotted } => {
+        RawImport::JvmName { line, dotted } => {
             let raw = dotted.join(".");
-            match kotlin_segments(&dotted, scope) {
+            match jvm_target(&dotted, scope) {
                 Some(target) => internal(line, raw, target.iter().cloned(), true),
                 None => external(line, raw.clone(), raw),
             }
+        }
+        RawImport::JvmMention { line, dotted } => {
+            let target = after_prefix(&dotted, scope).filter(|target| target.len() < dotted.len())?;
+            internal(line, dotted.join("."), target.iter().cloned(), true)
         }
         RawImport::SwiftModule { line, raw } => {
             let module = raw.split('.').next().unwrap_or_default();
@@ -218,11 +224,13 @@ fn script_path(line: u32, text: &str, paths: &[Vec<&str>], declared: &Declared) 
     let targets: Vec<Vec<&str>> = paths.iter().map(|parts| tidy(parts.iter().copied())).collect();
     for target in &targets {
         for root in &declared.roots {
-            if matches!(root.lang, RootLang::TypeScript { .. })
+            if let RootLang::TypeScript { framework, .. } = root.lang
                 && let Some(inside) = target.strip_prefix(tidy(root.path.split('/')).as_slice())
                 && inside.first() != Some(&"..")
             {
-                return internal(line, text, inside.iter().copied(), true);
+                // 프레임워크가 루트 바로 아래에 둔 파일은 app/ 처럼 무엇이든 import 한다. 거꾸로 가리키는 것도 app/ 과 같게 본다.
+                let starts = matches!((framework, inside), (Some(framework), [name]) if framework.places_at_root(name));
+                return internal(line, text, starts.then_some("app").into_iter().chain(inside.iter().copied()), true);
             }
         }
     }
@@ -243,7 +251,7 @@ fn specifier(line: u32, text: String, from: &Segments, scope: &Scope<'_>) -> Opt
         return script_path(line, &text, &[root_parts.chain(dirs).chain(path).collect()], scope.declared);
     }
     let aliases: &[(String, String)] = match scope.root {
-        RootLang::TypeScript { alias } => alias,
+        RootLang::TypeScript { alias, .. } => alias,
         _ => &[],
     };
     if let Some((prefix, replacement)) = aliases.iter().find(|(prefix, _)| text.starts_with(prefix.as_str())) {
@@ -289,22 +297,23 @@ fn rust_crate_target(package: &str, contexts: &BTreeSet<ContextName>, has_app: b
     (name == "app" && has_app).then(|| vec!["app".to_owned()])
 }
 
-/// Kotlin package 선언에서 소스 루트 앞의 접두사. 선언이 폴더 경로로 끝나지 않으면 `None`(A01).
-pub fn kotlin_prefix(package: Option<&[String]>, dirs: &[String]) -> Option<Vec<String>> {
+/// package 선언에서 소스 루트 앞의 접두사. 선언이 폴더 경로로 끝나지 않으면 `None`(A01).
+pub fn jvm_prefix(package: Option<&[String]>, dirs: &[String]) -> Option<Vec<String>> {
     let package = package?;
     let prefix_len = package.len().checked_sub(dirs.len())?;
     (package.get(prefix_len..) == Some(dirs)).then(|| package.iter().take(prefix_len).cloned().collect())
 }
 
-fn kotlin_segments<'a>(parts: &'a [String], scope: &Scope<'_>) -> Option<&'a [String]> {
-    let settled = |rest: &[String]| locate_target(rest, scope.declared).is_some_and(|place| place.is_settled());
-    for prefix in scope.kotlin_prefixes {
-        if parts.len() > prefix.len()
-            && let Some(rest) = parts.strip_prefix(prefix.as_slice())
-            && settled(rest)
-        {
-            return Some(rest);
-        }
+/// 아는 접두사로 시작하는 이름에서 접두사를 뺀 나머지. 정해진 자리를 가리킬 때만이다.
+fn after_prefix<'a>(parts: &'a [String], scope: &Scope<'_>) -> Option<&'a [String]> {
+    let settled = |rest: &&[String]| locate_target(rest, scope.declared).is_some_and(|place| place.is_settled());
+    let mut rests = scope.jvm_prefixes.iter().filter_map(|prefix| parts.strip_prefix(prefix.as_slice()));
+    rests.find(settled)
+}
+
+fn jvm_target<'a>(parts: &'a [String], scope: &Scope<'_>) -> Option<&'a [String]> {
+    if let Some(rest) = after_prefix(parts, scope) {
+        return Some(rest);
     }
     // 접두사를 모르는 모듈이라도 이름 안에 `<컨텍스트>.<계층>` 이나 `shared.ui` 가 보이면 내부다.
     parts.windows(2).enumerate().find_map(|(i, pair)| {

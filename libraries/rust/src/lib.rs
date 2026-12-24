@@ -1,6 +1,7 @@
 //! 빌드할 때 구조를 검사한다. 서비스의 build.rs 에서 [`check`] 를 부른다.
 //! 검사는 같은 태그에 든 실행 파일이 한다. cargo 는 git 의존을 받을 때 레포를 통째로 받으므로 `bin/` 이 함께 온다.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
@@ -22,7 +23,7 @@ pub fn check() {
         .join("../../bin")
         .join(if cfg!(windows) { "bcode.exe" } else { "bcode" });
     let run = Command::new(&bcode)
-        .args(["check", "--config"])
+        .args(["check", "--lang", "rust", "--config"])
         .arg(repo.join(CONFIG))
         .current_dir(repo)
         .output()
@@ -73,12 +74,16 @@ fn is_build_dir(path: &Path) -> bool {
 /// 설정에 적힌 소스 루트. 링크와 대소문자까지 푼 경로다. 확실히 읽지 못하면 `None` 이다.
 ///
 /// 설정의 뜻은 bcode 만 안다. 여기서는 `path = "..."` 한 줄로 적은 흔한 꼴만 읽고, 다른 꼴이 하나라도 있으면 모른다고 한다.
+/// 없는 폴더는 뺀다. 서버를 빌드하는 곳에는 웹의 폴더가 없을 수 있고, 없는 폴더 안에는 볼 것이 없다.
 fn roots(repo: &Path) -> Option<Vec<PathBuf>> {
     let text = fs::read_to_string(repo.join(CONFIG)).ok()?;
     let found: Vec<PathBuf> = text
         .lines()
         .filter_map(plain_path)
-        .map(|path| fs::canonicalize(repo.join(path)).ok())
+        .filter_map(|path| match fs::canonicalize(repo.join(path)) {
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            found => Some(found.ok()),
+        })
         .collect::<Option<_>>()?;
     let all_plain =
         !text.contains('\\') && !found.is_empty() && text.matches("path").count() == text.lines().filter_map(plain_path).count();

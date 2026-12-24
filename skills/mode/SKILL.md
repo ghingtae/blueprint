@@ -44,17 +44,20 @@ description: 코드를 만들고 고치는 모든 일의 시작점이다. 기능
 | `rust` | `../../Docs/languages/rust.md` |
 | `python` | `../../Docs/languages/python.md` |
 | `typescript` (React) | `../../Docs/languages/react.md` |
+| `typescript` (Next.js) | `../../Docs/languages/next.md` |
+| `typescript` (Node.js 서버) | `../../Docs/languages/node.md` |
+| `java` | `../../Docs/languages/java.md` |
 | `swift` | `../../Docs/languages/swift.md` |
 | `kotlin` | `../../Docs/languages/kotlin.md` |
 
-Next.js, Node.js 서버, Java 는 아직 문서가 없다. 비슷한 언어의 구조를 옮겨 짓지 말고 사람에게 알린다.
+`typescript` 는 셋 중 하나만 읽는다. 그 루트의 `package.json` 에 `next` 가 있으면 Next.js, `next` 없이 `react` 가 있으면 React, 둘 다 없으면 Node.js 서버다. Vue 처럼 표에 없는 프레임워크와 언어는 아직 문서가 없다. 비슷한 것의 구조를 옮겨 짓지 말고 사람에게 알린다.
 
 ## 끝내기
 
 모든 일이 이 순서로 끝난다. 플러그인 폴더(`<bcode>`)는 `${CLAUDE_PLUGIN_ROOT}` 다.
 
 1. **문서를 맞춘다.** `Docs/structure.md` 가 있으면 docs 스킬의 "코드를 고친 뒤"를 한다. 구조가 있는데 그 파일이 없으면 docs 스킬로 만들자고 한 번 제안한다. README 처럼 바꾼 동작을 설명하는 다른 문서도 찾아 코드와 맞춘다.
-2. **커밋한다.** 커밋하면 구조 검사, 린트, 테스트가 돈다. 이 레포에 커밋 전 검사가 없으면 직접 돌리고(`"${CLAUDE_PLUGIN_ROOT}/bin/bcode" check` 와 레포의 테스트 명령), setup 스킬로 붙이자고 한 번 제안한다.
+2. **커밋한다.** 커밋하면 구조 검사, 린트, 테스트가 돈다. 이 레포에 커밋 전 검사가 없으면 직접 돌리고(`"${CLAUDE_PLUGIN_ROOT}/bin/bcode" check` 와 레포의 테스트 명령), setup 스킬로 붙이자고 한 번 제안한다. 구조를 어겨도 빌드가 되는 레포(의존성에 bcode 가 없는 레포)면 빌드에서도 막자고 함께 제안한다.
 3. **동작을 확인한다.** `references/run.md` 대로 앱을 켜서 바꾼 동작을 써 보고 기록을 남긴다. 테스트 통과로 대신하지 않는다.
 4. **리뷰받는다.** 구조가 있는 레포면 `arch-reviewer` 에이전트로 배치를 보고, review 스킬로 작성자가 아닌 모델에게 맡긴다. 지적은 직접 돌려 확인한 뒤 고친다. 고쳐서 코드가 바뀌면 앞의 기록은 쓰이지 않으므로 1번부터 다시 한다.
 5. **PR 을 연다.** `references/pr.md` 를 따른다. 본문에 아래 명령이 보여 주는 기록을 옮긴다. 비밀 값과 개인 정보가 섞였으면 지운다.

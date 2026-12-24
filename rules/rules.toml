@@ -112,12 +112,13 @@ title = "실패를 빈 값으로 삼키지 않는다"
 rule = "없음과 실패를 다른 값으로 돌려준다. 예외를 잡아 빈 값, 기본값, null 로 바꾸지 않는다"
 doc = "1편 9.5절"
 fix = "실패는 실패 그대로 돌려주고, 업무 상태로 바꾸는 판단은 유스케이스에서 한다"
-enforced_by = "archcheck (TypeScript 빈 catch), lint (Python Ruff BLE001, S110), ci"
+enforced_by = "archcheck (TypeScript, Java 빈 catch), lint (Python Ruff BLE001, S110), ci"
 
 [domain_allowed]
 python = []
 typescript = []
 rust = ["std", "core", "alloc", "thiserror", "rust_decimal", "uuid", "chrono"]
+java = ["java."]
 kotlin = ["java.", "javax.", "kotlin."]
 swift = ["Foundation"]
 

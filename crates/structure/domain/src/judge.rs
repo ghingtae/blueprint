@@ -43,7 +43,7 @@ pub fn judge(place: &Place, imports: &[Import], file: &ReportPath, scope: &Scope
                         ..
                     }
                 );
-                if in_domain && !domain_allows(package, scope.root) {
+                if in_domain && !domain_allows(package, scope) {
                     let detail = format!("domain 이 외부 라이브러리 {package} 를 import 한다");
                     found.push(Violation::new(RuleId::A08, file.clone(), *line, detail));
                 }
@@ -88,13 +88,14 @@ fn edge_rule(from: &Place, to: &Place, raw: &str, names_symbol: bool) -> Option<
     }
 }
 
-fn domain_allows(package: &str, root: &RootLang) -> bool {
-    if let RootLang::Python { version } = root
+fn domain_allows(package: &str, scope: &Scope<'_>) -> bool {
+    if let RootLang::Python { version } = scope.root
         && is_python_stdlib(package, *version)
     {
         return true;
     }
-    root.lang()
+    scope
+        .lang
         .domain_allowed()
         .iter()
         .any(|allowed| package == *allowed || (allowed.ends_with('.') && package.starts_with(allowed)))

@@ -285,7 +285,7 @@ let package = Package(
 
 ## bcode 설정
 
-target 이름은 `<컨텍스트><계층>`으로 짓습니다. bcode는 이 이름으로 어느 계층을 import했는지 압니다. 공통 코드의 target 이름은 `CoreTypes`, `CorePlatform`입니다.
+target 이름은 `<컨텍스트><계층>`으로 짓습니다. bcode는 이 이름으로 어느 계층을 import했는지 압니다. 공통 코드의 target 이름은 `CoreTypes`, `CorePlatform`입니다. 위반이 있으면 빌드도 실패하게 하려면 [설치 문서](../harness/install.md)의 "빌드에서도 막기"를 따릅니다.
 
 ```toml title="archcheck.toml"
 contexts = ["ordering"]

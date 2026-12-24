@@ -245,6 +245,7 @@ fn only_a_clear_pass_passes() -> Check {
         "결함이 없다\n\n머지해도 된다\n",
         "**머지해도 된다**\n\n",
         "머지해도 된다.",
+        "머지 해도 . * 된다",
         "머지해도 된다\r\n\r\n",
         "{\"merge_ready\": false, \"merge_ready\": true}",
         "머지해도 된다\n\u{b}\u{c}\n",
@@ -253,7 +254,9 @@ fn only_a_clear_pass_passes() -> Check {
     ] {
         assert_eq!(Some(0), verdict(report.as_bytes())?, "{report:?}");
     }
-    // UTF-8 이 아닌 글이 섞인 보고서는 통과로 치지 않는다.
+    // 판정은 마지막 줄만 본다. 그 앞에 UTF-8 이 아닌 글이 있어도 된다.
+    assert_eq!(Some(0), verdict(&[&b"\xff\n"[..], "머지해도 된다\n".as_bytes()].concat())?);
+    // 통과한다는 줄 뒤에 UTF-8 이 아닌 글이 있으면 그 줄이 마지막이 아니다.
     for tail in [&b"\xff\n"[..], b"\xff\n\xeb\xa8\xb8\n"] {
         let report = ["머지해도 된다\n".as_bytes(), tail].concat();
         assert_eq!(Some(1), verdict(&report)?, "{report:?}");

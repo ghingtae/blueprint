@@ -103,6 +103,111 @@ fn a_missing_config_exits_three() -> Check {
     Ok(())
 }
 
+/// Swift 앱과 웹이 함께 있는 레포. 웹 폴더는 아직 없다.
+fn app_and_web() -> Result<tempfile::TempDir, Box<dyn Error>> {
+    let tmp = tempfile::tempdir()?;
+    let config = "contexts = [\"ordering\"]\n[[root]]\npath = \"ios\"\nlang = \"swift\"\n[[root]]\npath = \"web\"\nlang = \"typescript\"\n";
+    fs::write(tmp.path().join("archcheck.toml"), config)?;
+    fs::create_dir_all(tmp.path().join("ios/ordering/domain"))?;
+    fs::write(tmp.path().join("ios/ordering/domain/Order.swift"), "import Foundation\n")?;
+    Ok(tmp)
+}
+
+/// 앱을 빌드하는 곳에는 웹의 소스도 node 도 없을 수 있다.
+#[test]
+fn one_language_is_checked_without_the_folders_and_tools_of_the_others() -> Check {
+    let tmp = app_and_web()?;
+    let without_tools = |lang: &str| {
+        Command::new(env!("CARGO_BIN_EXE_bcode"))
+            .args(["check", "--lang", lang])
+            .current_dir(tmp.path())
+            .env_clear()
+            .output()
+    };
+    let missing = bcode(tmp.path(), &[])?;
+    assert_eq!(Some(1), missing.status.code());
+    assert!(stderr(&missing).contains("'web' 폴더가 없다"), "{}", stderr(&missing));
+    let output = without_tools("swift")?;
+    assert_eq!(Some(0), output.status.code(), "{}", stderr(&output));
+
+    fs::create_dir_all(tmp.path().join("web/ordering/service"))?;
+    fs::write(tmp.path().join("web/ordering/service/a.ts"), "export {};\n")?;
+    let output = without_tools("swift")?;
+    assert_eq!(Some(0), output.status.code(), "{}", stderr(&output));
+    let web = without_tools("typescript")?;
+    assert_eq!(Some(1), web.status.code());
+    assert!(
+        stderr(&web).contains("위반 [A01]") && stderr(&web).contains("node 를 찾지 못해"),
+        "{}",
+        stderr(&web)
+    );
+
+    fs::write(tmp.path().join("ios/ordering/domain/Order.swift"), "import UIKit\n")?;
+    let output = without_tools("swift")?;
+    assert_eq!(Some(1), output.status.code());
+    assert!(
+        stderr(&output).contains("위반 [A08]") && !stderr(&output).contains("web/"),
+        "{}",
+        stderr(&output)
+    );
+    Ok(())
+}
+
+/// Gradle 은 Java 와 Kotlin 을 한 번에 검사한다. 레포에 하나만 있어도 된다.
+#[test]
+fn several_languages_are_checked_together() -> Check {
+    let tmp = app_and_web()?;
+    fs::write(tmp.path().join("ios/ordering/domain/Order.swift"), "import UIKit\n")?;
+    for langs in [
+        ["--lang", "swift", "--lang", "java"],
+        ["--lang", "java", "--lang", "swift"],
+        ["--lang", "swift", "--lang", "swift"],
+    ] {
+        let output = bcode(tmp.path(), &langs)?;
+        assert_eq!(Some(1), output.status.code());
+        assert!(stderr(&output).contains("위반 [A08]"), "{langs:?}: {}", stderr(&output));
+    }
+    let none = bcode(tmp.path(), &["--lang", "kotlin", "--lang", "java"])?;
+    assert_eq!(Some(1), none.status.code());
+    assert!(
+        stderr(&none).contains("lang = \"kotlin\", \"java\" 인 [[root]] 가 없다"),
+        "{}",
+        stderr(&none)
+    );
+    Ok(())
+}
+
+/// 검사할 것이 없거나 설정이 틀렸으면 통과라고 하지 않는다.
+#[test]
+fn one_language_does_not_pass_when_there_is_nothing_to_trust() -> Check {
+    let tmp = app_and_web()?;
+    let none = bcode(tmp.path(), &["--lang", "kotlin"])?;
+    assert_eq!(Some(1), none.status.code());
+    assert!(stderr(&none).contains("lang = \"kotlin\" 인 [[root]] 가 없다"), "{}", stderr(&none));
+    let unknown = bcode(tmp.path(), &["--lang", "cobol"])?;
+    assert_eq!(Some(2), unknown.status.code());
+    assert!(
+        stderr(&unknown).contains("--lang 은 python, typescript, rust, java, kotlin, swift 중 하나다: cobol"),
+        "{}",
+        stderr(&unknown)
+    );
+    let missing = bcode(tmp.path(), &["--lang", "typescript"])?;
+    assert_eq!(Some(1), missing.status.code());
+    assert!(stderr(&missing).contains("'web' 폴더가 없다"), "{}", stderr(&missing));
+    let config = tmp.path().join("archcheck.toml");
+    let text = fs::read_to_string(&config)?;
+    for (broken, said) in [
+        (format!("{text}ignore = [\"a\"]\n"), "알 수 없는 키"),
+        (text.replace("\"web\"", "\"ios/web\""), "겹친다"),
+    ] {
+        fs::write(&config, broken)?;
+        let output = bcode(tmp.path(), &["--lang", "swift"])?;
+        assert_eq!(Some(1), output.status.code());
+        assert!(stderr(&output).contains(said), "{}", stderr(&output));
+    }
+    Ok(())
+}
+
 #[test]
 fn an_unknown_option_is_a_usage_error() -> Check {
     let output = bcode(&fixture("clean"), &["--ignore", "x"])?;

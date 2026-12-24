@@ -692,6 +692,16 @@ fn a_path_that_cannot_be_looked_at_does_not_break_the_guard() -> Check {
     Ok(())
 }
 
+/// 레포 밖의 파일이어도 레포에서 부른 명령이면 묻는다.
+#[test]
+fn guard_asks_from_a_governed_repo_about_a_file_outside_it() -> Check {
+    let lone = tempfile::tempdir()?;
+    let command = format!("rm {}/package.json", lone.path().display());
+    let output = hook("guard", &shell_event("Bash", &command, &fixture("clean")))?;
+    assert!(stdout(&output).contains("\"ask\""), "{}", stdout(&output));
+    Ok(())
+}
+
 #[test]
 fn guard_does_not_ask_when_reading_or_outside_a_governed_repo() -> Check {
     let lone = tempfile::tempdir()?;

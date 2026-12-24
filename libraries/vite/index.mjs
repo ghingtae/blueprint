@@ -12,7 +12,7 @@ export function bcode() {
       root = config.root;
     },
     buildStart() {
-      const run = spawnSync(BCODE, ["check"], { cwd: root, encoding: "utf8", maxBuffer: Infinity });
+      const run = spawnSync(BCODE, ["check", "--lang", "typescript"], { cwd: root, encoding: "utf8", maxBuffer: Infinity });
       if (run.error) this.error(`구조를 검사하지 못했습니다. ${run.error.message}`);
       if (run.status !== 0) this.error(`구조 검사를 통과하지 못했습니다.\n${run.stdout}${run.stderr}`);
     },

@@ -4,6 +4,7 @@
 mod cargo;
 mod config;
 mod git;
+mod java;
 mod line_based;
 mod python;
 mod text;
@@ -25,7 +26,7 @@ impl ConfigPort for TomlConfig {
     }
 }
 
-/// Python, Kotlin, Swift 의 구문 읽기.
+/// Python, Java, Kotlin, Swift 의 구문 읽기.
 pub struct Parsers {
     line_rules: line_based::LineRules,
 }
@@ -43,6 +44,7 @@ impl SyntaxPort for Parsers {
         // 파서의 패닉은 그 파일의 A12 다. 다른 파일의 결과는 남는다.
         let read = catch_unwind(AssertUnwindSafe(|| match kind {
             SourceKind::Python { version } => python::facts(text, version),
+            SourceKind::Java => java::facts(text),
             SourceKind::Kotlin => Ok(self.line_rules.kotlin(text)),
             SourceKind::Swift => Ok(self.line_rules.swift(text)),
         }));

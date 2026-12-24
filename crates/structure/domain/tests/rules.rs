@@ -1,9 +1,9 @@
 //! 자리 판정, import 해석, 의존 방향 판정을 값만 넣어 확인한다.
 
-use core_types::{ContextName, Lang, ReportPath, RuleId, Segments};
+use core_types::{ContextName, ReportPath, RuleId, Segments};
 use structure_domain::{
-    Declared, Import, Place, PythonMinor, RawConfig, RawImport, RawPython, RawRoot, RootDecl, RootLang, RootPresence, RootShape, Scope,
-    declare_head, declare_root, judge, kotlin_prefix, locate_file, resolve,
+    Declared, Framework, Import, Place, PythonMinor, RawConfig, RawImport, RawRoot, RawText, RootDecl, RootLang, RootPresence, RootShape,
+    Scope, classify, declare_head, declare_root, judge, jvm_prefix, locate_file, resolve,
 };
 
 fn declared(contexts: &[&str]) -> Declared {
@@ -28,15 +28,17 @@ fn rules(declared: &Declared, root: &RootLang, shape: RootShape, from: &str, raw
 }
 
 fn judged(declared: &Declared, root: &RootLang, root_path: &str, shape: RootShape, from: &str, raw: RawImport) -> Vec<RuleId> {
+    let from = segments(from);
+    let file = from.as_slice().last().and_then(|name| classify(root, name));
     let scope = Scope {
         declared,
         root,
         root_path,
         shape,
-        kotlin_prefixes: &[strings(&["com", "team", "shop"])],
+        lang: file.map_or(root.lang(), |file| file.lang(root)),
+        jvm_prefixes: &[strings(&["com", "team", "shop"])],
     };
-    let from = segments(from);
-    let place = locate_file(&from, declared, root.lang()).unwrap_or(Place::App);
+    let place = locate_file(&from, declared, root).unwrap_or(Place::App);
     let imports: Vec<Import> = resolve(raw, &from, &scope).into_iter().collect();
     judge(&place, &imports, &ReportPath::new("f"), &scope)
         .into_iter()
@@ -58,32 +60,72 @@ fn spec(text: &str) -> RawImport {
     }
 }
 
+fn jvm(name: &str) -> RawImport {
+    RawImport::JvmName {
+        line: 1,
+        dotted: name.split('.').map(str::to_owned).collect(),
+    }
+}
+
 const PYTHON: RootLang = RootLang::Python { version: None };
+static REACT: RootLang = RootLang::TypeScript {
+    alias: Vec::new(),
+    framework: None,
+};
+static NEXT: RootLang = RootLang::TypeScript {
+    alias: Vec::new(),
+    framework: Some(Framework::Next),
+};
 
 #[test]
 fn files_sit_only_in_the_named_places() {
     let d = declared(&["ordering"]);
-    let at = |path: &str, lang| locate_file(&segments(path), &d, lang).map_err(|m| m.rule);
-    assert_eq!(Ok(Place::App), at("app/main.py", Lang::Python));
-    assert_eq!(Ok(Place::App), at("__init__.py", Lang::Python));
-    assert_eq!(Ok(Place::App), at("vite-env.d.ts", Lang::TypeScript));
-    assert_eq!(Err(RuleId::A01), at("main.py", Lang::Python));
-    assert_eq!(Err(RuleId::A01), at("__init__.py", Lang::TypeScript));
-    assert_eq!(Ok(Place::Core), at("core/ids.py", Lang::Python));
-    assert_eq!(Ok(Place::Core), at("core/platform.py", Lang::Python));
-    assert_eq!(Ok(Place::CorePlatform), at("core/platform/disk.py", Lang::Python));
-    assert_eq!(Ok(Place::SharedUi), at("shared/ui/Button.tsx", Lang::TypeScript));
-    assert_eq!(Err(RuleId::A01), at("shared/ui/button.py", Lang::Python));
-    assert_eq!(Err(RuleId::A01), at("shared/util/x.ts", Lang::TypeScript));
-    assert_eq!(Err(RuleId::A02), at("billing/domain/x.py", Lang::Python));
-    assert_eq!(Err(RuleId::A01), at("ordering/service.py", Lang::Python));
-    assert_eq!(Err(RuleId::A01), at("ordering/services/x.py", Lang::Python));
-    assert_eq!(Err(RuleId::A01), at("ordering/adapter/x.py", Lang::Python));
-    assert_eq!(Err(RuleId::A01), at("ordering/adapter/inbound", Lang::Python));
-    assert!(matches!(
-        at("ordering/adapter/inbound/api.py", Lang::Python),
-        Ok(Place::Context { .. })
-    ));
+    let at = |path: &str, root| locate_file(&segments(path), &d, root).map_err(|m| m.rule);
+    assert_eq!(Ok(Place::App), at("app/main.py", &PYTHON));
+    assert_eq!(Ok(Place::App), at("__init__.py", &PYTHON));
+    assert_eq!(Ok(Place::App), at("vite-env.d.ts", &REACT));
+    assert_eq!(Err(RuleId::A01), at("main.py", &PYTHON));
+    assert_eq!(Err(RuleId::A01), at("__init__.py", &REACT));
+    assert_eq!(Ok(Place::Core), at("core/ids.py", &PYTHON));
+    assert_eq!(Ok(Place::Core), at("core/platform.py", &PYTHON));
+    assert_eq!(Ok(Place::CorePlatform), at("core/platform/disk.py", &PYTHON));
+    assert_eq!(Ok(Place::SharedUi), at("shared/ui/Button.tsx", &REACT));
+    assert_eq!(Err(RuleId::A01), at("shared/ui/button.py", &PYTHON));
+    assert_eq!(Err(RuleId::A01), at("shared/util/x.ts", &REACT));
+    assert_eq!(Err(RuleId::A02), at("billing/domain/x.py", &PYTHON));
+    assert_eq!(Err(RuleId::A01), at("ordering/service.py", &PYTHON));
+    assert_eq!(Err(RuleId::A01), at("ordering/services/x.py", &PYTHON));
+    assert_eq!(Err(RuleId::A01), at("ordering/adapter/x.py", &PYTHON));
+    assert_eq!(Err(RuleId::A01), at("ordering/adapter/inbound", &PYTHON));
+    assert!(matches!(at("ordering/adapter/inbound/api.py", &PYTHON), Ok(Place::Context { .. })));
+}
+
+/// Next.js 는 이 파일들을 `app/` 옆에서만 찾는다. 다른 웹과 서버에서는 그냥 자리를 벗어난 파일이다.
+#[test]
+fn next_places_a_few_files_beside_app() {
+    let d = declared(&["ordering"]);
+    let at = |path: &str, root| locate_file(&segments(path), &d, root).map_err(|m| (m.rule, m.detail));
+    for name in [
+        "proxy.ts",
+        "middleware.js",
+        "instrumentation.ts",
+        "instrumentation-client.ts",
+        "mdx-components.tsx",
+    ] {
+        assert_eq!(Ok(Place::App), at(name, &NEXT), "{name}");
+        let Err((RuleId::A01, said)) = at(name, &REACT) else {
+            panic!("{name}");
+        };
+        assert!(said.contains("framework = \"next\""), "{said}");
+    }
+    for name in ["server.ts", "proxy.mts", "proxy.config.ts", "my-proxy.ts"] {
+        assert_eq!(
+            Err((RuleId::A01, "소스 루트 바로 아래에 파일을 두었다".to_owned())),
+            at(name, &NEXT),
+            "{name}"
+        );
+    }
+    assert!(at("ordering/proxy.ts", &NEXT).is_err());
 }
 
 #[test]
@@ -203,6 +245,7 @@ fn a_typescript_specifier_is_relative_aliased_or_a_package() {
             ("@/payment/".to_owned(), "ordering/domain/".to_owned()),
             ("@/".to_owned(), String::new()),
         ],
+        framework: None,
     };
     let mut d = declared(&["ordering", "payment"]);
     for path in ["src", "./packages/kit/", "web/src"] {
@@ -282,7 +325,8 @@ fn a_cargo_dependency_is_placed_by_path_first_and_by_name_second() {
             root: &RootLang::Rust,
             root_path: "src",
             shape: RootShape::default(),
-            kotlin_prefixes: &[],
+            lang: RootLang::Rust.lang(),
+            jvm_prefixes: &[],
         };
         let from = segments("ordering/domain/Cargo.toml");
         let place = Place::Context {
@@ -326,29 +370,25 @@ fn a_cargo_dependency_is_placed_by_path_first_and_by_name_second() {
 }
 
 #[test]
-fn a_kotlin_package_must_end_with_the_folder_path() {
+fn a_jvm_package_must_end_with_the_folder_path() {
     let package = strings(&["com", "team", "shop", "ordering", "domain"]);
     assert_eq!(
         Some(strings(&["com", "team", "shop"])),
-        kotlin_prefix(Some(&package), &strings(&["ordering", "domain"]))
+        jvm_prefix(Some(&package), &strings(&["ordering", "domain"]))
     );
-    assert_eq!(None, kotlin_prefix(Some(&package), &strings(&["ordering", "application"])));
-    assert_eq!(None, kotlin_prefix(Some(&strings(&["domain"])), &strings(&["ordering", "domain"])));
-    assert_eq!(None, kotlin_prefix(None, &strings(&["ordering", "domain"])));
+    assert_eq!(None, jvm_prefix(Some(&package), &strings(&["ordering", "application"])));
+    assert_eq!(None, jvm_prefix(Some(&strings(&["domain"])), &strings(&["ordering", "domain"])));
+    assert_eq!(None, jvm_prefix(None, &strings(&["ordering", "domain"])));
 }
 
 #[test]
 fn kotlin_and_swift_names_are_placed_by_prefix_and_module_suffix() {
     let d = declared(&["ordering", "learning_report"]);
-    let kotlin = |name: &str| RawImport::KotlinName {
-        line: 1,
-        dotted: name.split('.').map(str::to_owned).collect(),
-    };
     let swift = |raw: &str| RawImport::SwiftModule {
         line: 1,
         raw: raw.to_owned(),
     };
-    let k = |from: &str, name: &str| rules(&d, &RootLang::Kotlin, RootShape::default(), from, kotlin(name));
+    let k = |from: &str, name: &str| rules(&d, &RootLang::Kotlin, RootShape::default(), from, jvm(name));
     assert_eq!(
         [RuleId::A03],
         k("ordering/domain/A.kt", "com.team.shop.ordering.application.Place").as_slice()
@@ -383,6 +423,78 @@ fn kotlin_and_swift_names_are_placed_by_prefix_and_module_suffix() {
     assert!(s("ordering/domain/A.swift", "Foundation", core).is_empty());
 }
 
+/// Java 와 Kotlin 은 한 루트에 섞여 있다. domain 이 쓸 수 있는 이름은 파일의 언어가 정한다.
+#[test]
+fn java_is_judged_by_the_language_of_the_file() {
+    let d = declared(&["ordering"]);
+    for root in [RootLang::Java, RootLang::Kotlin] {
+        let check = |from: &str, name: &str| rules(&d, &root, RootShape::default(), from, jvm(name));
+        assert!(check("ordering/domain/A.java", "java.util.List").is_empty());
+        assert!(check("ordering/domain/A.kt", "javax.inject.Inject").is_empty());
+        for name in ["javax.persistence.Entity", "kotlin.collections.List", "java", "lombok.Data"] {
+            assert_eq!([RuleId::A08], check("ordering/domain/A.java", name).as_slice(), "{name}");
+        }
+        let outbound = "ordering/adapter/outbound/A.java";
+        assert!(check(outbound, "com.team.shop.ordering.application.OrderRepository").is_empty());
+        assert_eq!(
+            [RuleId::A06],
+            check(outbound, "com.team.shop.ordering.application.*").as_slice(),
+            "무엇을 쓰는지 알 수 없으면 포트만 쓴다고 보지 않는다"
+        );
+    }
+}
+
+/// 값에 딸린 이름일 수 있으면 우리 package 로 시작할 때만 의존이다. 라이브러리로 잘못 보지 않는다.
+#[test]
+fn a_name_that_may_belong_to_a_value_is_judged_only_inside_our_packages() {
+    let d = declared(&["ordering", "payment"]);
+    let check = |from: &str, name: &str| {
+        let mention = RawImport::JvmMention {
+            line: 1,
+            dotted: name.split('.').map(str::to_owned).collect(),
+        };
+        rules(&d, &RootLang::Java, RootShape::default(), from, mention)
+    };
+    let domain = "ordering/domain/A.java";
+    for (name, rule) in [
+        ("com.team.shop.payment.domain.Money", RuleId::A04),
+        ("com.team.shop.payment.domain", RuleId::A04),
+        ("com.team.shop.ordering.application.Place", RuleId::A03),
+    ] {
+        assert_eq!([rule], check(domain, name).as_slice(), "{name}");
+    }
+    for name in [
+        "com.team.shop.ordering.domain.Order",
+        "that.Count",
+        "this.params.Reset",
+        "request.payment.application.id",
+        "payment.domain.name",
+        "this.items.size",
+        "limits.quantity.MAX",
+        "core.run",
+    ] {
+        assert!(check(domain, name).is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn a_java_package_may_be_described_in_any_folder() {
+    let d = declared(&["ordering"]);
+    let at = |path: &str| locate_file(&segments(path), &d, &RootLang::Java).map_err(|m| m.rule);
+    for path in [
+        "package-info.java",
+        "ordering/package-info.java",
+        "ordering/adapter/package-info.java",
+    ] {
+        assert_eq!(Ok(Place::Core), at(path), "{path}");
+    }
+    assert!(matches!(at("ordering/domain/package-info.java"), Ok(Place::Context { .. })));
+    assert_eq!(Ok(Place::SharedUi), at("shared/ui/PrimaryButton.java"));
+    assert_eq!(Err(RuleId::A01), at("ShopApplication.java"));
+    assert_eq!(Err(RuleId::A01), at("ordering/Order.java"));
+    assert_eq!(Err(RuleId::A02), at("billing/domain/Bill.java"));
+}
+
 #[test]
 fn the_config_is_rejected_for_what_it_declares() {
     let head = |raw: &RawConfig| declare_head(raw, "archcheck.toml").map_err(|e| e.0);
@@ -412,22 +524,23 @@ fn the_config_is_rejected_for_what_it_declares() {
     };
     assert!(head(&bad_names).is_err_and(|e| e.ends_with(": Billing, core")));
 
-    let root = |lang: &str, python: RawPython| RawRoot {
+    let root = |lang: &str, python: RawText| RawRoot {
         keys: strings(&["path", "lang"]),
         path: Some("src".to_owned()),
         lang: Some(lang.to_owned()),
         alias: Vec::new(),
         python,
+        framework: RawText::Absent,
     };
     let decl = |raw: &RawRoot, presence| declare_root(raw, &presence).map(|r| r.lang).map_err(|e| e.0);
-    let text = |v: &str| RawPython::Text(v.to_owned());
+    let text = |v: &str| RawText::Text(v.to_owned());
     assert_eq!(
         Ok(RootLang::Python {
             version: PythonMinor::new(10)
         }),
         decl(&root("python", text("3.10")), RootPresence::Dir)
     );
-    assert!(decl(&root("python", RawPython::NotText), RootPresence::Dir).is_err_and(|e| e.contains("python")));
+    assert!(decl(&root("python", RawText::NotText), RootPresence::Dir).is_err_and(|e| e.contains("python")));
     assert!(decl(&root("rust", text("3.12")), RootPresence::Dir).is_err_and(|e| e.contains("Python 루트에만")));
     assert!(decl(&root("python", text("2.7")), RootPresence::Dir).is_err());
     assert!(
@@ -435,11 +548,56 @@ fn the_config_is_rejected_for_what_it_declares() {
         "지원하지 않는 버전은 조용히 받지 않는다"
     );
     assert!(decl(&root("python", text("3.99")), RootPresence::Dir).is_err_and(|e| e.contains("3.99")));
-    assert!(decl(&root("go", RawPython::Absent), RootPresence::Dir).is_err_and(|e| e.contains("lang 은")));
-    assert!(decl(&root("rust", RawPython::Absent), RootPresence::Missing).is_err_and(|e| e.contains("폴더가 없다")));
-    assert!(decl(&root("rust", RawPython::Absent), RootPresence::Unknown("권한".to_owned())).is_err_and(|e| e.contains("확인할 수 없다")));
-    assert_eq!(
-        Ok(RootLang::Rust),
-        decl(&root("rust", RawPython::Absent), RootPresence::NotRequired)
+    assert!(decl(&root("go", RawText::Absent), RootPresence::Dir).is_err_and(|e| e.contains("lang 은")));
+    assert!(decl(&root("rust", RawText::Absent), RootPresence::Missing).is_err_and(|e| e.contains("폴더가 없다")));
+    assert!(decl(&root("rust", RawText::Absent), RootPresence::Unknown("권한".to_owned())).is_err_and(|e| e.contains("확인할 수 없다")));
+    assert_eq!(Ok(RootLang::Rust), decl(&root("rust", RawText::Absent), RootPresence::NotRequired));
+    let framework = |lang: &str, value: RawText| {
+        let raw = RawRoot {
+            framework: value,
+            ..root(lang, RawText::Absent)
+        };
+        decl(&raw, RootPresence::Dir)
+    };
+    assert_eq!(Ok(NEXT.clone()), framework("typescript", text("next")));
+    assert_eq!(Ok(REACT.clone()), framework("typescript", RawText::Absent));
+    for (lang, value) in [
+        ("typescript", text("react")),
+        ("typescript", text("Next")),
+        ("typescript", RawText::NotText),
+        ("kotlin", text("next")),
+    ] {
+        assert!(
+            framework(lang, value.clone()).is_err_and(|e| e.contains("값은 \"next\" 하나다")),
+            "{lang} {value:?}"
+        );
+    }
+}
+
+/// 그 파일들은 app/ 처럼 무엇이든 import 한다. 컨텍스트가 그것을 거쳐 다른 곳으로 가는 길이 되면 안 된다.
+#[test]
+fn a_file_that_next_places_is_used_like_app() {
+    let mut d = declared(&["ordering", "payment"]);
+    let root = RootLang::TypeScript {
+        alias: vec![("@/".to_owned(), String::new())],
+        framework: Some(Framework::Next),
+    };
+    d.roots.push(RootDecl {
+        path: "src".to_owned(),
+        lang: root.clone(),
+    });
+    let check = |from: &str, text: &str| rules(&d, &root, RootShape::default(), from, spec(text));
+    assert!(check("proxy.ts", "@/ordering/infrastructure/assembly").is_empty());
+    assert!(check("instrumentation.ts", "./payment/adapter/outbound/db").is_empty());
+    for text in ["@/proxy", "../../../instrumentation", "@/instrumentation-client.js"] {
+        assert_eq!(
+            [RuleId::A07],
+            check("ordering/adapter/inbound/Screen.tsx", text).as_slice(),
+            "{text}"
+        );
+    }
+    assert!(
+        check("ordering/adapter/inbound/Screen.tsx", "@/proxy/x").is_empty(),
+        "그런 이름의 폴더는 이 규칙이 아니다"
     );
 }

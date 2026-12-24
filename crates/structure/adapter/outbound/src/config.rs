@@ -1,6 +1,6 @@
 //! archcheck.toml 의 글을 타입만 맞춘 값으로 읽는다.
 
-use structure_domain::{RawConfig, RawPython, RawRoot};
+use structure_domain::{RawConfig, RawRoot, RawText};
 use toml::{Table, Value};
 
 /// TOML 글을 표로 읽는다. `text` 는 `read_text` 가 BOM 하나를 뗀 글이다.
@@ -51,17 +51,18 @@ fn root(value: &Value) -> Result<RawRoot, String> {
             .ok_or("[[root]] alias 는 접두사와 경로를 문자열로 적는 표다")?,
         Some(_) => return Err("[[root]] alias 는 접두사와 경로를 문자열로 적는 표다".to_owned()),
     };
-    let python = match table.get("python") {
-        None => RawPython::Absent,
-        Some(Value::String(version)) => RawPython::Text(version.clone()),
-        Some(_) => RawPython::NotText,
+    let written = |key: &str| match table.get(key) {
+        None => RawText::Absent,
+        Some(Value::String(value)) => RawText::Text(value.clone()),
+        Some(_) => RawText::NotText,
     };
     Ok(RawRoot {
         keys: table.keys().cloned().collect(),
         path: text("path"),
         lang: text("lang"),
         alias,
-        python,
+        python: written("python"),
+        framework: written("framework"),
     })
 }
 
@@ -71,13 +72,16 @@ mod tests {
 
     #[test]
     fn the_file_is_read_as_written_without_judging_it() {
-        let text = "contexts = [\"ordering\"]\nignore = []\ngenerated = \"one\"\n[[root]]\npath = \"src\"\nlang = \"python\"\npython = 3.10\nalias = { \"@/\" = \"\" }\n";
+        let text = "contexts = [\"ordering\"]\nignore = []\ngenerated = \"one\"\n[[root]]\npath = \"src\"\nlang = \"python\"\npython = 3.10\nframework = \"next\"\nalias = { \"@/\" = \"\" }\n";
         let raw = parse(text).unwrap();
         assert_eq!(vec!["contexts", "generated", "ignore", "root"], raw.keys);
         assert_eq!(None, raw.generated);
         let root = raw.roots.first().unwrap();
         assert_eq!((Some("src"), Some("python")), (root.path.as_deref(), root.lang.as_deref()));
-        assert_eq!(RawPython::NotText, root.python);
+        assert_eq!(
+            (RawText::NotText, RawText::Text("next".to_owned())),
+            (root.python.clone(), root.framework.clone())
+        );
         assert_eq!(vec![("@/".to_owned(), String::new())], root.alias);
     }
 

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use core_types::{ContextName, Segments};
+use core_types::{ContextName, Lang, Segments};
 
 use crate::config::{PythonMinor, RootLang};
 
@@ -14,6 +14,7 @@ pub(crate) const SCRIPT_EXTENSIONS: [&str; 8] = ["ts", "tsx", "js", "jsx", "mts"
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceKind {
     Python { version: Option<PythonMinor> },
+    Java,
     Kotlin,
     Swift,
 }
@@ -30,6 +31,17 @@ pub enum SourceFile {
     Text(SourceKind),
 }
 
+impl SourceFile {
+    /// 이 파일의 언어. Java 와 Kotlin 은 한 루트에 섞어 둘 수 있어 루트의 언어와 다를 수 있다.
+    pub fn lang(self, root: &RootLang) -> Lang {
+        match self {
+            Self::Text(SourceKind::Java) => Lang::Java,
+            Self::Text(SourceKind::Kotlin) => Lang::Kotlin,
+            _ => root.lang(),
+        }
+    }
+}
+
 /// Python `PurePath.suffix` 와 같다. 점으로 시작하거나 끝나는 이름에는 확장자가 없다.
 fn suffix(file_name: &str) -> Option<&str> {
     let dot = file_name.rfind('.')?;
@@ -43,7 +55,13 @@ pub fn classify(root: &RootLang, file_name: &str) -> Option<SourceFile> {
         RootLang::Rust if file_name == "Cargo.toml" => Some(SourceFile::Manifest),
         RootLang::Rust => (ext == Some("rs")).then_some(SourceFile::RustCode),
         RootLang::Python { version } => (ext == Some("py")).then_some(SourceFile::Text(SourceKind::Python { version: *version })),
-        RootLang::Kotlin => matches!(ext, Some("kt" | "kts")).then_some(SourceFile::Text(SourceKind::Kotlin)),
+        // 모듈의 의존을 적는 설정이다. 소스 폴더의 맨 위에만 둘 수 있고 코드를 담지 못한다.
+        RootLang::Java | RootLang::Kotlin if file_name == "module-info.java" => None,
+        RootLang::Java | RootLang::Kotlin => match ext {
+            Some("java") => Some(SourceFile::Text(SourceKind::Java)),
+            Some("kt" | "kts") => Some(SourceFile::Text(SourceKind::Kotlin)),
+            _ => None,
+        },
         RootLang::Swift => (ext == Some("swift")).then_some(SourceFile::Text(SourceKind::Swift)),
         RootLang::TypeScript { .. } => ext
             .is_some_and(|ext| SCRIPT_EXTENSIONS.contains(&ext))
@@ -67,9 +85,9 @@ pub fn skipped(dirs: &[String], contexts: &BTreeSet<ContextName>) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SourceFacts {
     pub imports: Vec<RawImport>,
-    /// TypeScript 의 빈 catch 가 시작하는 줄(L01). 다른 언어는 비어 있다.
+    /// TypeScript 와 Java 의 빈 catch 가 시작하는 줄(L01). 다른 언어는 비어 있다.
     pub empty_catches: Vec<u32>,
-    /// Kotlin 의 package 선언. 선언이 없거나 다른 언어면 `None` 이다. import 가 없는 파일도 이 값으로 자리를 대조한다.
+    /// Java 와 Kotlin 의 package 선언. 선언이 없거나 다른 언어면 `None` 이다. import 가 없는 파일도 이 값으로 자리를 대조한다.
     pub package: Option<Vec<String>>,
 }
 
@@ -99,7 +117,13 @@ pub enum RawImport {
         dev: bool,
         remote: bool,
     },
-    KotlinName {
+    /// Java 와 Kotlin 의 import 문. Java 는 import 하지 않고 코드에 적은 클래스의 전체 이름도 이것이다.
+    JvmName {
+        line: u32,
+        dotted: Vec<String>,
+    },
+    /// Java 코드에 점으로 이어 적었지만 값에 딸린 이름(`order.items`)일 수 있는 것. 아는 접두사로 시작할 때만 우리 코드다.
+    JvmMention {
         line: u32,
         dotted: Vec<String>,
     },
@@ -130,7 +154,10 @@ mod tests {
 
     #[test]
     fn extensions_decide_what_is_checked() {
-        let ts = RootLang::TypeScript { alias: Vec::new() };
+        let ts = RootLang::TypeScript {
+            alias: Vec::new(),
+            framework: None,
+        };
         for name in ["Screen.tsx", "vite-env.d.ts", "types.d.mts", "a.d.js", "legacy.cjs"] {
             assert_eq!(Some(SourceFile::Script), classify(&ts, name), "{name}");
         }
@@ -144,6 +171,15 @@ mod tests {
             Some(SourceFile::Text(SourceKind::Kotlin)),
             classify(&RootLang::Kotlin, "build.gradle.kts")
         );
+        for jvm in [RootLang::Java, RootLang::Kotlin] {
+            let langs = ["Order.java", "Order.kt"].map(|name| classify(&jvm, name).map(|file| file.lang(&jvm)));
+            assert_eq!(
+                [Some(Lang::Java), Some(Lang::Kotlin)],
+                langs,
+                "한 루트에 섞여 있어도 둘 다 검사한다"
+            );
+            assert_eq!(None, classify(&jvm, "module-info.java"));
+        }
     }
 
     #[test]

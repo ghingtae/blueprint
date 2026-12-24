@@ -1,0 +1,7 @@
+contexts = ["ordering"]
+
+[[root]]
+path = "src"
+lang = "typescript"
+framework = "next"
+alias = { "@/" = "" }

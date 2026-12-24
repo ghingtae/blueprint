@@ -87,4 +87,17 @@ fn 커밋한_명세가_코드와_같다() {
 }
 ```
 
-Windows 에서도 돌리면 `.gitattributes` 에 `Docs/api/openapi.json text eol=lf` 를 적는다. Python 도 같다.
+Windows 에서도 돌리면 `.gitattributes` 에 `Docs/api/openapi.json text eol=lf` 를 적는다. 다른 언어도 같다.
+
+## Java, Node.js
+
+bcode 에서 돌려 본 예제가 아직 없다. 아래는 각 라이브러리의 문서에서 확인한 것이다. "지킬 것"과 "명세와 코드를 비교하는 시험"은 그대로 지키고, 처음 붙일 때 켜서 확인한다.
+
+| 쓰는 것 | 명세를 만드는 것 | 주소를 맞추고 끄는 법 |
+|---|---|---|
+| Spring Boot | `springdoc-openapi-starter-webmvc-ui` | `application.properties` 의 `springdoc.api-docs.path` 와 `springdoc.swagger-ui.path`, 끌 때는 `springdoc.api-docs.enabled=false` 와 `springdoc.swagger-ui.enabled=false` |
+| NestJS | `@nestjs/swagger` | 켜는 설정이 있을 때만 `SwaggerModule.setup("docs", app, document, { jsonDocumentUrl: "openapi.json" })` 을 부른다 |
+| Fastify | `@fastify/swagger`. 화면은 `@fastify/swagger-ui` | 켜는 설정이 있을 때만 화면을 등록한다 |
+| Express | 코드에서 저절로 나오지 않는다. 요청과 응답을 스키마로 적고 거기서 명세를 만드는 라이브러리를 고른다 | 켜는 설정이 있을 때만 붙인다 |
+
+Redoc 은 따로 붙인다. 명세 주소를 읽는 HTML 한 장을 `/redoc` 에 둔다.

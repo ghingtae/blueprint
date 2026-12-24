@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 
 use core_platform::{DiskDir, DiskFile, FsError, LinkEnd, Presence, RawPath, ReadError, read_text};
-use core_types::{ReportPath, RuleId, Segments, Violation};
+use core_types::{Lang, ReportPath, RuleId, Segments, Violation};
 use structure_domain::{
     ConfigError, Import, Place, RootLang, Scope, SourceFacts, SourceFile, SourceKind, Unparseable, classify, code_behind, judge,
-    kotlin_prefix, locate_file, locate_target, resolve, rust_crate_dir, skipped,
+    jvm_prefix, locate_file, locate_target, resolve, rust_crate_dir, skipped,
 };
 
 use crate::port::{ConfigPort, ManifestPort, ScriptPort, ScriptToolError, SyntaxPort};
@@ -46,6 +46,8 @@ pub struct CheckRequest {
     pub config: Option<RawPath>,
     /// 비어 있으면 레포 전체를 검사한다.
     pub files: Vec<RawPath>,
+    /// 이 언어들의 소스만 검사한다. 비어 있으면 모든 언어다. 빌드 라이브러리가 자기 언어를 적는다. 다른 언어의 폴더나 도구(node)가 없는 곳에서도 빌드돼야 한다.
+    pub langs: Vec<Lang>,
 }
 
 /// 포트를 꽂은 구조 검사.
@@ -79,7 +81,7 @@ impl Checker<'_> {
                 start.find_config_upward()?.ok_or(CheckError::NoConfig)?
             }
         };
-        let workspace = load(self.config, &config_file).map_err(CheckError::Config)?;
+        let workspace = load(self.config, &config_file, &request.langs).map_err(CheckError::Config)?;
         Ok(if request.files.is_empty() {
             self.check_repo(&workspace)
         } else {
@@ -134,13 +136,13 @@ impl Checker<'_> {
     }
 }
 
-/// 검사 한 번. Kotlin 의 package 접두사처럼 여러 파일이 함께 쓰는 사실을 한 번만 모은다.
+/// 검사 한 번. Java 와 Kotlin 의 package 접두사처럼 여러 파일이 함께 쓰는 사실을 한 번만 모은다.
 struct Run<'c, 'p> {
     checker: &'c Checker<'p>,
     workspace: &'c Workspace,
     report: Report,
     checked: BTreeSet<DiskFile>,
-    kotlin: OnceCell<KotlinPrefixes>,
+    jvm: OnceCell<JvmPrefixes>,
     /// TypeScript 컴파일러가 읽은 파일.
     scripts: BTreeMap<DiskFile, Result<SourceFacts, Unparseable>>,
     /// node 나 typescript 가 없어 다시 묻지 않는 루트.
@@ -150,7 +152,7 @@ struct Run<'c, 'p> {
 }
 
 #[derive(Default)]
-struct KotlinPrefixes {
+struct JvmPrefixes {
     /// 긴 것부터.
     prefixes: Vec<Vec<String>>,
     /// 접두사를 모으다 읽지 못한 파일. 그 파일을 따로 검사하지 않는 실행에서는 여기서 A12 를 낸다.
@@ -165,7 +167,7 @@ impl<'c, 'p> Run<'c, 'p> {
             workspace,
             report: Report::default(),
             checked: BTreeSet::new(),
-            kotlin: OnceCell::new(),
+            jvm: OnceCell::new(),
             scripts: BTreeMap::new(),
             without_compiler: BTreeSet::new(),
             compiler_failure: None,
@@ -173,10 +175,10 @@ impl<'c, 'p> Run<'c, 'p> {
     }
 
     fn finish(mut self) -> Report {
-        if let Some(kotlin) = self.kotlin.take() {
-            let unchecked = kotlin.unreadable.into_iter().filter(|(file, _)| !self.checked.contains(file));
+        if let Some(jvm) = self.jvm.take() {
+            let unchecked = jvm.unreadable.into_iter().filter(|(file, _)| !self.checked.contains(file));
             self.report.violations.extend(unchecked.map(|(_, violation)| violation));
-            self.report.gaps.extend(kotlin.gaps.iter().map(Gap::unlistable));
+            self.report.gaps.extend(jvm.gaps.iter().map(Gap::unlistable));
         }
         self.report.gaps.extend(self.workspace.gaps.iter().cloned());
         if let Some((index, reason)) = self.compiler_failure.take()
@@ -254,7 +256,8 @@ impl<'c, 'p> Run<'c, 'p> {
             root: lang,
             root_path,
             shape: workspace.shapes.get(index).copied().unwrap_or_default(),
-            kotlin_prefixes: &[],
+            lang: kind.lang(lang),
+            jvm_prefixes: &[],
         };
         if kind == SourceFile::Manifest {
             let Some(place) = locate_target(segments.dirs(), declared).filter(Place::is_settled) else {
@@ -271,7 +274,7 @@ impl<'c, 'p> Run<'c, 'p> {
             }
             return;
         }
-        let place = match locate_file(&segments, declared, lang.lang()) {
+        let place = match locate_file(&segments, declared, lang) {
             Ok(place) => place,
             Err(misplaced) => return self.violation(misplaced.rule, &shown, 0, misplaced.detail),
         };
@@ -300,19 +303,19 @@ impl<'c, 'p> Run<'c, 'p> {
             Err(e) => return self.violation(RuleId::A12, &shown, e.line, format!("구문을 해석하지 못했다: {}", e.message)),
         };
         let mut prefixes = Vec::new();
-        if kind == SourceFile::Text(SourceKind::Kotlin) {
-            let Some(own) = kotlin_prefix(facts.package.as_deref(), segments.dirs()) else {
-                let detail = "Kotlin 의 package 선언이 폴더 경로와 다르다. package 는 <접두사>.<컨텍스트>.<계층> 이다";
+        if let SourceFile::Text(SourceKind::Java | SourceKind::Kotlin) = kind {
+            let Some(own) = jvm_prefix(facts.package.as_deref(), segments.dirs()) else {
+                let detail = "package 선언이 폴더 경로와 다르다. package 는 <접두사>.<컨텍스트>.<계층> 이다";
                 return self.violation(RuleId::A01, &shown, 0, detail);
             };
-            prefixes = self.kotlin_prefixes().to_vec();
+            prefixes = self.jvm_prefixes().to_vec();
             if !prefixes.contains(&own) {
                 prefixes.push(own);
                 sort_longest_first(&mut prefixes);
             }
         }
         let scope = Scope {
-            kotlin_prefixes: &prefixes,
+            jvm_prefixes: &prefixes,
             ..scope
         };
         for line in &facts.empty_catches {
@@ -373,19 +376,22 @@ impl<'c, 'p> Run<'c, 'p> {
         }
     }
 
-    /// 모든 Kotlin 루트의 파일에서 모은 package 접두사. 한 번만 모은다.
-    fn kotlin_prefixes(&self) -> &[Vec<String>] {
-        let found = self.kotlin.get_or_init(|| {
-            let mut found = KotlinPrefixes::default();
+    /// 모든 Java, Kotlin 루트의 파일에서 모은 package 접두사. 한 번만 모은다.
+    fn jvm_prefixes(&self) -> &[Vec<String>] {
+        let found = self.jvm.get_or_init(|| {
+            let mut found = JvmPrefixes::default();
             let workspace = self.workspace;
             let mut prefixes = BTreeSet::new();
             for (index, root) in workspace.roots.iter().enumerate() {
-                if !matches!(self.lang(index), Some(RootLang::Kotlin)) {
+                let Some(lang @ (RootLang::Java | RootLang::Kotlin)) = self.lang(index) else {
                     continue;
-                }
+                };
                 let (files, failed) = list_sources(workspace, index, root);
                 found.gaps.extend(failed);
                 for file in files {
+                    let Some(SourceFile::Text(kind)) = classify(lang, &file.file_name().to_string_lossy()) else {
+                        continue;
+                    };
                     let text = match read_text(&file) {
                         Ok(text) => text,
                         Err(ReadError::Absent) => continue,
@@ -396,7 +402,7 @@ impl<'c, 'p> Run<'c, 'p> {
                             continue;
                         }
                     };
-                    let package = match self.checker.syntax.facts(SourceKind::Kotlin, &text) {
+                    let package = match self.checker.syntax.facts(kind, &text) {
                         Ok(facts) => facts.package,
                         Err(e) => {
                             let shown = workspace.config_dir.report_path(file.as_path());
@@ -406,7 +412,7 @@ impl<'c, 'p> Run<'c, 'p> {
                         }
                     };
                     let dirs = root.segments_of(&file).unwrap_or_default();
-                    prefixes.extend(kotlin_prefix(package.as_deref(), dirs.dirs()));
+                    prefixes.extend(jvm_prefix(package.as_deref(), dirs.dirs()));
                 }
             }
             found.prefixes = prefixes.into_iter().collect();
