@@ -33,8 +33,8 @@ mkdocs serve
 
 `stable` 브랜치에 올라간 버전은 자동 업데이트를 켠 모든 사람에게 저절로 갑니다. 그래서 다음을 마친 뒤에만 올립니다.
 
-1. PR 에서 버전을 올립니다. `.claude-plugin/plugin.json` 의 `version`, `Cargo.toml` 과 `libraries/rust/Cargo.toml` 과 `package.json` 의 `version`, `templates/arch.yml`, `Docs/harness/install.md`, 1편의 CI 예제에 적힌 태그입니다.
-2. 독립 리뷰와 푸시 전 검사(`.githooks/pre-push`)를 통과하면 `main` 에 병합합니다. 책은 이때 바로 새 글로 바뀝니다. 새 버전의 설명이 `stable` 보다 먼저 보이므로 나머지 단계를 이어서 합니다.
+1. PR 에서 버전을 올립니다. `.claude-plugin/plugin.json` 의 `version`, `Cargo.toml` 과 `libraries/rust/Cargo.toml` 과 `package.json` 과 `pyproject.toml` 의 `version`, `templates/arch.yml`, `Docs/harness/install.md`, 1편의 CI 예제에 적힌 태그입니다.
+2. 독립 리뷰와 푸시 전 검사(`.githooks/pre-push`)를 통과하면 `main` 에 병합합니다. 책은 이때 바로 새 글로 바뀝니다. 새 버전의 설명이 `stable` 보다 먼저 보이므로 나머지 단계를 이어서 합니다. 푸시 전 검사에는 Python 3.12 가 필요합니다. 없으면 `uv python install 3.12` 로 설치합니다. Swift 와 Gradle 이 없는 컴퓨터에서는 그 라이브러리의 테스트를 건너뜁니다. 라이브러리를 고쳤으면 둘 다 있는 컴퓨터에서 돌립니다.
 3. 병합 커밋에 소스 태그를 붙여 올립니다. GitHub 가 여섯 장비용 실행 파일을 만들고, 소스와 맞는지 확인한 뒤 배포 태그 `v<버전>` 과 Release 를 냅니다. 이때까지는 아무에게도 가지 않습니다.
 
     ```bash

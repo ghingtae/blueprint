@@ -1,0 +1,24 @@
+# git 주소로 설치하는 Python 패키지. 코드는 libraries/python 에 있고 실행 파일을 함께 담는다.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bcode"
+version = "0.4.0"
+description = "bcode 의 실행 파일과, 테스트를 시작할 때 구조를 검사하는 pytest 플러그인"
+license = "MIT"
+requires-python = ">=3.9"
+
+[project.scripts]
+bcode = "bcode:main"
+
+[project.entry-points.pytest11]
+bcode = "bcode.pytest_plugin"
+
+[tool.setuptools]
+packages = ["bcode", "bcode.bin"]
+package-dir = { "bcode" = "libraries/python", "bcode.bin" = "bin" }
+
+[tool.setuptools.package-data]
+"bcode.bin" = ["*"]

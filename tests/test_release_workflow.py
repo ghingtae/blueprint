@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -586,12 +587,12 @@ class UploadAnswer(unittest.TestCase):
             '{"id":7,"name":"a","size":NaN}': "",
         }
         for answer, expected in cases.items():
-            out = subprocess.run(["python3", str(self.SCRIPT), "a"], input=answer.encode(), capture_output=True, check=True)
+            out = subprocess.run([sys.executable, str(self.SCRIPT), "a"], input=answer.encode(), capture_output=True, check=True)
             self.assertEqual(expected, out.stdout.decode().strip(), answer)
 
     def test_a_reply_that_is_not_utf8_does_not_pass(self):
         """34차 리뷰. 표준 입력을 로케일로 풀면 잘못된 UTF-8 이 대리 문자로 바뀌어 JSON 검사를 통과할 수 있었다."""
-        out = subprocess.run(["python3", str(self.SCRIPT), "a"], input=b'{"id":7,"name":"a","x":"' + bytes([0xFF]) + b'"}', capture_output=True, check=True)
+        out = subprocess.run([sys.executable, str(self.SCRIPT), "a"], input=b'{"id":7,"name":"a","x":"' + bytes([0xFF]) + b'"}', capture_output=True, check=True)
         self.assertEqual(b"", out.stdout.strip())
 
 

@@ -62,7 +62,7 @@ blueprint/
 │       ├── Cargo.toml
 │       ├── src/main.rs
 │       └── tests/             실행 파일을 띄워 종료 코드와 출력을 확인하는 통합 테스트
-├── libraries/                 서비스의 빌드에서 bin/bcode 를 부르는 Vite 플러그인과 build.rs 용 crate. 규칙이 없어 소스 루트 밖에 둔다
+├── libraries/                 서비스의 빌드에서 bin/bcode 를 부르는 라이브러리. vite, rust, swift, kotlin, python. 규칙이 없어 소스 루트 밖에 둔다
 ├── rules/rules.toml           규칙 원천. 스킬과 문서가 읽고, core-types 가 빌드 때 포함한다
 ├── tests/fixtures/            계약. expect.toml 에 적은 위반만 나와야 한다
 ├── tests/*.py                 실행 파일, 셸 스크립트, 템플릿, 워크플로를 밖에서 부르는 테스트
@@ -1227,7 +1227,7 @@ Windows 와 Linux 에서는 여전히 이 장비로 아무것도 돌리지 않�
 - 지우기 직전 커밋(e7b150c)에서 2단계의 비교가 통과했다. 옛 테스트의 `hooks`, `docs`, `update_notice`, `new_service` 를 실행 파일에 대고 돌려, Python 판의 속을 바꿔 치우는 것 말고는 통과하는 것도 확인했다.
 - 비교 도구에만 있던 사례(보호 파일과 설정을 다루는 셸 명령, PR 병합 명령, 리뷰 판정, 컴파일러마다 다르게 읽는 TypeScript 코드)는 Rust 테스트로 옮겼다. `tests/test_docs.py` 는 실행 파일을 부르게 바꿔 남겼다.
 - 계획과 달리 `Parity/compare.py` 와 `gen_ntpath_cases.py` 는 남긴다. 기준이 Python 판이 아니라 CPython 이라, 파서를 올릴 때 읽기가 달라지는 것을 잡는 일은 그대로 필요하다.
-- 레포를 고치는 사람에게는 Python 3.15 가 여전히 필요하다. 플러그인을 쓰는 사람에게는 필요 없다.
+- 레포를 고치는 사람에게는 Python 3.15 와, 푸시 전 검사가 쓰는 3.12(없으면 `uv python install 3.12`)가 여전히 필요하다. 플러그인을 쓰는 사람에게는 필요 없다.
 
 ### 5단계. v0.3.0
 

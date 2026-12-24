@@ -59,12 +59,20 @@ Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 �
 4. 레포 최상위에서 `<blueprint>/bin/bcode check` 를 돌려 설정이 읽히는지 확인합니다.
 5. Claude 에게 "커밋 전에 검사하게 해 줘"라고 말합니다. `setup` 스킬이 그 레포의 명령을 찾아 pre-commit 과 pre-push 를 만들고, 돌려서 통과하는지 확인합니다. 이미 bcode 를 쓰던 레포도 이 단계만 하면 됩니다.
 
-**빌드에서도 막기.** AI 나 플러그인을 쓰지 않는 사람이 고쳐도, 구조를 어기면 빌드가 실패하게 합니다. 배포 태그를 의존성으로 받으면 검사기가 함께 옵니다. 지금은 Vite 와 Rust 를 지원합니다.
+**빌드에서도 막기.** AI 나 플러그인을 쓰지 않는 사람이 고쳐도, 구조를 어기면 빌드가 실패하게 합니다. 배포 태그를 의존성으로 받으면 검사기가 함께 옵니다. 다섯 언어를 모두 지원하고, Claude 에게 "빌드에서도 막아 줘"라고 하면 `setup` 스킬이 넣습니다.
+
+| 언어 | 넣는 곳 | 막히는 때 |
+|---|---|---|
+| React(Vite) | `vite.config.ts` | `vite build` |
+| Rust | `app` 의 `Cargo.toml`, `build.rs` | `app` 을 빌드할 때 |
+| Swift | `Package.swift` | Xcode 와 `swift build` |
+| Kotlin | `settings.gradle.kts`, `build.gradle.kts` | 코드를 컴파일할 때 |
+| Python | `pyproject.toml` | `pytest` 를 시작할 때 |
 
 Vite 는 패키지를 설치하고 `vite.config.ts` 의 `plugins` 맨 앞에 넣습니다.
 
 ```bash
-npm install -D github:ghingtae/tool-rust-blueprint-bcode#v0.3.1
+npm install -D github:ghingtae/tool-rust-blueprint-bcode#v0.4.0
 ```
 
 ```ts title="vite.config.ts"
@@ -79,7 +87,7 @@ Rust 는 실행 파일을 만드는 `app` crate 에 넣습니다. 다른 crate �
 
 ```toml title="Cargo.toml"
 [build-dependencies]
-bcode-build = { git = "https://github.com/ghingtae/tool-rust-blueprint-bcode", tag = "v0.3.1" }
+bcode-build = { git = "https://github.com/ghingtae/tool-rust-blueprint-bcode", tag = "v0.4.0" }
 ```
 
 ```rust title="build.rs"
@@ -88,7 +96,57 @@ fn main() {
 }
 ```
 
-`vite.config.ts` 와 `build.rs` 에서 검사를 빼는 것은 AI가 혼자 하지 못하고 사람에게 묻습니다. `Cargo.toml` 은 의존을 더할 때마다 고치는 파일이라 묻지 않습니다. 그래서 거기에 `build = false` 를 적으면 검사가 빠집니다. PR 에서 `app` 의 `Cargo.toml` 이 바뀌면 그 줄을 봅니다. 사람이 직접 빼는 것은 막지 않습니다.
+Swift 는 `Package.swift` 에 의존을 적고, 앱이 늘 빌드하는 target 하나에 플러그인을 붙입니다. 그 target 하나만 빌드해도 레포 전체를 검사합니다. 플러그인을 붙이지 않은 target 만 따로 빌드하면 검사하지 않습니다.
+
+```swift title="Package.swift"
+dependencies: [
+    .package(url: "https://github.com/ghingtae/tool-rust-blueprint-bcode", exact: "0.4.0"),
+],
+targets: [
+    .target(
+        name: "OrderingDomain",
+        path: "Sources/ordering/domain",
+        plugins: [.plugin(name: "Bcode", package: "tool-rust-blueprint-bcode")]
+    ),
+]
+```
+
+Xcode 는 처음 빌드할 때 이 플러그인을 믿을지 묻습니다. 사람이 확인하고 허용합니다. 터미널에서 `xcodebuild` 로 빌드하면 묻지 않고 실패하므로 `-skipPackagePluginValidation` 을 붙입니다. 이 옵션은 그 빌드가 쓰는 플러그인을 모두 확인 없이 허용합니다.
+
+Kotlin 은 Gradle 이 GitHub 에서 플러그인을 바로 받게 합니다. 최상위 `settings.gradle.kts` 와 `build.gradle.kts` 에 적으면 모든 모듈에 적용됩니다.
+
+```kotlin title="settings.gradle.kts"
+sourceControl {
+    gitRepository(uri("https://github.com/ghingtae/tool-rust-blueprint-bcode.git")) {
+        rootDir = "libraries/kotlin"
+        producesModule("io.github.ghingtae:bcode-gradle")
+    }
+}
+```
+
+```kotlin title="build.gradle.kts"
+buildscript {
+    dependencies { classpath("io.github.ghingtae:bcode-gradle:v0.4.0") }
+}
+
+plugins {
+    // 쓰던 플러그인을 그대로 둡니다.
+}
+
+apply(plugin = "io.github.ghingtae.bcode")
+```
+
+`buildscript` 는 `plugins` 보다 위에 적습니다. 이미 `buildscript` 가 있으면 그 안에 `classpath` 줄만 더합니다. Gradle 을 돌리는 Java 는 17 이상이어야 합니다. 검사만 하려면 `./gradlew bcodeCheck` 를 실행합니다.
+
+Python 은 빌드 단계가 없으므로 테스트가 막습니다. 설치만 하면 `pytest` 가 시작할 때 저절로 검사합니다.
+
+```bash
+uv add --dev "bcode @ git+https://github.com/ghingtae/tool-rust-blueprint-bcode@v0.4.0"
+```
+
+테스트를 돌리지 않고 서버를 켜거나 배포하면 막지 못합니다. Docker 이미지를 만들 때도 막으려면, 개발용 의존성을 설치하는 빌드 단계에서 `archcheck.toml` 과 소스를 복사한 뒤 `RUN uv run bcode check` 를 실행합니다.
+
+`vite.config.ts` 와 `build.rs` 에서 검사를 빼는 것은 AI가 혼자 하지 못하고 사람에게 묻습니다. `Cargo.toml`, `Package.swift`, Gradle 설정, `pyproject.toml` 은 의존을 더할 때마다 고치는 파일이라 묻지 않습니다. 그래서 거기서 bcode 를 지우거나 `Cargo.toml` 에 `build = false` 를 적으면 검사가 빠집니다. PR 에서 이 파일들이 바뀌면 그 줄을 봅니다. 사람이 직접 빼는 것은 막지 않습니다.
 
 **blueprint 를 포크해 쓰는 경우.** 포크에도 `stable` 브랜치를 만들고 다음을 모두 포크로 맞춥니다. 하나라도 원본을 가리키면 CI 와 각자의 Claude Code 가 서로 다른 검사기를 씁니다.
 

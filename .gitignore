@@ -4,3 +4,8 @@ __pycache__/
 site/
 target/
 /bin/
+.build/
+.gradle/
+/build/
+/libraries/kotlin/build/
+*.egg-info/

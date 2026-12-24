@@ -176,7 +176,7 @@ Python은 컴파일 단계에서 폴더 사이의 import를 막지 않습니다.
 
 ## bcode 설정
 
-`python`에는 서비스가 쓰는 버전을 적습니다.
+`python`에는 서비스가 쓰는 버전을 적습니다. 위반이 있으면 테스트도 실패하게 하려면 [설치 문서](../harness/install.md)의 "빌드에서도 막기"를 따릅니다.
 
 ```toml title="archcheck.toml"
 contexts = ["recommendation"]
