@@ -41,7 +41,7 @@ impl Checker<'_> {
         let Some(config_file) = end.parent().find_config_upward()? else {
             return Ok(Outcome::Nothing);
         };
-        Ok(match load(self.config, &config_file, None) {
+        Ok(match load(self.config, &config_file, &[]) {
             Ok(workspace) => Outcome::Checked(self.check_files(&workspace, std::slice::from_ref(end))),
             Err(e) => Outcome::Config(e),
         })
@@ -52,7 +52,7 @@ impl Checker<'_> {
         let Some(config_file) = cwd.on_disk()?.find_config_upward()? else {
             return Ok(Outcome::Nothing);
         };
-        let workspace = match load(self.config, &config_file, None) {
+        let workspace = match load(self.config, &config_file, &[]) {
             Ok(workspace) => workspace,
             Err(e) => return Ok(Outcome::Config(e)),
         };

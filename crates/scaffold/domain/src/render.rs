@@ -12,7 +12,7 @@ const fn commands(lang: Lang) -> (&'static str, &'static str) {
         Lang::Rust => ("cargo build --workspace", "cargo test --workspace"),
         Lang::Python => ("python -m build", "python -m pytest"),
         Lang::TypeScript => ("npm run build", "npm test"),
-        Lang::Kotlin => ("./gradlew assemble", "./gradlew test"),
+        Lang::Java | Lang::Kotlin => ("./gradlew assemble", "./gradlew test"),
         Lang::Swift => ("swift build", "swift test"),
     }
 }
@@ -61,8 +61,10 @@ pub(crate) fn config(service: &NewService) -> String {
         format!("path = \"{}\"", service.root),
         format!("lang = \"{}\"", service.lang.name()),
     ]);
-    if let Some(python) = &service.python {
-        lines.push(format!("python = {}", quoted(python, false)));
+    for (key, value) in [("framework", &service.framework), ("python", &service.python)] {
+        if let Some(value) = value {
+            lines.push(format!("{key} = {}", quoted(value, false)));
+        }
     }
     if !service.alias.is_empty() {
         let pairs: Vec<String> = service

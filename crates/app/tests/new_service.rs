@@ -381,3 +381,26 @@ fn a_root_that_sits_on_a_file_to_create_leaves_the_folder_empty() -> Check {
     }
     Ok(())
 }
+
+/// Next.js 레포는 처음부터 `src/proxy.ts` 를 둘 수 있다. 모르는 프레임워크나 다른 언어에 적은 것은 만들기 전에 막는다.
+#[test]
+fn a_next_repo_is_told_apart_from_other_webs() -> Check {
+    let tmp = tempfile::tempdir()?;
+    for (args, code) in [(with("--framework", "vue"), 1), (with("--framework", "next"), 0)] {
+        let output = new_service(tmp.path(), &args)?;
+        assert_eq!(Some(code), output.status.code(), "{}", stderr(&output));
+        assert_eq!(code != 0, is_empty(tmp.path())?);
+    }
+    fs::write(tmp.path().join("src/proxy.ts"), "export function proxy() {}\n")?;
+    let checked = bcode().arg("check").current_dir(tmp.path()).output()?;
+    assert_eq!(Some(0), checked.status.code(), "{}", stderr(&checked));
+
+    let mut args = with("--framework", "next");
+    args.extend(["--lang", "rust"]);
+    let other = tempfile::tempdir()?;
+    let output = new_service(other.path(), &args)?;
+    assert_eq!(Some(1), output.status.code());
+    assert!(stderr(&output).contains("framework 는 TypeScript 루트에만"), "{}", stderr(&output));
+    assert!(is_empty(other.path())?);
+    Ok(())
+}

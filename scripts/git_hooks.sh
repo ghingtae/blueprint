@@ -80,6 +80,9 @@ defaults() {
     typescript:lint) printf '%s\n' package.json "npm run lint" ;;
     typescript:test) printf '%s\n' package.json "npm test" ;;
     typescript:build) printf '%s\n' package.json "npm run build" ;;
+    java:lint) printf '%s\n' gradlew "./gradlew check -x test" ;;
+    java:test) printf '%s\n' gradlew "./gradlew test" ;;
+    java:build) printf '%s\n' gradlew "./gradlew assemble" ;;
     kotlin:lint) printf '%s\n' gradlew "./gradlew lint" ;;
     kotlin:test) printf '%s\n' gradlew "./gradlew test" ;;
     kotlin:build) printf '%s\n' gradlew "./gradlew assemble" ;;

@@ -90,6 +90,7 @@ fn request() -> Request {
             name: "demo".to_owned(),
             summary: "시험".to_owned(),
             lang: Lang::Python,
+            framework: None,
             root: "src".to_owned(),
             contexts: vec!["ordering".to_owned()],
             python: None,

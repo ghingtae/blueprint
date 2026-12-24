@@ -1,4 +1,4 @@
-// 구조를 어기면 컴파일하지 않는다. 서비스의 최상위 build.gradle.kts 가 받아서 부른다(Docs/harness/install.md 의 "빌드에서도 막기").
+// 구조를 어기면 컴파일하지 않는다. 서비스의 최상위 build.gradle.kts 나 build.gradle 이 받아서 부른다(Docs/harness/install.md 의 "빌드에서도 막기").
 // 검사는 같은 태그의 실행 파일이 한다. 버전이 정해진 파일은 Gradle 이 한 번만 받아 캐시에 두므로, 그 뒤에는 GitHub 에 닿지 않아도 빌드된다.
 def version = '0.4.0'
 
@@ -26,7 +26,8 @@ def check = rootProject.tasks.register('bcodeCheck', Exec) {
     workingDir = rootProject.projectDir
     def file = bcode.singleFile
     file.setExecutable(true)
-    commandLine file.path, 'check', '--lang', 'kotlin'
+    // 둘은 한 모듈에 섞여 있고 서로 import 한다.
+    commandLine file.path, 'check', '--lang', 'kotlin', '--lang', 'java'
 }
 
 // compileKotlin, compileDebugKotlin, compileJava 처럼 컴파일하는 작업만 막는다. clean 과 IDE 의 동기화는 위반이 있어도 된다.

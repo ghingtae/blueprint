@@ -153,6 +153,30 @@ fn one_language_is_checked_without_the_folders_and_tools_of_the_others() -> Chec
     Ok(())
 }
 
+/// Gradle 은 Java 와 Kotlin 을 한 번에 검사한다. 레포에 하나만 있어도 된다.
+#[test]
+fn several_languages_are_checked_together() -> Check {
+    let tmp = app_and_web()?;
+    fs::write(tmp.path().join("ios/ordering/domain/Order.swift"), "import UIKit\n")?;
+    for langs in [
+        ["--lang", "swift", "--lang", "java"],
+        ["--lang", "java", "--lang", "swift"],
+        ["--lang", "swift", "--lang", "swift"],
+    ] {
+        let output = bcode(tmp.path(), &langs)?;
+        assert_eq!(Some(1), output.status.code());
+        assert!(stderr(&output).contains("위반 [A08]"), "{langs:?}: {}", stderr(&output));
+    }
+    let none = bcode(tmp.path(), &["--lang", "kotlin", "--lang", "java"])?;
+    assert_eq!(Some(1), none.status.code());
+    assert!(
+        stderr(&none).contains("lang = \"kotlin\", \"java\" 인 [[root]] 가 없다"),
+        "{}",
+        stderr(&none)
+    );
+    Ok(())
+}
+
 /// 검사할 것이 없거나 설정이 틀렸으면 통과라고 하지 않는다.
 #[test]
 fn one_language_does_not_pass_when_there_is_nothing_to_trust() -> Check {
@@ -163,10 +187,13 @@ fn one_language_does_not_pass_when_there_is_nothing_to_trust() -> Check {
     let unknown = bcode(tmp.path(), &["--lang", "cobol"])?;
     assert_eq!(Some(2), unknown.status.code());
     assert!(
-        stderr(&unknown).contains("--lang 은 python, typescript, rust, kotlin, swift 중 하나다: cobol"),
+        stderr(&unknown).contains("--lang 은 python, typescript, rust, java, kotlin, swift 중 하나다: cobol"),
         "{}",
         stderr(&unknown)
     );
+    let missing = bcode(tmp.path(), &["--lang", "typescript"])?;
+    assert_eq!(Some(1), missing.status.code());
+    assert!(stderr(&missing).contains("'web' 폴더가 없다"), "{}", stderr(&missing));
     let config = tmp.path().join("archcheck.toml");
     let text = fs::read_to_string(&config)?;
     for (broken, said) in [

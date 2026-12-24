@@ -14,6 +14,7 @@ pub struct Inputs {
     pub name: String,
     pub summary: String,
     pub lang: Lang,
+    pub framework: Option<String>,
     pub root: String,
     /// `이름=설명`. 설명은 없어도 된다.
     pub contexts: Vec<String>,
@@ -45,6 +46,7 @@ pub struct NewService {
     name: String,
     summary: String,
     lang: Lang,
+    framework: Option<String>,
     root: String,
     contexts: Vec<(String, String)>,
     python: Option<String>,
@@ -87,6 +89,7 @@ impl NewService {
             name: inputs.name,
             summary: inputs.summary,
             lang: inputs.lang,
+            framework: inputs.framework,
             root: inputs.root,
             contexts: contexts.collect(),
             python: inputs.python,

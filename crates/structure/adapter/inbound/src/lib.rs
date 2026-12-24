@@ -18,7 +18,7 @@ pub const FAILED: u8 = 1;
 pub const BAD_USAGE: u8 = 2;
 pub const NO_CONFIG: u8 = 3;
 
-/// `bcode check [--config PATH] [--lang LANG] [FILE...]`. `args` 는 `check` 다음의 인자다.
+/// `bcode check [--config PATH] [--lang LANG]... [FILE...]`. `args` 는 `check` 다음의 인자다.
 /// 위반과 검사하지 못한 것은 stderr 로, "위반 없음"은 stdout 으로 낸다.
 pub fn check(args: Vec<OsString>, cwd: PathBuf, checker: &Checker<'_>, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<u8> {
     let request = match parse(args, cwd) {
@@ -26,7 +26,7 @@ pub fn check(args: Vec<OsString>, cwd: PathBuf, checker: &Checker<'_>, out: &mut
         Err(e) => {
             writeln!(
                 err,
-                "bcode check: {e}\n쓰는 법: bcode check [--config PATH] [--lang LANG] [FILE...]"
+                "bcode check: {e}\n쓰는 법: bcode check [--config PATH] [--lang LANG]... [FILE...]"
             )?;
             return Ok(BAD_USAGE);
         }
@@ -76,12 +76,12 @@ fn parse(args: Vec<OsString>, cwd: PathBuf) -> Result<CheckRequest, lexopt::Erro
         cwd: RawPath::new(cwd.clone()),
         config: None,
         files: Vec::new(),
-        lang: None,
+        langs: Vec::new(),
     };
     while let Some(arg) = parser.next()? {
         match arg {
             lexopt::Arg::Long("config") => request.config = Some(RawPath::new(cwd.join(parser.value()?))),
-            lexopt::Arg::Long("lang") => request.lang = Some(lang(&parser.value()?)?),
+            lexopt::Arg::Long("lang") => request.langs.push(lang(&parser.value()?)?),
             lexopt::Arg::Value(file) => request.files.push(RawPath::new(cwd.join(file))),
             other => return Err(other.unexpected()),
         }

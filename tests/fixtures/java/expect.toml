@@ -1,0 +1,18 @@
+violations = [
+  ["A01", "server/src/main/java/com/team/shop/OrderService.java", 0],
+  ["A02", "server/src/main/java/com/team/shop/billing/domain/Bill.java", 0],
+  ["A07", "server/src/main/java/com/team/shop/core/Ids.java", 3],
+  ["A08", "server/src/main/java/com/team/shop/ordering/domain/Order.java", 3],
+  ["A03", "server/src/main/java/com/team/shop/ordering/domain/Order.java", 5],
+  ["A08", "server/src/main/java/com/team/shop/ordering/domain/Order.java", 9],
+  ["A01", "server/src/main/java/com/team/shop/ordering/domain/Moved.java", 0],
+  ["A12", "server/src/main/java/com/team/shop/ordering/domain/Numbered.java", 3],
+  ["A04", "server/src/main/java/com/team/shop/ordering/application/PlaceOrder.java", 13],
+  ["A05", "server/src/main/java/com/team/shop/ordering/adapter/inbound/OrderController.java", 3],
+  ["L01", "server/src/main/java/com/team/shop/ordering/adapter/inbound/OrderController.java", 11],
+  ["A06", "server/src/main/java/com/team/shop/ordering/adapter/outbound/JdbcOrders.java", 3],
+  ["A04", "server/src/main/java/com/team/shop/ordering/adapter/outbound/Rows.kt", 3],
+  ["A07", "server/src/main/java/com/team/shop/payment/package-info.java", 5],
+  ["A03", "android/src/main/java/com/team/mobile/ordering/domain/Draft.java", 3],
+  ["A08", "android/src/main/java/com/team/mobile/ordering/domain/Draft.java", 4],
+]

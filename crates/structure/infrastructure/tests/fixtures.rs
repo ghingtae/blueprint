@@ -14,7 +14,7 @@ type Check = Result<(), Box<dyn Error>>;
 type Found = BTreeSet<(String, String, u32)>;
 
 /// 지금 있는 fixture 수. 폴더를 읽지 못해 조용히 줄어든 채 통과하지 않게 하한으로 둔다.
-const FIXTURE_COUNT: usize = 23;
+const FIXTURE_COUNT: usize = 25;
 
 fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures")
@@ -26,7 +26,7 @@ fn check(dir: &Path) -> Result<Result<Report, CheckError>, String> {
         cwd: RawPath::new(dir),
         config: None,
         files: Vec::new(),
-        lang: None,
+        langs: Vec::new(),
     };
     Ok(structure.checker().check(&request))
 }

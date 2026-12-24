@@ -33,12 +33,13 @@ pub enum Lang {
     Python,
     TypeScript,
     Rust,
+    Java,
     Kotlin,
     Swift,
 }
 
 impl Lang {
-    pub const ALL: [Self; 5] = [Self::Python, Self::TypeScript, Self::Rust, Self::Kotlin, Self::Swift];
+    pub const ALL: [Self; 6] = [Self::Python, Self::TypeScript, Self::Rust, Self::Java, Self::Kotlin, Self::Swift];
 
     /// archcheck.toml 의 `lang` 값.
     pub const fn name(self) -> &'static str {
@@ -46,6 +47,7 @@ impl Lang {
             Self::Python => "python",
             Self::TypeScript => "typescript",
             Self::Rust => "rust",
+            Self::Java => "java",
             Self::Kotlin => "kotlin",
             Self::Swift => "swift",
         }
@@ -61,6 +63,7 @@ impl Lang {
             Self::Python => DOMAIN_ALLOWED_PYTHON,
             Self::TypeScript => DOMAIN_ALLOWED_TYPESCRIPT,
             Self::Rust => DOMAIN_ALLOWED_RUST,
+            Self::Java => DOMAIN_ALLOWED_JAVA,
             Self::Kotlin => DOMAIN_ALLOWED_KOTLIN,
             Self::Swift => DOMAIN_ALLOWED_SWIFT,
         }
