@@ -245,7 +245,7 @@ Java 컴파일러는 한 모듈 안의 패키지 사이를 막지 않습니다. 
 
 `java.`으로 시작하는 패키지는 `java.sql`이라도 domain에서 막지 않습니다. 문자열로 적은 클래스 이름도 읽지 못합니다. 이 둘은 리뷰에서 봅니다.
 
-`javax.`로 시작하는 패키지, Lombok, JSpecify는 domain에서 막습니다. 값만 담는 클래스는 Lombok 대신 `record`로 씁니다.
+`javax.`로 시작하는 패키지, Lombok, JSpecify는 domain에서 막습니다. 값만 담는 클래스는 Lombok 대신 `record`로 쓰고, `@NullMarked` 같은 null 표시는 domain에 달지 않습니다.
 
 Gradle 빌드도 실패하게 하려면 [설치 문서](../harness/install.md)의 "빌드에서도 막기"를 따릅니다. Maven 빌드는 아직 막지 못합니다. 커밋 전 검사와 CI로 막습니다.
 

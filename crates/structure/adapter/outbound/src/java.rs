@@ -95,16 +95,22 @@ fn names_a_type(before: Token<'_>, after: &[Placed<'_>]) -> bool {
 }
 
 /// 값을 가리킬 수 있는 낱말. 점 없이 홀로 나온 낱말은 모두 넣는다. `that.Count` 의 `that` 은 어딘가에 홀로 나와 선언되고, package 이름의 첫 낱말에는 늘 점이 붙는다.
+/// `import static a.B.limits;` 로 들여온 `limits` 는 선언이 이 파일에 없으므로 따로 넣는다.
 fn values<'t>(tokens: &[Placed<'t>]) -> BTreeSet<&'t str> {
-    let dot = |at: Option<usize>| {
-        at.and_then(|at| tokens.get(at))
-            .is_some_and(|(_, token)| *token == Token::Mark('.'))
-    };
+    use Token::{Mark, Word};
+
+    let dot = |at: Option<usize>| at.and_then(|at| tokens.get(at)).is_some_and(|(_, token)| *token == Mark('.'));
     let alone = tokens.iter().enumerate().filter_map(|(at, (_, token))| match token {
-        Token::Word(word) if !dot(at.checked_sub(1)) && !dot(Some(at + 1)) => Some(*word),
+        Word(word) if !dot(at.checked_sub(1)) && !dot(Some(at + 1)) => Some(*word),
         _ => None,
     });
-    alone.chain(["this", "super"]).collect()
+    let brought_in = tokens
+        .split(|(_, token)| *token == Mark(';'))
+        .filter_map(|statement| match statement {
+            [(_, Word("import")), (_, Word("static")), .., (_, Word(name))] => Some(*name),
+            _ => None,
+        });
+    alone.chain(brought_in).chain(["this", "super"]).collect()
 }
 
 /// 점으로 이은 이름과 그 뒤의 낱말들. `*` 는 이름의 끝이다.
@@ -281,6 +287,17 @@ class Text {
             at(7, "that.Count"),
         ];
         assert_eq!(members.as_slice(), named(&imports, true).as_slice());
+        Ok(())
+    }
+
+    /// static import 한 필드는 이 파일에 선언이 없어도 값이다.
+    #[test]
+    fn a_statically_imported_field_is_a_value() -> Check {
+        let source = "package a;\nimport static a.Defaults.limits;\nimport static a.Wide.*;\nclass More {\n  int f() { return limits.Count + other.Count; }\n}\n";
+        let imports = facts(source)?.imports;
+        let classes = [at(2, "a.Defaults.limits"), at(3, "a.Wide.*"), at(5, "other.Count")];
+        assert_eq!(classes.as_slice(), named(&imports, false).as_slice());
+        assert_eq!([at(5, "limits.Count")].as_slice(), named(&imports, true).as_slice());
         Ok(())
     }
 
