@@ -69,6 +69,7 @@ nav:
       - 한눈에 비교: languages/index.md
       - Rust 백엔드: languages/rust.md
       - Node.js 백엔드: languages/node.md
+      - Java 백엔드: languages/java.md
       - Python AI 서비스: languages/python.md
       - React 웹: languages/react.md
       - Next.js 웹: languages/next.md

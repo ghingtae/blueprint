@@ -50,7 +50,7 @@ impl LineRules {
             .kotlin_import
             .captures_iter(&code)
             .filter_map(|found| found.get(1))
-            .map(|name| RawImport::KotlinName {
+            .map(|name| RawImport::JvmName {
                 line: line_by_newlines(&code, name.start()),
                 dotted: name.as_str().replace('`', "").split('.').map(str::to_owned).collect(),
             })
@@ -124,11 +124,11 @@ mod tests {
         let facts = rules().kotlin(source);
         assert_eq!(Some(names(&["com", "team", "shop", "ordering", "domain"])), facts.package);
         let want = vec![
-            RawImport::KotlinName {
+            RawImport::JvmName {
                 line: 6,
                 dotted: names(&["com", "team", "shop", "ordering", "application", "Place"]),
             },
-            RawImport::KotlinName {
+            RawImport::JvmName {
                 line: 11,
                 dotted: names(&["caught", "Two"]),
             },
@@ -152,11 +152,11 @@ mod tests {
         let kotlin = rules().kotlin("package com.team.ordering.domain\rimport com.team.ordering.infrastructure.Db\r\nimport a.B\r");
         assert_eq!(Some(names(&["com", "team", "ordering", "domain"])), kotlin.package);
         let want = vec![
-            RawImport::KotlinName {
+            RawImport::JvmName {
                 line: 2,
                 dotted: names(&["com", "team", "ordering", "infrastructure", "Db"]),
             },
-            RawImport::KotlinName {
+            RawImport::JvmName {
                 line: 3,
                 dotted: names(&["a", "B"]),
             },

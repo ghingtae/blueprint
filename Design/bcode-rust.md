@@ -62,7 +62,7 @@ blueprint/
 │       ├── Cargo.toml
 │       ├── src/main.rs
 │       └── tests/             실행 파일을 띄워 종료 코드와 출력을 확인하는 통합 테스트
-├── libraries/                 서비스의 빌드에서 bin/bcode 를 부르는 라이브러리. vite, rust, swift, kotlin, python. 규칙이 없어 소스 루트 밖에 둔다
+├── libraries/                 서비스의 빌드에서 bin/bcode 를 부르는 라이브러리. vite, npm, rust, swift, gradle, python. 규칙이 없어 소스 루트 밖에 둔다
 ├── rules/rules.toml           규칙 원천. 스킬과 문서가 읽고, core-types 가 빌드 때 포함한다
 ├── tests/fixtures/            계약. expect.toml 에 적은 위반만 나와야 한다
 ├── tests/*.py                 실행 파일, 셸 스크립트, 템플릿, 워크플로를 밖에서 부르는 테스트

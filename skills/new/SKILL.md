@@ -20,6 +20,7 @@ description: 새 프로젝트나 새 레포를 팀 공통 구조로 시작한다
    | Node.js 서버 | `src` |
    | React | `src` |
    | Next.js | `src` (`--framework next` 를 준다) |
+   | Java | `src/main/java/<회사>/<앱>` |
    | Kotlin | `app/src/main/java/<회사>/<앱>` |
    | Swift | `Sources` (컨텍스트와 계층마다 SwiftPM target) |
 

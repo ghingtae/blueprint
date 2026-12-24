@@ -67,7 +67,7 @@ Claude Code 에서 `/bcode:help` 를 입력합니다. 쓸 수 있는 명령과 �
 | Next.js, Node.js 서버 | `package.json` 의 `build` | `npm run build` |
 | Rust | `app` 의 `Cargo.toml`, `build.rs` | `app` 을 빌드할 때 |
 | Swift | `Package.swift` | Xcode 와 `swift build` |
-| Kotlin | `build.gradle.kts` | 코드를 컴파일할 때 |
+| Kotlin, Java (Gradle) | `build.gradle.kts` | 코드를 컴파일할 때 |
 | Python | `pyproject.toml` | `pytest` 를 시작할 때 |
 
 각 빌드는 자기 언어의 소스만 검사합니다. 언어가 여럿인 레포에서는 언어마다 넣습니다. 그래서 서버를 빌드하는 곳에 웹의 폴더나 Node.js 가 없어도 됩니다. `archcheck.toml` 이 틀렸으면 어느 언어의 빌드든 실패합니다.
@@ -130,13 +130,13 @@ targets: [
 
 Xcode 는 처음 빌드할 때 이 플러그인을 믿을지 묻습니다. 사람이 확인하고 허용합니다. 터미널에서 `xcodebuild` 로 빌드하면 묻지 않고 실패하므로 `-skipPackagePluginValidation` 을 붙입니다. 이 옵션은 그 빌드가 쓰는 플러그인을 모두 확인 없이 허용합니다.
 
-Kotlin 은 최상위 `build.gradle.kts` 에 적습니다. 모든 모듈에 적용됩니다.
+Kotlin 과 Java 는 최상위 `build.gradle.kts` 에 적습니다. 모든 모듈에 적용되고, 두 언어를 함께 검사합니다.
 
 ```kotlin title="build.gradle.kts"
 buildscript {
     repositories {
         ivy("https://raw.githubusercontent.com/ghingtae/tool-rust-blueprint-bcode") {
-            patternLayout { artifact("v[revision]/libraries/kotlin/[artifact].[ext]") }
+            patternLayout { artifact("v[revision]/libraries/gradle/[artifact].[ext]") }
             metadataSources { artifact() }
             content { includeGroup("io.github.ghingtae") }
         }
@@ -151,7 +151,29 @@ val bcode = buildscript.dependencies.create("io.github.ghingtae:bcode:0.4.0@grad
 apply(from = buildscript.configurations.detachedConfiguration(bcode).singleFile)
 ```
 
-`buildscript` 는 `plugins` 보다 위에 적습니다. 이미 있으면 그 안에 `ivy` 부분만 더합니다. 처음 빌드할 때 GitHub 에서 스크립트와 실행 파일을 하나씩 받고, 그 뒤에는 인터넷이 없어도 빌드됩니다. 검사만 하려면 `./gradlew bcodeCheck` 를 실행합니다. Gradle 9.9.4 로 확인했고, 다른 버전은 아직 확인하지 않았습니다.
+Spring Initializr 가 기본으로 만드는 `build.gradle` 이면 이렇게 적습니다.
+
+```groovy title="build.gradle"
+buildscript {
+    repositories {
+        ivy {
+            url = 'https://raw.githubusercontent.com/ghingtae/tool-rust-blueprint-bcode'
+            patternLayout { artifact 'v[revision]/libraries/gradle/[artifact].[ext]' }
+            metadataSources { artifact() }
+            content { includeGroup 'io.github.ghingtae' }
+        }
+    }
+}
+
+plugins {
+    // 쓰던 플러그인을 그대로 둡니다.
+}
+
+def bcode = buildscript.dependencies.create('io.github.ghingtae:bcode:0.4.0@gradle')
+apply from: buildscript.configurations.detachedConfiguration(bcode).singleFile
+```
+
+`buildscript` 는 `plugins` 보다 위에 적습니다. 이미 있으면 그 안에 `ivy` 부분만 더합니다. 처음 빌드할 때 GitHub 에서 스크립트와 실행 파일을 하나씩 받고, 그 뒤에는 인터넷이 없어도 빌드됩니다. 검사만 하려면 `./gradlew bcodeCheck` 를 실행합니다. Gradle 9.9.4 로 확인했고, 다른 버전은 아직 확인하지 않았습니다. Maven 빌드는 아직 막지 못합니다.
 
 Python 은 빌드 단계가 없으므로 테스트가 막습니다. 설치만 하면 `pytest` 가 시작할 때 저절로 검사합니다.
 
@@ -170,7 +192,7 @@ uv add --dev "bcode @ git+https://github.com/ghingtae/tool-rust-blueprint-bcode@
 - `.github/workflows/arch.yml` 의 `uses:` 줄(계정과 `@태그`), `harness_repo`, `harness_ref`
 - 아래 팀원 등록 명령의 `ghingtae/tool-rust-blueprint-bcode#stable`
 - 새 레포라면 `bcode new-service` 의 `--org` 와 `--harness-ref`
-- 빌드에서 막는 라이브러리를 쓰면 위 예시의 주소와, `libraries/kotlin/bcode.gradle` 에 적힌 주소
+- 빌드에서 막는 라이브러리를 쓰면 위 예시의 주소와, `libraries/gradle/bcode.gradle` 에 적힌 주소
 
 **팀원마다 한 번.** 레포에 설정을 커밋해도 팀원 컴퓨터에 플러그인이 저절로 내려받아지지는 않습니다(Claude Code 2.1.349 이후 동작). 처음 쓰는 컴퓨터에는 `blueprint` 마켓플레이스도 등록되어 있지 않습니다. 각 팀원은 레포를 받은 뒤 레포 폴더에서 한 번 실행합니다. 마켓플레이스는 레포의 `.claude/settings.json` 에 적힌 `ref` 와 같은 `stable` 로 등록합니다.
 

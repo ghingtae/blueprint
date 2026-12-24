@@ -219,12 +219,12 @@ class GitHooks(unittest.TestCase):
         self.assertNotEqual(0, self.commit("b.txt").returncode)
 
     def test_every_language_gets_commands_the_shell_can_read(self):
-        langs = ["rust", "python", "typescript", "kotlin", "swift"]
+        langs = ["rust", "python", "typescript", "java", "kotlin", "swift"]
         roots = "".join(f'[[root]]\npath = "{lang}"\nlang = "{lang}"\n' for lang in langs)
         (self.repo / "archcheck.toml").write_text('contexts = ["ordering"]\n' + roots)
         self.install()
         commands = (self.repo / ".githooks/commands.sh").read_text()
-        for word in ("cargo clippy", "ruff check", "npm test", "./gradlew assemble", "swift build"):
+        for word in ("cargo clippy", "ruff check", "npm test", "./gradlew check -x test", "./gradlew assemble", "swift build"):
             self.assertIn(word, commands)
         self.assertEqual(0, self.run_in("sh", "-n", ".githooks/commands.sh").returncode)
 

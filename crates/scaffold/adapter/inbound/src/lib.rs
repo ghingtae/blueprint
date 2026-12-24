@@ -12,7 +12,7 @@ use scaffold_domain::Inputs;
 pub const FAILED: u8 = 1;
 pub const BAD_USAGE: u8 = 2;
 
-const USAGE: &str = "쓰는 법: bcode new-service DIR --name NAME --summary TEXT --lang rust|python|typescript|kotlin|swift --root PATH --context 이름[=설명]...
+const USAGE: &str = "쓰는 법: bcode new-service DIR --name NAME --summary TEXT --lang rust|python|typescript|java|kotlin|swift --root PATH --context 이름[=설명]...
        [--framework next] [--python 3.12] [--alias 접두사=경로]... [--generated PATTERN]... [--org ghingtae] [--harness-ref TAG] [--with-claude-settings]";
 
 /// 주지 않았을 때 쓰는 GitHub 조직. blueprint 가 공개된 자리다.

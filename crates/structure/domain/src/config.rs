@@ -123,6 +123,7 @@ pub enum RootLang {
         framework: Option<Framework>,
     },
     Rust,
+    Java,
     Kotlin,
     Swift,
 }
@@ -133,6 +134,7 @@ impl RootLang {
             Self::Python { .. } => Lang::Python,
             Self::TypeScript { .. } => Lang::TypeScript,
             Self::Rust => Lang::Rust,
+            Self::Java => Lang::Java,
             Self::Kotlin => Lang::Kotlin,
             Self::Swift => Lang::Swift,
         }
@@ -225,6 +227,7 @@ pub fn declare_root(raw: &RawRoot, presence: &RootPresence) -> Result<RootDecl, 
             RootLang::TypeScript { alias, framework }
         }
         Lang::Rust => RootLang::Rust,
+        Lang::Java => RootLang::Java,
         Lang::Kotlin => RootLang::Kotlin,
         Lang::Swift => RootLang::Swift,
     };
@@ -253,10 +256,11 @@ pub fn no_roots(config_name: &str) -> ConfigError {
     ConfigError(format!("{config_name} 에 [[root]] 가 없다"))
 }
 
-pub fn no_roots_of(lang: Lang, config_name: &str) -> ConfigError {
+pub fn no_roots_of(langs: &[Lang], config_name: &str) -> ConfigError {
+    let names: Vec<String> = langs.iter().map(|lang| format!("\"{}\"", lang.name())).collect();
     ConfigError(format!(
-        "{config_name} 에 lang = \"{}\" 인 [[root]] 가 없다. 검사할 소스가 하나도 없으면 검사가 거짓으로 통과한다",
-        lang.name()
+        "{config_name} 에 lang = {} 인 [[root]] 가 없다. 검사할 소스가 하나도 없으면 검사가 거짓으로 통과한다",
+        names.join(", ")
     ))
 }
 

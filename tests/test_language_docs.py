@@ -11,6 +11,11 @@ from pathlib import Path
 HARNESS = Path(__file__).resolve().parent.parent
 LANGUAGES = HARNESS / "Docs" / "languages"
 OUTWARD_IMPORT = {
+    "java.md": (
+        "src/main/java/com/team/shop/ordering/domain/Order.java",
+        "public record Order",
+        "import com.team.shop.ordering.adapter.outbound.JdbcOrderRepository;",
+    ),
     "kotlin.md": (
         "domain/src/main/kotlin/com/team/shop/ordering/domain/OrderDraft.kt",
         "class OrderDraft",
@@ -123,7 +128,7 @@ class LanguageDocsTest(unittest.TestCase):
             for page in PAGES
             for root in tomllib.loads(example_files(page)["archcheck.toml"])["root"]
         }
-        self.assertEqual({"kotlin", "python", "rust", "swift", "typescript"}, {lang for lang, _ in langs})
+        self.assertEqual({"java", "kotlin", "python", "rust", "swift", "typescript"}, {lang for lang, _ in langs})
         skill = (HARNESS / "skills" / "mode" / "SKILL.md").read_text(encoding="utf-8")
         nav = (HARNESS / "mkdocs.yml").read_text(encoding="utf-8")
         self.assertEqual(sorted(langs), sorted(SKILL_ROW.findall(skill)))

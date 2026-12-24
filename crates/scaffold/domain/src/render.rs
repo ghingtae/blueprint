@@ -12,7 +12,7 @@ const fn commands(lang: Lang) -> (&'static str, &'static str) {
         Lang::Rust => ("cargo build --workspace", "cargo test --workspace"),
         Lang::Python => ("python -m build", "python -m pytest"),
         Lang::TypeScript => ("npm run build", "npm test"),
-        Lang::Kotlin => ("./gradlew assemble", "./gradlew test"),
+        Lang::Java | Lang::Kotlin => ("./gradlew assemble", "./gradlew test"),
         Lang::Swift => ("swift build", "swift test"),
     }
 }

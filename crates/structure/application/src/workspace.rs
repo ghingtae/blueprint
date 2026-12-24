@@ -91,19 +91,20 @@ pub fn is_source(lang: &RootLang, contexts: &BTreeSet<ContextName>, file: &Segme
 
 /// 어느 소스 루트를 디스크에서 보는가.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Look {
+enum Look<'l> {
     All,
-    /// 이 언어의 루트만 본다. 다른 언어의 루트는 적힌 글이 맞는지만 보고, 폴더가 없어도 된다.
-    Only(Lang),
+    /// 이 언어들의 루트만 본다. 다른 언어의 루트는 적힌 글이 맞는지만 보고, 폴더가 없어도 된다.
+    Only(&'l [Lang]),
     /// 아직 만들지 않은 레포의 설정. 적힌 글만 본다.
     Text,
 }
 
-/// 설정 파일을 읽어 디스크에 놓는다. `lang` 을 주면 그 언어의 루트만 남긴다. 실패는 전부 A11 이다.
-pub fn load(config: &dyn ConfigPort, config_file: &DiskFile, lang: Option<Lang>) -> Result<Workspace, ConfigError> {
+/// 설정 파일을 읽어 디스크에 놓는다. `langs` 를 주면 그 언어들의 루트만 남긴다. 실패는 전부 A11 이다.
+pub fn load(config: &dyn ConfigPort, config_file: &DiskFile, langs: &[Lang]) -> Result<Workspace, ConfigError> {
     let name = config_file.file_name().to_string_lossy().into_owned();
     let text = read_text(config_file).map_err(|e| ConfigError(format!("{name} 를 읽을 수 없다: {e}")))?;
-    place(config, &text, &config_file.parent(), &name, lang.map_or(Look::All, Look::Only))
+    let look = if langs.is_empty() { Look::All } else { Look::Only(langs) };
+    place(config, &text, &config_file.parent(), &name, look)
 }
 
 /// 설정의 글이 규칙에 맞는가. 아직 만들지 않은 레포의 설정을 검증할 때 쓴다. 루트 폴더는 없어도 된다.
@@ -111,7 +112,7 @@ pub fn validate_config_text(config: &dyn ConfigPort, text: &str, config_dir: &Di
     place(config, text, config_dir, name, Look::Text).map(|_| ())
 }
 
-fn place(config: &dyn ConfigPort, text: &str, config_dir: &DiskDir, name: &str, look: Look) -> Result<Workspace, ConfigError> {
+fn place(config: &dyn ConfigPort, text: &str, config_dir: &DiskDir, name: &str, look: Look<'_>) -> Result<Workspace, ConfigError> {
     let raw: RawConfig = config
         .parse(text)
         .map_err(|e| ConfigError(format!("{name} 를 읽을 수 없다: {e}")))?;
@@ -120,7 +121,7 @@ fn place(config: &dyn ConfigPort, text: &str, config_dir: &DiskDir, name: &str, 
     for raw_root in &raw.roots {
         let must_exist = match look {
             Look::All => true,
-            Look::Only(lang) => raw_root.lang.as_deref() == Some(lang.name()),
+            Look::Only(langs) => langs.iter().any(|lang| raw_root.lang.as_deref() == Some(lang.name())),
             Look::Text => false,
         };
         let presence = match (&raw_root.path, must_exist) {
@@ -147,10 +148,10 @@ fn place(config: &dyn ConfigPort, text: &str, config_dir: &DiskDir, name: &str, 
             }
         }
     }
-    if let Look::Only(lang) = look {
-        placed.retain(|(decl, _)| decl.lang.lang() == lang);
+    if let Look::Only(langs) = look {
+        placed.retain(|(decl, _)| langs.contains(&decl.lang.lang()));
         if placed.is_empty() {
-            return Err(no_roots_of(lang, name));
+            return Err(no_roots_of(langs, name));
         }
     }
     let (decls, roots): (Vec<RootDecl>, Vec<DiskDir>) = placed.into_iter().unzip();

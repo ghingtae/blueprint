@@ -3,7 +3,7 @@
 use core_types::{ContextName, ReportPath, RuleId, Segments};
 use structure_domain::{
     Declared, Framework, Import, Place, PythonMinor, RawConfig, RawImport, RawRoot, RawText, RootDecl, RootLang, RootPresence, RootShape,
-    Scope, declare_head, declare_root, judge, kotlin_prefix, locate_file, resolve,
+    Scope, classify, declare_head, declare_root, judge, jvm_prefix, locate_file, resolve,
 };
 
 fn declared(contexts: &[&str]) -> Declared {
@@ -28,14 +28,16 @@ fn rules(declared: &Declared, root: &RootLang, shape: RootShape, from: &str, raw
 }
 
 fn judged(declared: &Declared, root: &RootLang, root_path: &str, shape: RootShape, from: &str, raw: RawImport) -> Vec<RuleId> {
+    let from = segments(from);
+    let file = from.as_slice().last().and_then(|name| classify(root, name));
     let scope = Scope {
         declared,
         root,
         root_path,
         shape,
-        kotlin_prefixes: &[strings(&["com", "team", "shop"])],
+        lang: file.map_or(root.lang(), |file| file.lang(root)),
+        jvm_prefixes: &[strings(&["com", "team", "shop"])],
     };
-    let from = segments(from);
     let place = locate_file(&from, declared, root).unwrap_or(Place::App);
     let imports: Vec<Import> = resolve(raw, &from, &scope).into_iter().collect();
     judge(&place, &imports, &ReportPath::new("f"), &scope)
@@ -55,6 +57,13 @@ fn spec(text: &str) -> RawImport {
     RawImport::Specifier {
         line: 1,
         text: text.to_owned(),
+    }
+}
+
+fn jvm(name: &str) -> RawImport {
+    RawImport::JvmName {
+        line: 1,
+        dotted: name.split('.').map(str::to_owned).collect(),
     }
 }
 
@@ -316,7 +325,8 @@ fn a_cargo_dependency_is_placed_by_path_first_and_by_name_second() {
             root: &RootLang::Rust,
             root_path: "src",
             shape: RootShape::default(),
-            kotlin_prefixes: &[],
+            lang: RootLang::Rust.lang(),
+            jvm_prefixes: &[],
         };
         let from = segments("ordering/domain/Cargo.toml");
         let place = Place::Context {
@@ -360,29 +370,25 @@ fn a_cargo_dependency_is_placed_by_path_first_and_by_name_second() {
 }
 
 #[test]
-fn a_kotlin_package_must_end_with_the_folder_path() {
+fn a_jvm_package_must_end_with_the_folder_path() {
     let package = strings(&["com", "team", "shop", "ordering", "domain"]);
     assert_eq!(
         Some(strings(&["com", "team", "shop"])),
-        kotlin_prefix(Some(&package), &strings(&["ordering", "domain"]))
+        jvm_prefix(Some(&package), &strings(&["ordering", "domain"]))
     );
-    assert_eq!(None, kotlin_prefix(Some(&package), &strings(&["ordering", "application"])));
-    assert_eq!(None, kotlin_prefix(Some(&strings(&["domain"])), &strings(&["ordering", "domain"])));
-    assert_eq!(None, kotlin_prefix(None, &strings(&["ordering", "domain"])));
+    assert_eq!(None, jvm_prefix(Some(&package), &strings(&["ordering", "application"])));
+    assert_eq!(None, jvm_prefix(Some(&strings(&["domain"])), &strings(&["ordering", "domain"])));
+    assert_eq!(None, jvm_prefix(None, &strings(&["ordering", "domain"])));
 }
 
 #[test]
 fn kotlin_and_swift_names_are_placed_by_prefix_and_module_suffix() {
     let d = declared(&["ordering", "learning_report"]);
-    let kotlin = |name: &str| RawImport::KotlinName {
-        line: 1,
-        dotted: name.split('.').map(str::to_owned).collect(),
-    };
     let swift = |raw: &str| RawImport::SwiftModule {
         line: 1,
         raw: raw.to_owned(),
     };
-    let k = |from: &str, name: &str| rules(&d, &RootLang::Kotlin, RootShape::default(), from, kotlin(name));
+    let k = |from: &str, name: &str| rules(&d, &RootLang::Kotlin, RootShape::default(), from, jvm(name));
     assert_eq!(
         [RuleId::A03],
         k("ordering/domain/A.kt", "com.team.shop.ordering.application.Place").as_slice()
@@ -415,6 +421,80 @@ fn kotlin_and_swift_names_are_placed_by_prefix_and_module_suffix() {
         "모듈만 적으면 기호를 알 수 없다"
     );
     assert!(s("ordering/domain/A.swift", "Foundation", core).is_empty());
+}
+
+/// Java 와 Kotlin 은 한 루트에 섞여 있다. domain 이 쓸 수 있는 이름은 파일의 언어가 정한다.
+#[test]
+fn java_is_judged_by_the_language_of_the_file() {
+    let d = declared(&["ordering"]);
+    for root in [RootLang::Java, RootLang::Kotlin] {
+        let check = |from: &str, name: &str| rules(&d, &root, RootShape::default(), from, jvm(name));
+        assert!(check("ordering/domain/A.java", "java.util.List").is_empty());
+        assert!(check("ordering/domain/A.kt", "javax.inject.Inject").is_empty());
+        for name in ["javax.persistence.Entity", "kotlin.collections.List", "java", "lombok.Data"] {
+            assert_eq!([RuleId::A08], check("ordering/domain/A.java", name).as_slice(), "{name}");
+        }
+        let outbound = "ordering/adapter/outbound/A.java";
+        assert!(check(outbound, "com.team.shop.ordering.application.OrderRepository").is_empty());
+        assert_eq!(
+            [RuleId::A06],
+            check(outbound, "com.team.shop.ordering.application.*").as_slice(),
+            "무엇을 쓰는지 알 수 없으면 포트만 쓴다고 보지 않는다"
+        );
+    }
+}
+
+/// import 를 막으면 전체 이름을 적어 돌아갈 수 있다. 값에 딸린 이름을 의존으로 잘못 보지도 않는다.
+#[test]
+fn a_full_name_in_java_code_is_a_dependency_too() {
+    let d = declared(&["ordering", "payment"]);
+    let check = |from: &str, name: &str| {
+        let mention = RawImport::JvmMention {
+            line: 1,
+            dotted: name.split('.').map(str::to_owned).collect(),
+        };
+        rules(&d, &RootLang::Java, RootShape::default(), from, mention)
+    };
+    let domain = "ordering/domain/A.java";
+    for (name, rule) in [
+        ("com.team.shop.payment.domain.Money", RuleId::A04),
+        ("com.team.shop.payment.domain", RuleId::A04),
+        ("other.prefix.ordering.application.Place", RuleId::A03),
+        ("org.springframework.stereotype.Component", RuleId::A08),
+        ("lombok.Data", RuleId::A08),
+    ] {
+        assert_eq!([rule], check(domain, name).as_slice(), "{name}");
+    }
+    for name in [
+        "java.util.List",
+        "com.team.shop.ordering.domain.Order",
+        "request.payment.application.id",
+        "payment.domain.name",
+        "this.items.size",
+        "limits.quantity.MAX",
+        "core.run",
+    ] {
+        assert!(check(domain, name).is_empty(), "{name}");
+    }
+    assert!(check("ordering/application/A.java", "org.springframework.stereotype.Component").is_empty());
+}
+
+#[test]
+fn a_java_package_may_be_described_in_any_folder() {
+    let d = declared(&["ordering"]);
+    let at = |path: &str| locate_file(&segments(path), &d, &RootLang::Java).map_err(|m| m.rule);
+    for path in [
+        "package-info.java",
+        "ordering/package-info.java",
+        "ordering/adapter/package-info.java",
+    ] {
+        assert_eq!(Ok(Place::App), at(path), "{path}");
+    }
+    assert!(matches!(at("ordering/domain/package-info.java"), Ok(Place::Context { .. })));
+    assert_eq!(Ok(Place::SharedUi), at("shared/ui/PrimaryButton.java"));
+    assert_eq!(Err(RuleId::A01), at("ShopApplication.java"));
+    assert_eq!(Err(RuleId::A01), at("ordering/Order.java"));
+    assert_eq!(Err(RuleId::A02), at("billing/domain/Bill.java"));
 }
 
 #[test]

@@ -1,0 +1,9 @@
+contexts = ["ordering", "payment"]
+
+[[root]]
+path = "server/src/main/java/com/team/shop"
+lang = "java"
+
+[[root]]
+path = "android/src/main/java/com/team/mobile"
+lang = "kotlin"

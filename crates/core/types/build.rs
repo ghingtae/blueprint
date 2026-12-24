@@ -9,10 +9,11 @@ use sha2::{Digest, Sha256};
 use toml::{Table, Value};
 
 const TEXT_KEYS: [&str; 5] = ["title", "rule", "doc", "fix", "enforced_by"];
-const LANGS: [(&str, &str); 5] = [
+const LANGS: [(&str, &str); 6] = [
     ("python", "PYTHON"),
     ("typescript", "TYPESCRIPT"),
     ("rust", "RUST"),
+    ("java", "JAVA"),
     ("kotlin", "KOTLIN"),
     ("swift", "SWIFT"),
 ];

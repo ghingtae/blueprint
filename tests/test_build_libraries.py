@@ -281,45 +281,76 @@ class BuildLibraries(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    @contextlib.contextmanager
+    def gradle_release(self):
+        """배포 태그의 파일을 이 컴퓨터가 내준다. 문서의 예제에 적힌 주소를 그 주소로 바꿔 주는 함수를 넘긴다."""
+        source = "https://raw.githubusercontent.com/ghingtae/tool-rust-blueprint-bcode"
+        release = self.released("libraries/gradle").rename(self.tmp / f"v{VERSION}")
+        with self.served(self.tmp) as address:
+
+            def local(text):
+                self.assertEqual(1, text.count(source))
+                text = text.replace(f'ivy("{source}") {{', f'ivy("{address}") {{ isAllowInsecureProtocol = true')
+                return text.replace(f"url = '{source}'", f"url = '{address}'; allowInsecureProtocol = true")
+
+            script = release / "libraries/gradle/bcode.gradle"
+            script.write_text(local(script.read_text(encoding="utf-8")), encoding="utf-8")
+            yield local
+
+    def gradle(self, *task):
+        env = os.environ | {"GRADLE_USER_HOME": str(self.tmp / "gradle")}
+        return subprocess.run(["gradle", "--no-daemon", "--console=plain", *task], cwd=self.repo, env=env, capture_output=True, text=True)
+
     @unittest.skipUnless(shutil.which("gradle"), "gradle 이 없다")
     def test_a_gradle_build_stops_until_the_violation_is_gone(self):
         """한 번 받은 뒤에는 GitHub 에 닿지 않아도 된다. 어느 모듈을 컴파일해도 막고, 모듈마다 불러도 된다."""
-        release = self.released("libraries/kotlin")
-        release = release.rename(self.tmp / f"v{VERSION}")
-        source = "https://raw.githubusercontent.com/ghingtae/tool-rust-blueprint-bcode"
-        self.write("archcheck.toml", (CONFIG % "kotlin").replace('"src"', '"app/src/main/java"') + '[[root]]\npath = "web/src"\nlang = "typescript"\n')
+        roots = '[[root]]\npath = "server/src/main/java"\nlang = "java"\n[[root]]\npath = "web/src"\nlang = "typescript"\n'
+        self.write("archcheck.toml", (CONFIG % "kotlin").replace('"src"', '"app/src/main/java"') + roots)
         # 새 Android 프로젝트의 기본 설정이다. 모듈에 저장소를 더하는 플러그인을 거절한다.
         strict = "dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS) }\n"
-        self.write("settings.gradle.kts", strict + 'include("app", "kotlin")\n')
-        self.write("app/build.gradle.kts", "plugins { java }\n")
-        self.write("kotlin/build.gradle.kts", "plugins { java }\n")
-        self.write("app/src/main/java/ordering/domain/Order.java", "package ordering.domain; class Order {}\n")
-        env = os.environ | {"GRADLE_USER_HOME": str(self.tmp / "gradle")}
-        gradle = lambda *task: subprocess.run(["gradle", "--no-daemon", "--console=plain", *task], cwd=self.repo, env=env, capture_output=True, text=True)
-        with self.served(self.tmp) as address:
-            script, example = release / "libraries/kotlin/bcode.gradle", documented("build.gradle.kts")
-            self.assertIn(f"url = '{source}'", script.read_text(encoding="utf-8"))
-            self.assertIn(f'ivy("{source}") {{', example)
-            script.write_text(script.read_text(encoding="utf-8").replace(f"'{source}'", f"'{address}'; allowInsecureProtocol = true"), encoding="utf-8")
-            example = example.replace(f'ivy("{source}") {{', f'ivy("{address}") {{ isAllowInsecureProtocol = true')
+        self.write("settings.gradle.kts", strict + 'include("app", "server")\n')
+        for module in ("app", "server"):
+            self.write(f"{module}/build.gradle.kts", "plugins { java }\n")
+            self.write(f"{module}/src/main/java/ordering/domain/Order.java", "package ordering.domain; class Order {}\n")
+        with self.gradle_release() as local:
+            example = local(documented("build.gradle.kts"))
             self.write("build.gradle.kts", example)
-            r = gradle("assemble")
+            r = self.gradle("assemble")
             self.assertEqual(0, r.returncode, r.stderr)
-        self.write("app/src/main/java/ordering/service/a.kt", "package ordering.service\n")
-        r = gradle(":kotlin:compileJava")
-        self.assertNotEqual(0, r.returncode)
-        self.assertIn("[A01]", r.stdout + r.stderr)
-        r = gradle("clean")
+        for violation in ("app/src/main/java/ordering/service/a.kt", "server/src/main/java/ordering/service/A.java"):
+            self.write(violation, "package ordering.service")
+            r = self.gradle(":app:compileJava")
+            self.assertNotEqual(0, r.returncode)
+            self.assertIn(f"{violation} 'ordering/service'", r.stdout + r.stderr)
+            shutil.rmtree((self.repo / violation).parent)
+        self.write("app/src/main/java/ordering/service/a.kt", "")
+        r = self.gradle("clean")
         self.assertEqual(0, r.returncode, r.stderr)
         shutil.rmtree(self.repo / "app/src/main/java/ordering/service")
         again = "val again = buildscript.configurations.detachedConfiguration(bcode).singleFile\nsubprojects { apply(from = again) }\n"
         self.write("build.gradle.kts", example + again)
-        r = gradle("assemble")
+        r = self.gradle("assemble")
         self.assertEqual(0, r.returncode, r.stderr)
+
+    @unittest.skipUnless(shutil.which("gradle"), "gradle 이 없다")
+    def test_a_java_project_with_one_module_and_a_groovy_script_is_stopped_too(self):
+        """Spring Initializr 가 만드는 모양이다."""
+        self.write("archcheck.toml", (CONFIG % "java").replace('"src"', '"src/main/java/com/team/shop"'))
+        self.write("settings.gradle", "rootProject.name = 'shop'\n")
+        order = "src/main/java/com/team/shop/ordering/domain/Order.java"
+        self.write(order, "package com.team.shop.ordering.domain;\n\npublic record Order(@Deprecated String id) {}\n")
+        with self.gradle_release() as local:
+            self.write("build.gradle", local(documented("build.gradle")).replace("plugins {", "plugins {\n    id 'java'"))
+            r = self.gradle("assemble")
+            self.assertEqual(0, r.returncode, r.stderr)
+        self.write(order, (self.repo / order).read_text(encoding="utf-8").replace("@Deprecated", "@org.springframework.lang.NonNull"))
+        r = self.gradle("classes")
+        self.assertNotEqual(0, r.returncode)
+        self.assertIn(f"{order}:3 domain 이 외부 라이브러리 org.springframework.lang.NonNull 를", r.stdout + r.stderr)
 
     def test_the_gradle_script_asks_for_files_that_a_release_has(self):
         """다른 운영체제의 이름은 여기서 받아 볼 수 없다. 배포가 확인하는 목록과 견준다."""
-        script = (HARNESS / "libraries/kotlin/bcode.gradle").read_text(encoding="utf-8")
+        script = (HARNESS / "libraries/gradle/bcode.gradle").read_text(encoding="utf-8")
         listed = (HARNESS / "scripts/verify_release.sh").read_text(encoding="utf-8")
         released = re.findall(r"^100\d{3} bin/(bcode-\S+)$", listed, re.M)
         self.assertEqual(6, len(released))
@@ -331,11 +362,11 @@ class BuildLibraries(unittest.TestCase):
         self.assertEqual(VERSION, toml("libraries/rust/Cargo.toml")["package"]["version"])
         self.assertEqual(VERSION, PYPROJECT["project"]["version"])
         self.assertEqual(VERSION, json.loads((HARNESS / "package.json").read_text(encoding="utf-8"))["version"])
-        self.assertIn(f"def version = '{VERSION}'\n", (HARNESS / "libraries/kotlin/bcode.gradle").read_text(encoding="utf-8"))
+        self.assertIn(f"def version = '{VERSION}'\n", (HARNESS / "libraries/gradle/bcode.gradle").read_text(encoding="utf-8"))
         for name in ("templates/arch.yml", "Docs/harness/install.md", "Docs/methodology/01-clean-architecture.md"):
             named = re.findall(r"(?:bcode(?:/[\w./-]+)?[@#]v|harness_ref: v|tag = \"v|exact: \"|ghingtae:bcode:)(\d+\.\d+\.\d+)", (HARNESS / name).read_text(encoding="utf-8"))
             self.assertEqual({VERSION}, set(named), name)
-            self.assertEqual({"Docs/harness/install.md": 5}.get(name, 2), len(named), name)
+            self.assertEqual({"Docs/harness/install.md": 6}.get(name, 2), len(named), name)
 
 
 if __name__ == "__main__":

@@ -118,7 +118,7 @@ struct SourceLayout<'s>(&'s Structure);
 
 impl LayoutPort for SourceLayout<'_> {
     fn load(&self, config_file: &DiskFile) -> Result<Layout, String> {
-        let workspace = load(self.0.checker().config, config_file, None).map_err(|e| e.to_string())?;
+        let workspace = load(self.0.checker().config, config_file, &[]).map_err(|e| e.to_string())?;
         let contexts = workspace.declared.contexts;
         let roots = workspace.declared.roots.into_iter().zip(workspace.roots).map(|(declared, dir)| {
             let contexts = contexts.clone();

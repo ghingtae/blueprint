@@ -76,12 +76,12 @@ fn parse(args: Vec<OsString>, cwd: PathBuf) -> Result<CheckRequest, lexopt::Erro
         cwd: RawPath::new(cwd.clone()),
         config: None,
         files: Vec::new(),
-        lang: None,
+        langs: Vec::new(),
     };
     while let Some(arg) = parser.next()? {
         match arg {
             lexopt::Arg::Long("config") => request.config = Some(RawPath::new(cwd.join(parser.value()?))),
-            lexopt::Arg::Long("lang") => request.lang = Some(lang(&parser.value()?)?),
+            lexopt::Arg::Long("lang") => request.langs.push(lang(&parser.value()?)?),
             lexopt::Arg::Value(file) => request.files.push(RawPath::new(cwd.join(file))),
             other => return Err(other.unexpected()),
         }

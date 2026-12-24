@@ -9,7 +9,7 @@
 | 자리 | 뜻 | 쓰는 말 |
 |---|---|---|
 | 종류 | 무엇인가 | `frontend`, `backend`, `ios`, `android`, `macos`, `tool` |
-| 기술 | 무엇으로 만들었나 | `react`, `next`, `rust`, `python`, `node`, `swift`, `kotlin`, `html` |
+| 기술 | 무엇으로 만들었나 | `react`, `next`, `rust`, `python`, `node`, `java`, `swift`, `kotlin`, `html` |
 | 제품 | 어느 제품의 것인가 | 제품 이름 한 낱말. 여러 제품이 함께 쓰거나 아직 제품이 없으면 `common` |
 | 이름 | 무슨 일을 하나 | 하는 일이나 앱 이름. 두 낱말 이상이면 `-` 로 잇는다 |
 

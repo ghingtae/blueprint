@@ -113,6 +113,15 @@ fn layer_at(segments: &[String], min_len: usize) -> Option<Layer> {
 
 /// 소스 파일의 자리. 정해진 자리가 아니면 A01 이나 A02 다.
 pub fn locate_file(segments: &Segments, declared: &Declared, root: &RootLang) -> Result<Place, Misplaced> {
+    let placed = settle(segments, declared, root);
+    match segments.as_slice().last().map(String::as_str) {
+        // package 를 설명하는 파일이라 계층 밖의 package 에도 둘 수 있다. 거기에 숨긴 코드는 다른 package 가 쓰지 못한다.
+        Some("package-info.java") => placed.or(Ok(Place::App)),
+        _ => placed,
+    }
+}
+
+fn settle(segments: &Segments, declared: &Declared, root: &RootLang) -> Result<Place, Misplaced> {
     let segs = segments.as_slice();
     let (Some(head), Some(second)) = (segments.get(0), segments.get(1)) else {
         let detail = "소스 루트 바로 아래에 파일을 두었다";
@@ -134,7 +143,10 @@ pub fn locate_file(segments: &Segments, declared: &Declared, root: &RootLang) ->
         "app" => Ok(Place::App),
         "core" => Ok(Place::Core),
         "shared" => {
-            let ui_lang = matches!(root, RootLang::TypeScript { .. } | RootLang::Kotlin | RootLang::Swift);
+            let ui_lang = matches!(
+                root,
+                RootLang::TypeScript { .. } | RootLang::Java | RootLang::Kotlin | RootLang::Swift
+            );
             if ui_lang && second == "ui" && segs.len() > 2 {
                 Ok(Place::SharedUi)
             } else {

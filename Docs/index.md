@@ -29,7 +29,7 @@ src/
 
 맨 위 폴더 이름과 파일을 묶는 단위는 언어마다 다릅니다. Rust는 `src/` 대신 `crates/`를 쓰고, Swift는 `Sources/`를 씁니다. 컨텍스트 안의 계층은 모두 같습니다. 쓰는 언어의 페이지를 보세요.
 
-[Rust 백엔드](languages/rust.md) · [Node.js 백엔드](languages/node.md) · [Python AI 서비스](languages/python.md) · [React 웹](languages/react.md) · [Next.js 웹](languages/next.md) · [Swift iOS 앱](languages/swift.md) · [Kotlin Android 앱](languages/kotlin.md)
+[Rust 백엔드](languages/rust.md) · [Node.js 백엔드](languages/node.md) · [Java 백엔드](languages/java.md) · [Python AI 서비스](languages/python.md) · [React 웹](languages/react.md) · [Next.js 웹](languages/next.md) · [Swift iOS 앱](languages/swift.md) · [Kotlin Android 앱](languages/kotlin.md)
 
 ```mermaid
 flowchart LR

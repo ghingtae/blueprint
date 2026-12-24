@@ -4,7 +4,7 @@ contexts = ["ordering"]
 # 스키마에서 생성한 파일. 손으로 고치지 않는다.
 generated = ["src/*/adapter/outbound/generated/**"]
 
-# 소스 루트. lang 은 rust, python, typescript, kotlin, swift 중 하나다.
+# 소스 루트. lang 은 rust, python, typescript, java, kotlin, swift 중 하나다.
 # Next.js 는 lang = "typescript" 아래에 framework = "next" 를 적는다. src/proxy.ts 처럼 Next.js 가 자리를 정한 파일을 둘 수 있다.
 # Python 루트는 서비스가 쓰는 버전을 python = "3.12" 처럼 적는다. 검사기는 그 버전의 문법으로 읽는다.
 [[root]]

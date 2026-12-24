@@ -20,7 +20,7 @@
 
 ## 검사하는 규칙
 
-검사하는 규칙과 고치는 법은 [규칙 목록](rules.md)에 있다. 언어는 Rust, Python, TypeScript(React, Next.js, Node.js 서버), Kotlin, Swift 를 지원한다. 언어마다 폴더를 두는 법은 [언어별 폴더 구조](../languages/index.md)에 있다.
+검사하는 규칙과 고치는 법은 [규칙 목록](rules.md)에 있다. 언어는 Rust, Python, TypeScript(React, Next.js, Node.js 서버), Java, Kotlin, Swift 를 지원한다. 언어마다 폴더를 두는 법은 [언어별 폴더 구조](../languages/index.md)에 있다.
 
 ## 서비스에 적용하기
 
@@ -45,8 +45,9 @@ sh .githooks/run.sh pre-push
 
 ## 알려진 한계
 
-- Python 은 구문 해석기, TypeScript 는 TypeScript 컴파일러의 구문 트리, Rust 는 각 crate 의 `Cargo.toml` 의존 목록, Kotlin·Swift 는 줄 처음의 `import` 문으로 의존을 읽는다. 동적 import 와 문자열 경로는 잡지 못한다. `mode` 스킬이 이런 우회를 금지한다.
+- Python 은 구문 해석기, TypeScript 는 TypeScript 컴파일러의 구문 트리, Rust 는 각 crate 의 `Cargo.toml` 의존 목록, Java 는 `import` 문과 코드에 적은 전체 이름, Kotlin·Swift 는 줄 처음의 `import` 문으로 의존을 읽는다. 동적 import 와 문자열 경로는 잡지 못한다. `mode` 스킬이 이런 우회를 금지한다.
 - Kotlin, Swift 의 import 는 줄 처음에서 시작할 때만 인정한다. 줄 중간에서 시작한 블록 주석 안에 import 줄이 있으면 실제 import 로 보고 막는다. `import /* 주석 */ X` 처럼 import 문 안에 주석을 넣으면 읽지 못한다.
+- Java 코드에 import 하지 않고 적은 라이브러리의 전체 이름은, 클래스 이름이 관례대로 대문자로 시작하고 소문자가 섞여 있을 때만 알아본다. Kotlin 코드에 적은 전체 이름은 아직 읽지 않는다.
 - TypeScript 검사에는 Node.js 와 `typescript` 패키지가 필요하다. blueprint 의 것(`npm ci`)을 먼저 쓰고, 없으면 서비스 레포의 `node_modules` 를 쓴다. 그래서 새 문법을 읽으려면 blueprint 의 `typescript` 버전을 올린다. 둘 다 없으면 검사가 실패를 알린다. 서비스가 TypeScript 7 을 쓰면 `npm install -D typescript6@npm:typescript@6` 으로 6 을 별명으로 함께 설치하고, 이어서 `npm rebuild typescript` 를 실행한다. 7 의 패키지에는 검사기가 쓰는 파서가 없다. 별명을 더하면 `tsc` 명령이 6 으로 바뀌므로 둘째 명령으로 7 로 되돌린다.
 - JSDoc 주석의 의존(`import("x")`, `@import`)은 TypeScript 컴파일러가 읽는 자리만 읽는다. 설명 글이나 `@example` 에 적은 것은 의존으로 보지 않는다.
 - A06(outbound 는 포트만 import)은 이름 단위 import 에서만 판정한다. Rust crate 의존과 Swift 모듈 import 는 application 전체를 가져오므로 판정하지 않는다.

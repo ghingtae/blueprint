@@ -249,7 +249,7 @@ fn request(base: &Path, files: &[&str]) -> CheckRequest {
         cwd: RawPath::new(base),
         config: None,
         files: files.iter().map(|f| RawPath::new(base.join(f))).collect(),
-        lang: None,
+        langs: Vec::new(),
     }
 }
 
